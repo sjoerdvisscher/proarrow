@@ -219,7 +219,7 @@ test =
               pair -< (x, x)
             final :: () -> ([String], Int)
             final = A.runKleisli $ unArr $ SMC.proc @I @(F Int) \() -> SMC.do
-              _ <- c
+              c
               lastConstant
         expect "independent occurrences" (["constant", "constant"], (7, 7)) (independent ())
         expect "nested constants run left to right" (["constant", "last"], ((7, 3), 9)) (ordered 3)

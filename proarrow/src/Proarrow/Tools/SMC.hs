@@ -155,6 +155,7 @@ module Proarrow.Tools.SMC
 
     -- * Do notation
   , (>>=)
+  , (>>)
   , return
   , mfix
   , fail

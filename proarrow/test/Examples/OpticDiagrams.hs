@@ -118,7 +118,7 @@ running = do
   pure $ toSMC @(F (Wires '[AF]) :** Not (F (Wires '[CB]))) @(F (Wires '[CF]) :** Not (F (Wires '[AB]))) \(a, dc) -> SMC.do
     (da, da') <- produce @(F (Wires '[AB]))
     (c, dc') <- graph -< (a, da)
-    () <- annihilate dc dc'
+    annihilate dc dc'
     c ** da'
 
 -- An independent description of the composite optic, with one residual node for each generator.

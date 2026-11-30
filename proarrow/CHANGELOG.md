@@ -59,6 +59,7 @@
   combining pure maps before interpretation. Supports monoidal tensor and
   profunctor strength, with `liftWithPure` and `lowerWithPure` for conversion.
 * `Proarrow.Promonad.Free` now contains `FreePromonad`.
+* `Proarrow.Tools.SMC` supports bare statements in qualified `do` through `(>>)`.
 * `Proarrow.Tools.SMC`: constant arrows from the monoidal unit can be used directly
   in arrow arguments, tuple components, function arguments, scalar multiplication, binds and binder results.
   Unit and tuple values convert recursively to terms, including binder results, inputs to `lift`,

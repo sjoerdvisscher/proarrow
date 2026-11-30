@@ -101,7 +101,7 @@ loopCC :: forall {k} (a :: k) b u. (CompactClosed k, Ob a, Ob b, Ob u) => (a ** 
 loopCC h = toSMC1 \a -> SMC.do
   (u, u') <- produce
   (b, v) <- lift @(F a :** F u) @(F b :** F u) h (a, u)
-  () <- annihilate u' v
+  annihilate u' v
   b
 
 -- | A snake: create a pair, join its dual with the input, and continue with the other end. By the
@@ -110,7 +110,7 @@ loopCC h = toSMC1 \a -> SMC.do
 snakeT :: forall {k} (a :: k). (CompactClosed k, Ob a) => a ~> a
 snakeT = toSMC1 \x -> SMC.do
   (a, a') <- produce
-  () <- annihilate a' x
+  annihilate a' x
   a
 
 -- | The inverse of 'distribDual': make a pair for @a ** b@, and annihilate the two halves of its
@@ -119,8 +119,8 @@ combineDualT :: forall {k} (a :: k) b. (CompactClosed k, Ob a, Ob b) => Dual a *
 combineDualT = toSMC @(Not (F a) :** Not (F b)) @(Not (F a :** F b)) \(da, db) -> SMC.do
   (ab, ab') <- produce
   (a, b) <- ab
-  () <- annihilate da a
-  () <- annihilate db b
+  annihilate da a
+  annihilate db b
   ab'
 
 -- | The tensor distributes over the coproduct: the shared @a@ goes to whichever branch is taken.
@@ -208,5 +208,5 @@ hadamardT f g = toSMC1 \i -> sumOver @(F b) \j ->
 snakeDualT :: forall {k} (a :: k). (CompactClosed k, Ob a) => Dual a ~> Dual a
 snakeDualT = toSMC @(Not (F a)) \x -> SMC.do
   (a, a') <- produce
-  () <- annihilate x a
+  annihilate x a
   a'

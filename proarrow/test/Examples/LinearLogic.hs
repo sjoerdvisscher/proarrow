@@ -217,7 +217,7 @@ nks = [($ 2), \g -> g 0 + g 9]
 -- | Give an @a@ to its consumer and keep the @b@: needs only isomix.
 annihilateT :: forall {k} (a :: k) b. (IsoMix k, SymMonoidal k, Ob a, Ob b) => Dual a ** a ** b ~> b
 annihilateT = toSMC @(Not (F a) :** F a :** F b) \(na, a, b) -> SMC.do
-  () <- annihilate na a
+  annihilate na a
   b
 
 classical :: TestTree

@@ -62,7 +62,7 @@ addT readX readY say = toSMC @I @(Comp m Int) \() -> SMC.do
   x <- act readX
   y <- act readY
   (s, s') <- dup (plus (x ** y))
-  () <- effect (say . ("sum " ++) . show) s
+  effect (say . ("sum " ++) . show) s
   ret s'
 
 plus :: forall m d g. SMC.Term d g (V m Int :** V m Int) -> SMC.Term d g (V m Int)
@@ -74,15 +74,15 @@ plus p = Cps (uncurry (+)) -< p
 reversedT :: forall m. (Monad m) => m () -> m () -> Unit ~> Dual (Dual (C () :: K m))
 reversedT a b = toSMC @I @(Eff m) \() -> SMC.do
   (first, second) <- (act_ a, act_ b)
-  () <- second
-  () <- first
+  second
+  first
   ret unit
 
 -- | A computation that is made and dropped. Its effect never happens: dropping it is dropping a
 -- value, which needs nothing but a comonoid.
 droppedT :: forall m. (Monad m) => m () -> Unit ~> Dual (Dual (C () :: K m))
 droppedT a = toSMC @I @(Eff m) \() -> SMC.do
-  () <- SMC.drop (act_ a)
+  SMC.drop (act_ a)
   ret unit
 
 -- | A computation stored with 'thunk', so that binding it does not run it, copied as the value it
@@ -91,8 +91,8 @@ storedT :: forall m. (Monad m) => m () -> Unit ~> Dual (Dual (C () :: K m))
 storedT a = toSMC @I @(Eff m) \() -> SMC.do
   t <- thunk (act_ a)
   (t1, t2) <- dup t
-  () <- force t1
-  () <- force t2
+  force t1
+  force t2
   ret unit
 
 -- | A function from a value to a computation, made once and applied twice. Its effect happens at
@@ -100,8 +100,8 @@ storedT a = toSMC @I @(Eff m) \() -> SMC.do
 twiceT :: forall m. (Monad m) => (Int -> m ()) -> Unit ~> Dual (Dual (C () :: K m))
 twiceT say = toSMC @I @(Eff m) \() -> SMC.do
   (f, f') <- dup (lam (effect say))
-  () <- f ! val 1
-  () <- f' ! val 2
+  f ! val 1
+  f' ! val 2
   ret unit
 
 -- * Tests
@@ -129,7 +129,7 @@ test =
     , testProperty "ret assembles values reused across computation binds" $ do
         let program = toSMC @I @(Up (V W Int :** V W Int)) \() -> SMC.do
               x <- act (tell "read x" >> pure 5)
-              () <- effect (tell . show) x
+              effect (tell . show) x
               y <- act (tell "read y" >> pure 8)
               ret (x, y)
         expect "values and effects" ["read x", "5", "read y", "(5,8)"] (logOf program show)

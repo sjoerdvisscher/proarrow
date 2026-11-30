@@ -117,8 +117,8 @@ var = withSynOb @a (MkTerm (id @p @(Interp a)))
 dup :: forall {k} (s :: SYN k) d g p. (Profunctor p, Comonoid (Interp s)) => TermP p d g s -> TermP p d g (s :** s)
 dup = rmapT @s @(s :** s) comult
 
--- | Discard a term whose type is a comonoid: @() <- drop t@. A variable that is not used is
--- discarded without it.
+-- | Discard a term whose type is a comonoid. Use @drop t@ as a statement in a @do@ block.
+-- An unused variable is discarded automatically.
 {-# INLINE drop #-}
 drop :: forall {k} (s :: SYN k) d g p. (Profunctor p, Comonoid (Interp s)) => TermP p d g s -> TermP p d g I
 drop = rmapT @s @I counit

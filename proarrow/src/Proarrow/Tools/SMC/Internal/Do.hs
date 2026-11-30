@@ -28,6 +28,25 @@ class Bind p m t cont r | m -> p where
   -- | Bind the right hand side to the pattern of the continuation.
   (>>=) :: m -> (t -> cont) -> r
 
+infixl 1 >>
+
+-- A unit statement uses the unit pattern, which needs no comonoid. The
+-- same pattern runs a computation returning the unit and consumes its result.
+type StatementPattern :: Type -> Type -> Type
+type family StatementPattern m variable where
+  StatementPattern (TermP p d g I) _ = ()
+  StatementPattern (TermP p d g (Not (Not I))) _ = ()
+  StatementPattern _ variable = variable
+
+-- | Sequence a statement and consume its result. Unit terms and computations
+-- of the unit use the structural unit map. Other results use their counit.
+{-# INLINE (>>) #-}
+(>>)
+  :: forall p m d g a cont r
+   . (Bind p m (StatementPattern m (TermP p d g a)) cont r)
+  => m -> cont -> r
+m >> rest = m >>= \(_ :: StatementPattern m (TermP p d g a)) -> rest
+
 -- | A term on the right hand side is taken apart by the pattern. Incoherent, so that it is chosen
 -- as soon as the right hand side is known, unless the right hand side is a computation.
 instance {-# INCOHERENT #-} (BindTerm p t (TermP p d g a) cont r) => Bind p (TermP p d g (a :: SYN k)) t cont r where
