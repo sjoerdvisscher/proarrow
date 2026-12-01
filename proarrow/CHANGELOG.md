@@ -28,6 +28,9 @@
   support reuse, copying and deletion; Write oriented rules as `lhs ==> rhs`.
 * `Proarrow.Tools.HypergraphRewrite.Completion`: bounded Knuth–Bendix-style
   completion and interreduction for string diagrams and open hypergraphs.
+* An interaction combinator example compiles SMC terms to open hypergraphs
+  through `IntConstruction`, with package copying and erasing and a captured
+  closure that is used twice.
 * `Proarrow.Tools.HypergraphRewrite.Laws`: instantiate named categorical laws as
   hypergraph rewrite rules.
 * `Proarrow.Tools.HypergraphRewrite.Free`: compile `FREE` syntax and `Laws` into graph rules

@@ -17,6 +17,7 @@ import Examples.Free qualified as FreeExample
 import Examples.Graph qualified as Graph
 import Examples.HypergraphRewrite qualified as LawRewriting
 import Examples.IntComposition qualified as IntComposition
+import Examples.InteractionCombinators qualified as InteractionCombinators
 import Examples.KnuthBendix.Bimonoid qualified as Bimonoid
 import Examples.KnuthBendix.Codec qualified as Codec
 import Examples.KnuthBendix.FinSet qualified as FinSetRewrite
@@ -161,6 +162,7 @@ main =
           , Frobenius.test
           , STLC.test
           , ULC.test
+          , InteractionCombinators.test
           , IntComposition.test
           , LinearLogic.test
           , Learning.test
