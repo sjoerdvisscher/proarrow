@@ -17,6 +17,7 @@ import Proarrow.Category.Instance.Free
   , HasStructure (..)
   , IsFreeOb (..)
   , Lower
+  , checkFree
   , fromAll
   , withLowerOb
   )
@@ -26,6 +27,7 @@ import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit (Unit (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), obj, type (+->))
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
+import Proarrow.Object (SomeOf (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Constant (Constant)
 import Proarrow.Profunctor.Instance.Initial (InitialProfunctor)
@@ -93,6 +95,9 @@ instance (HasInitialObject `Elem` cs) => HasStructure cs (p :: CAT k) HasInitial
   data Struct HasInitialObject a b where
     Initial :: (Ob b) => Struct HasInitialObject InitF b
   sameStructure Initial Initial = P.True
+  recoverStructureObject _ _ = P.Just (Some @(InitF :: FREE cs p))
+  rebuildStructure @_ @y Initial _ [] = checkFree (initiate @_ @y)
+  rebuildStructure _ _ _ = P.Nothing
   foldStructure @f _ (Initial @b) = P.pure P.$ withLowerOb @f @b initiate
 
 instance Show (Struct HasInitialObject a b) where
@@ -112,7 +117,7 @@ instance (HasTerminalObject k) => HasInitialObject (OPPOSITE k) where
 -- | Every arrow out of the initial object is 'initiate'.
 instance Laws '[HasInitialObject] where
   laws =
-    [ Law "uniqueness" \ @a mor -> do
+    [ Law "initial uniqueness" \ @a mor -> do
         g <- mor @InitialObject @a "g"
         g === initiate
     ]

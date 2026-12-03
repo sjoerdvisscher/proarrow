@@ -12,14 +12,19 @@ import Data.Kind (Type)
 import Prelude (Show, ($), type (~))
 import Prelude qualified as P
 
+import Type.Reflection (SomeTypeRep (..), typeRep)
+
 import Proarrow.Category.Instance.Bool (BOOL (..), Booleans (..))
 import Proarrow.Category.Instance.Free
   ( Elem
   , FREE (..)
+  , FreeChild (..)
   , HasStructure (..)
   , IsFreeOb (..)
   , Lower
   , WithShow
+  , checkFree
+  , freeObjectPair
   , fromAll
   , withLowerOb
   )
@@ -34,7 +39,7 @@ import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..),
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), PROD (..), Prod (..), diag)
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
-import Proarrow.Object (Obj, obj, tgt)
+import Proarrow.Object (Obj, SomeOf (..), obj, tgt)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Coproduct (coproduct, (:+:) (..))
@@ -331,6 +336,7 @@ data family (+) (a :: k) (b :: k) :: k
 instance (IsFreeOb (a :: FREE cs p), IsFreeOb b, HasBinaryCoproducts `Elem` cs) => IsFreeOb (a + b) where
   type Lower f (a + b) = Lower f a || Lower f b
   withTypeableFreeOb r = withTypeableFreeOb @a (withTypeableFreeOb @b r)
+  freeObChildren = [Some @a, Some @b]
   lowerOb @k' @f r =
     fromAll @HasBinaryCoproducts @cs @k'
       (withLowerOb @f @a (withLowerOb @f @b (withObCoprod @k' @(Lower f a) @(Lower f b) r)))
@@ -343,6 +349,20 @@ instance (HasBinaryCoproducts `Elem` cs) => HasStructure cs (p :: CAT k) HasBina
   sameStructure Rgt Rgt = P.True
   sameStructure (Sum _ _) (Sum _ _) = P.True
   sameStructure _ _ = P.False
+  recoverStructureObject resolve rep = do
+    (Some @a, Some @b) <- freeObjectPair (typeRep @((+) :: FREE cs p -> FREE cs p -> FREE cs p)) resolve rep
+    P.pure (Some @(a + b))
+  rebuildStructure @_ @y (Sum _ _) _ [FreeChild @a l, FreeChild @b r] = do
+    l' <- checkFree @a @y l
+    r' <- checkFree @b @y r
+    checkFree (l' ||| r')
+  rebuildStructure @_ @y Lft resolve [] = do
+    (Some @a, Some @b) <- freeObjectPair (typeRep @(y + y)) resolve (SomeTypeRep (typeRep @y))
+    checkFree (lft @_ @a @b)
+  rebuildStructure @_ @y Rgt resolve [] = do
+    (Some @a, Some @b) <- freeObjectPair (typeRep @(y + y)) resolve (SomeTypeRep (typeRep @y))
+    checkFree (rgt @_ @a @b)
+  rebuildStructure _ _ _ = P.Nothing
   foldStructure @f _ (Lft @a @b) = P.pure P.$ withLowerOb @f @a (withLowerOb @f @b (lft @_ @(Lower f a) @(Lower f b)))
   foldStructure @f _ (Rgt @a @b) = P.pure P.$ withLowerOb @f @a (withLowerOb @f @b (rgt @_ @(Lower f a) @(Lower f b)))
   foldStructure go (Sum g h) =

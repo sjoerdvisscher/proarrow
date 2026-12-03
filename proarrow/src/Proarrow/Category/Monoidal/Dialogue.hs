@@ -12,6 +12,7 @@
 module Proarrow.Category.Monoidal.Dialogue where
 
 import Data.Kind (Constraint)
+import Type.Reflection (SomeTypeRep (..), typeRep, typeRepTyCon, pattern App)
 import Prelude (($))
 import Prelude qualified as P
 
@@ -34,6 +35,7 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMo
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), obj1, singleton)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Obj, Profunctor (..), Promonad (..), obj)
 import Proarrow.Limit.BinaryProduct ()
+import Proarrow.Object (SomeOf (..))
 import Proarrow.Tools.Laws (Bijection (..), Law (..), Laws (..), bijection, (===))
 
 -- | A dialogue category: a symmetric monoidal category with a tensorial negation, so that 'Dual'
@@ -202,6 +204,7 @@ data family DualF (a :: k) :: k
 instance (IsFreeOb (a :: FREE cs p), Dialogue `Elem` cs) => IsFreeOb (DualF a) where
   type Lower f (DualF a) = Dual (Lower f a)
   withTypeableFreeOb r = withTypeableFreeOb @a r
+  freeObChildren = [Some @a]
   lowerOb @k' @f r = fromAll @Dialogue @cs @k' (withLowerOb @f @a (withObDual @k' @(Lower f a) r))
 
 -- | The structures the free category needs for 'Dialogue', and those its laws are stated for.
@@ -220,6 +223,11 @@ instance
   sameStructure (LinDist _) (LinDist _) = P.True
   sameStructure (LinDistInv _) (LinDistInv _) = P.True
   sameStructure _ _ = P.False
+  recoverStructureObject resolve (SomeTypeRep (App constructor arg))
+    | typeRepTyCon constructor P.== typeRepTyCon (typeRep @(DualF :: FREE cs p -> FREE cs p)) = do
+        Some @a <- resolve (SomeTypeRep arg)
+        P.pure (Some @(DualF a))
+  recoverStructureObject _ _ = P.Nothing
   foldStructure go (Dual f) =
     dual
       P.<$> go f
@@ -254,7 +262,7 @@ instance Laws DialogueStructures where
     , Law "dual composition" \ @a @b @c mor -> do
         f <- mor @a @b "f"
         g <- mor @b @c "g"
-        dual (g . f) === dual f . dual g
+        dual f . dual g === dual (g . f)
     , Law "linDist naturality" \ @a @b @c @d @e mor ->
         withOb2 @_ @a @b $ withOb2 @_ @d @e $ withObDual @_ @c $ withObDual @_ @d do
           p <- mor @(a ** b) @(Dual c) "p"

@@ -9,15 +9,20 @@ import Data.Kind (Constraint, Type)
 import Prelude (($))
 import Prelude qualified as P
 
+import Type.Reflection (SomeTypeRep (..), typeRep)
+
 import Proarrow.Category.Instance.Bool (BOOL (..), BoolLeq, Booleans (..))
 import Proarrow.Category.Instance.Free
   ( Elems
   , FREE (..)
   , Free (..)
+  , FreeChild (..)
   , HasStructure (..)
   , IsFreeOb (..)
   , Lower
   , WithShow
+  , checkFree
+  , freeObjectPair
   , fromAll
   , withLowerOb
   )
@@ -29,7 +34,7 @@ import Proarrow.Category.Monoidal.Strictified (Fold, Strictified (..), concatMan
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), obj, type (+->))
 import Proarrow.Functor (FunctorForRep (..))
 import Proarrow.Limit.BinaryProduct ()
-import Proarrow.Object (pattern Objs)
+import Proarrow.Object (SomeOf (..), pattern Objs)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Representable (Rep (..))
 import Proarrow.Tools.Laws (Bijection (..), Law (..), Laws (..), bijection, (===))
@@ -198,6 +203,7 @@ type ClosedStructures = '[Monoidal, Closed]
 instance (IsFreeOb (a :: FREE cs p), IsFreeOb b, ClosedStructures `Elems` cs) => IsFreeOb (a --> b) where
   type Lower f (a --> b) = Lower f a ~~> Lower f b
   withTypeableFreeOb r = withTypeableFreeOb @a (withTypeableFreeOb @b r)
+  freeObChildren = [Some @a, Some @b]
   lowerOb @k' @f r = fromAll @Closed @cs @k' (withLowerOb @f @a (withLowerOb @f @b (withObExp @k' @(Lower f a) @(Lower f b) r)))
 instance (ClosedStructures `Elems` cs) => HasStructure cs (p :: CAT k) Closed where
   data Struct Closed a b where
@@ -206,6 +212,17 @@ instance (ClosedStructures `Elems` cs) => HasStructure cs (p :: CAT k) Closed wh
   sameStructure Apply Apply = P.True
   sameStructure (Curry _) (Curry _) = P.True
   sameStructure _ _ = P.False
+  recoverStructureObject resolve rep = do
+    (Some @a, Some @b) <- freeObjectPair (typeRep @((-->) :: FREE cs p -> FREE cs p -> FREE cs p)) resolve rep
+    P.pure (Some @(a --> b))
+  rebuildStructure @x @y Apply resolve [] = do
+    (_, Some @arg) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @x))
+    checkFree (apply @_ @arg @y)
+  rebuildStructure @x (Curry _) resolve [FreeChild @input @result body] = do
+    (_, Some @arg) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @input))
+    body' <- checkFree @(x **! arg) @result body
+    checkFree (curry @_ @x @arg body')
+  rebuildStructure _ _ _ = P.Nothing
   foldStructure @f _ (Apply @a @b) = P.pure P.$ withLowerOb @f @a (withLowerOb @f @b (apply @_ @(Lower f a) @(Lower f b)))
   foldStructure @f go (Curry @a @b f) =
     withLowerOb @f @a (withLowerOb @f @b (curry @_ @(Lower f a) @(Lower f b)))

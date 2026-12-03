@@ -23,25 +23,50 @@
   normal forms, a dagger and a zero object.
 * `Paths.path` builds raw paths from a variadic list of typed generators.
 * `Paths.EqGen` compares both endpoints through equality of their promoted pairs.
+  `Paths.SomeGenerator` hides the endpoints and compares generators through
+  `EqGen`. Normal-form enumeration uses `ReflectedGenerator` with the shared
+  `SomeGenerator` constructor to retain endpoint evidence.
 * `Proarrow.Tools.HypergraphRewrite`: open and closed graph rewriting with compatible
   batches, indexed matching, parameters and bounded normalisation. Whole-arrow captures
   support reuse, copying and deletion; Write oriented rules as `lhs ==> rhs`.
 * `Proarrow.Tools.HypergraphRewrite.Completion`: bounded Knuth–Bendix-style
   completion and interreduction for string diagrams and open hypergraphs.
+  Discover and orient overlaps at literal or opaque boundary extensions and
+  across repeated or nested whole-arrow captures, with symbolic sorts and
+  bounded completion via `completeSubgraphs`.
 * An interaction combinator example compiles SMC terms to open hypergraphs
   through `IntConstruction`, with package copying and erasing and a captured
   closure that is used twice.
 * `Proarrow.Tools.HypergraphRewrite.Laws`: instantiate named categorical laws as
   hypergraph rewrite rules.
 * `Proarrow.Tools.HypergraphRewrite.Free`: compile `FREE` syntax and `Laws` into graph rules
-  with inferred object parameters. Examples cover products, coproducts, terminal objects,
-  closed β/η laws, circuit optimisation and ZX simplification.
+  with inferred object parameters. Examples cover products, coproducts, initial
+  and terminal objects, closed, compact-closed and distributive laws, circuit
+  optimisation and ZX simplification. The typed round trip returns a `FREE`
+  term for folding after (co)product, initial, terminal, closed, distributive,
+  or trace rewrites. `freeCompletionOptions` configures completion for
+  law rules and schematic rules supplied with `freeTermRule`.
+  `simplifyFreeDefault` uses the term's declared law set and `EqGen` equality.
+  It tries bounded completion first, keeps any learned rules if completion
+  stops early, and then applies up to 1024 rewrite steps.
+  `renderFreeRule` and `renderLearnedFreeLaws` display schematic rules as
+  Haskell-style equations.
+* Orient category identities, tensor interchange, inverse-unitor naturality,
+  dual composition, tensor copying and discarding, monoid units, comonoid
+  counits, (co)commutativity and Frobenius laws toward simplification.
 * Product, coproduct and bijection laws simplify left-to-right; monoidal laws include
-  tensor/unitor coherence. The CCC swap example adds pairing fusion locally.
+  tensor/unitor coherence. The examples learn pairing and copairing fusion from
+  the forward laws, rechecking overlaps after each addition.
+* `FREE` supports `TracedStructures`. Trace naturality and superposing move
+  maps outside feedback, and yanking reduces a traced swap to identity.
 * `HasStructure` supports applicative folding and operation comparison; `Free.foldA`
   adds effectful interpretation; `structureChildren` enumerates immediate children.
+  Instances can supply `rebuildStructure` for schematic replacements and
+  `recoverStructureObject` for fresh wire sorts. `simplifyFree` collects the
+  object formers from the free signature through `FreeObjectFormers`.
   `IsFreeOb` records `Lower (Rep Embed) a ~ a` and conditionally supplies `Typeable`
-  evidence through `withTypeableFreeOb`.
+  evidence through `withTypeableFreeOb`. Its object constituents are available
+  through `freeObChildren`.
   `Elem` exposes membership evidence; `fromAll` is standalone.
 * `Cartesian` and `Semicartesian` use explicit coherence maps with identity defaults.
 * `Sub` lifts `ThinProfunctor`; typeable equality subcategories support `DecidableIso`.

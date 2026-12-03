@@ -1,41 +1,59 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Compile laws and larger expressions in the same free syntax. The graph
--- compiler uses existing product, terminal, coproduct and closed signatures, with no diagram
--- instances for those structures.
+-- | Compile categorical laws to hypergraph rules, discover overlaps, and
+-- normalise diagrams built from the same free syntax.
 module Examples.HypergraphRewrite (test) where
 
 import Data.Functor.Identity (Identity (..))
+import Data.IntMap.Strict qualified as IM
 import Data.Kind (Constraint, Type)
-import Data.Maybe (isJust, isNothing)
+import Data.List (isPrefixOf)
+import Data.Map.Strict qualified as M
+import Data.Maybe (isJust)
+import Data.Proxy (Proxy (..))
 import Data.Type.Equality ((:~:))
 import Data.Typeable (Typeable)
+import GHC.TypeLits (SomeSymbol (..), someSymbolVal)
 import Test.Falsify (Property, testFailed)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (fst, id, snd, (**), (.))
 
-import Proarrow.Category.Instance.Free
-  ( Embed
-  , FREE (..)
-  , HasStructure (..)
-  , StructureChild (..)
-  , emb
-  , structureChildren
+import Examples.HypergraphRewrite.Absorption (canonicalAbsorptionRulesWith)
+import Proarrow.Category.Instance.Free (FREE (..), emb)
+import Proarrow.Category.Instance.OpenHypergraph
+  ( Box (..)
+  , OPENHG
+  , Wires
+  , box
+  , hypergraphParts
+  , isomorphic
   )
-import Proarrow.Category.Instance.OpenHypergraph (Box (..), OPENHG, Wires, box, hypergraphParts, isomorphic)
 import Proarrow.Category.Instance.Sub (SUBCAT (..))
-import Proarrow.Category.Monoidal (Monoidal, SymMonoidal (..), SymMonoidalStructures, type (**))
+import Proarrow.Category.Monoidal
+  ( Monoidal (..)
+  , MonoidalProfunctor ((**))
+  , SymMonoidal (..)
+  , SymMonoidalStructures
+  )
 import Proarrow.Category.Monoidal.Closed (Closed, ClosedStructures)
 import Proarrow.Category.Monoidal.Closed qualified as C
+import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), CompactClosedStructures)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
+import Proarrow.Category.Monoidal.Distributive
+  ( Distributive (absorbL, absorbR, distL)
+  , DistributiveStructures
+  , distLInv
+  )
+import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
-import Proarrow.Colimit.BinaryCoproduct qualified as Coproduct
-import Proarrow.Core (Any, CAT, CategoryOf (..), Kind, Promonad (..), obj, type (+->))
+import Proarrow.Colimit.Initial (HasInitialObject (..))
+import Proarrow.Core (Any, CAT, CategoryOf (..), Kind, Promonad (..), obj)
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), Struct (..))
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Object (pattern Objs)
 import Proarrow.Profunctor.Instance.Initial (InitialProfunctor)
-import Proarrow.Profunctor.Representable (Rep)
 import Proarrow.Testing (check, expect)
 import Proarrow.Tools.CCC qualified as CCC
 import Proarrow.Tools.HypergraphRewrite
@@ -48,18 +66,41 @@ import Proarrow.Tools.HypergraphRewrite
   , compileRules
   , normalise
   , rewrites
+  , rewritesCompiled
   , subgraphRule
   , unlimitedRewrites
+  )
+import Proarrow.Tools.HypergraphRewrite.Completion
+  ( CriticalOverlap (..)
+  , SubgraphCompletion (..)
+  , SubgraphCompletionOptions (..)
+  , SubgraphCompletionStop (..)
+  , checkOverlapJoin
+  , completeSubgraphs
+  , orientSubgraphOverlap
+  , subgraphBoundaryOverlaps
+  , subgraphLiteralBoundaryOverlaps
+  , subgraphNestedCaptureOverlaps
+  , subgraphRepeatedCaptureOverlaps
+  )
+import Proarrow.Tools.HypergraphRewrite.Completion qualified as Completion
+  ( compareCaptureToIdentity
+  , compareSubgraphSize
   )
 import Proarrow.Tools.HypergraphRewrite.Free
   ( FREE_OB
   , FreeWire
   , NamedArrows (..)
+  , ObjectVariable
   , StructureBox
   , freeLawRule
   , freeLawRuleWithDirection
   , freeLawRules
+  , freeObjectSort
+  , freeObjectVariable
   , fromFreeWith
+  , specialiseFreeObjectSorts
+  , withFreeObjectParameters
   )
 import Proarrow.Tools.HypergraphRewrite.Laws (Direction (..), parameterRulesWith, rewritesWithDirection, ruleWith)
 import Proarrow.Tools.Laws
@@ -73,6 +114,7 @@ import Proarrow.Tools.Laws
   , (===)
   )
 import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.SMC.Examples (snakeDualT)
 
 -- A discrete base, restricted to the objects with runtime type evidence.
 type data TYPES = TY Type
@@ -86,7 +128,20 @@ type T a = SUB (TY a)
 
 -- All structures and both sides of rewriting use the same source category.
 type Structures =
-  '[NamedArrows, HasBinaryProducts, HasTerminalObject, HasBinaryCoproducts, Monoidal, SymMonoidal, Closed]
+  '[ NamedArrows
+   , HasBinaryProducts
+   , HasTerminalObject
+   , HasBinaryCoproducts
+   , HasInitialObject
+   , Monoidal
+   , SymMonoidal
+   , Closed
+   , Distributive
+   , Dialogue
+   , StarAutonomous
+   , IsoMix
+   , CompactClosed
+   ]
 type Syntax = FREE Structures (InitialProfunctor :: CAT SORT)
 instance Labelled Syntax where
   label _ f = f
@@ -99,6 +154,7 @@ type CharWire = EMB (T Char) :: Syntax
 type PairWire = IntWire && CharWire
 type SumWire = IntWire || CharWire
 type TerminalWire = TerminalObject :: Syntax
+type InitialWire = InitialObject :: Syntax
 
 graph :: (a :: Syntax) ~> b -> (FreeWire a :: Diagram String) ~> FreeWire b
 graph = graphWith id
@@ -111,25 +167,86 @@ productRules =
   (++)
     <$> freeLawRules @'[HasBinaryProducts] @Structures
     <*> freeLawRules @'[HasTerminalObject] @Structures
-coproductRules = freeLawRules @'[HasBinaryCoproducts] @Structures
+coproductRules =
+  (++)
+    <$> freeLawRules @'[HasBinaryCoproducts] @Structures
+    <*> freeLawRules @'[HasInitialObject] @Structures
 compiledProductRules
   , compiledCoproductRules
     :: Either String (CompiledRules String FREE_OB (Either (StructureBox Structures) String))
 compiledProductRules = productRules >>= compileRules
 compiledCoproductRules = coproductRules >>= compileRules
 
--- Derived from pairing naturality and the projection laws. This combines their
--- derivation into a decreasing step for the CCC swap's concrete object types.
-swapPairingFusion :: Either String (Rule FREE_OB (Either (StructureBox Structures) String))
-swapPairingFusion =
-  let f = namedArrow "f" :: PairWire ~> CharWire
-      g = namedArrow "g" :: PairWire ~> IntWire
-      h = namedArrow "h" :: PairWire ~> PairWire
-      i = namedArrow "i" :: PairWire ~> PairWire
-  in subgraphRule
-       (\case Left operation -> Left (Left operation); Right name -> Right name)
-       (graph ((f *** g) . (h &&& i)))
-       (graph ((f . h) &&& (g . i)))
+compareSubgraphSize :: (a :: Diagram String) ~> b -> a ~> b -> Ordering
+compareSubgraphSize = Completion.compareSubgraphSize (either (const Nothing) Just)
+
+compareCaptureToIdentity :: (a :: Diagram String) ~> b -> a ~> b -> Ordering
+compareCaptureToIdentity = Completion.compareCaptureToIdentity (either (const Nothing) Just)
+
+-- A free-structure box's first output continues its enclosing composition.
+-- Subsequent outputs begin the child arrows one level deeper.
+boxDepths :: (a :: Diagram String) ~> b -> Maybe [(Int, Either (StructureBox Structures) String)]
+boxDepths diagram = walk (map (0,) ins) IM.empty
+  where
+    (_, ins, _, boxes) = hypergraphParts diagram
+    byInput = IM.fromList [(i, (operation, outs)) | Box operation (i : _) outs <- boxes]
+    walk [] seen
+      | IM.size seen == length boxes = Just (IM.elems seen)
+      | otherwise = Nothing
+    walk ((depth, node) : pending) seen = case IM.lookup node byInput of
+      Nothing -> walk pending seen
+      Just (operation, out : children)
+        | IM.notMember node seen ->
+            walk
+              ((depth, out) : map (depth + 1,) children ++ pending)
+              (IM.insert node (depth, operation) seen)
+      Just _ -> Nothing
+
+-- Each capture contributes its own depth sum and its box count times the
+-- depth of its occurrence. For a size tie, require every coefficient to
+-- decrease or stay equal under substitution.
+compareSubgraphDepth :: (a :: Diagram String) ~> b -> a ~> b -> Ordering
+compareSubgraphDepth lhs rhs = case (boxDepths lhs, boxDepths rhs) of
+  (Just left, Just right)
+    | measure (const (1 :: Int)) left == measure (const (1 :: Int)) right ->
+        case (measure id left, measure id right) of
+          (l@(fixedL, capturesL), r@(fixedR, capturesR))
+            | l /= r && fixedL >= fixedR && M.isSubmapOfBy (<=) capturesR capturesL -> GT
+            | l /= r && fixedR >= fixedL && M.isSubmapOfBy (<=) capturesL capturesR -> LT
+          _ -> EQ
+  _ -> EQ
+  where
+    measure weight boxes =
+      ( sum [weight depth | (depth, Left _) <- boxes]
+      , M.fromListWith (+) [(name, weight depth) | (depth, Right name) <- boxes]
+      )
+
+lawCompletionOptions :: SubgraphCompletionOptions FREE_OB (Either (StructureBox Structures) String)
+lawCompletionOptions =
+  SubgraphCompletionOptions
+    { subgraphMaxRules = 4
+    , subgraphMaxDepth = 2
+    , subgraphFindOverlaps = \roundNumber rules -> do
+        let endpoint = case someSymbolVal ("boundary" ++ show roundNumber) of
+              SomeSymbol (_ :: Proxy name) -> freeObjectVariable @Structures @name
+        boundary <- subgraphBoundaryOverlaps (Right . show) (const endpoint) rules
+        repeated <- subgraphRepeatedCaptureOverlaps (Right . show) (specialiseFreeObjectSorts @Structures) rules
+        pure (boundary ++ repeated)
+    , subgraphClassify = either (Left . Left) Right
+    , subgraphReductionOrder = compareSubgraphSize
+    , subgraphPrepareLearned = withFreeObjectParameters
+    }
+
+completeLawRules
+  :: [Rule FREE_OB (Either (StructureBox Structures) String)]
+  -> Either String [Rule FREE_OB (Either (StructureBox Structures) String)]
+completeLawRules seeds = do
+  result <- completeSubgraphs lawCompletionOptions seeds
+  case result of
+    SubgraphComplete rules _ -> Right (drop (length seeds) rules)
+    SubgraphIncomplete _ (SubgraphRuleLimit _) -> Left "law completion reached the rule limit"
+    SubgraphIncomplete _ (SubgraphDepthLimit _) -> Left "law completion reached the join depth limit"
+    SubgraphIncomplete _ (SubgraphOrientationFailure err _) -> Left err
 
 -- Only the two cancellation laws are needed here. The other closed laws test
 -- naturality and the definition of the derived internal-hom action. That
@@ -139,6 +256,61 @@ closedRules =
   traverse
     (\name -> (name,) <$> freeLawRule @ClosedStructures @Structures name)
     ["curry left inverse", "curry right inverse"]
+
+type LawObject name = ObjectVariable @Structures name
+type InitialIn (a :: k) = InitialObject :: k
+type LawInitial = InitialIn (LawObject "a")
+
+-- Transport initial uniqueness along absorption. Endomorphisms are handled
+-- by the learned identity rules. At 0 ** 0 choose absorbL.
+canonicalAbsorptionRules :: Either String [Rule FREE_OB (Either (StructureBox Structures) String)]
+canonicalAbsorptionRules =
+  canonicalAbsorptionRulesWith @Structures
+    ( \lhs rhs ->
+        withFreeObjectParameters
+          <$> subgraphRule
+            (either (Left . Left) Right)
+            (fromFreeWith (\case {}) id lhs)
+            (fromFreeWith (\case {}) id rhs)
+    )
+    (hasShape (freeObjectSort @LawInitial))
+    (hasShape (freeObjectSort @(LawInitial ** LawInitial)))
+  where
+    hasShape patternSort actual =
+      isJust (specialiseFreeObjectSorts @Structures [patternSort] [actual] [(0, 0)])
+
+closedDerivedRules :: Either String [Rule FREE_OB (Either (StructureBox Structures) String)]
+closedDerivedRules = do
+  let derive lhs rhs =
+        withFreeObjectParameters <$> subgraphRule (either (Left . Left) Right) lhs rhs
+      q = namedArrow "q" :: LawObject "a" ~> LawObject "b"
+      f = namedArrow "f" :: LawObject "c" ~> LawObject "a"
+      g = namedArrow "g" :: LawObject "d" ~> LawObject "e"
+  -- Tensor interchange with the right component of the later map set to identity.
+  merge <-
+    derive
+      (fromFreeWith (\case {}) id ((q ** obj @(LawObject "e")) . (f ** g)))
+      (fromFreeWith (\case {}) id ((q . f) ** g))
+  let p = namedArrow "p" :: (LawObject "a" ** LawObject "b") ~> LawObject "c"
+      pre = namedArrow "f" :: LawObject "d" ~> LawObject "a"
+      arg = namedArrow "g" :: LawObject "e" ~> LawObject "b"
+  -- Apply first-argument naturality to p . (id ** g) and use interchange
+  -- to identify (id ** g) . (f ** id) with f ** g.
+  pull <-
+    derive
+      (fromFreeWith (\case {}) id (C.curry @_ @(LawObject "d") @(LawObject "e") (p . (pre ** arg))))
+      (fromFreeWith (\case {}) id (C.curry @_ @(LawObject "a") @(LawObject "e") (p . (obj @(LawObject "a") ** arg)) . pre))
+  pure [merge, pull]
+
+nestedLawCompletionOptions :: SubgraphCompletionOptions FREE_OB (Either (StructureBox Structures) String)
+nestedLawCompletionOptions =
+  lawCompletionOptions
+    { subgraphFindOverlaps = \roundNumber entries -> do
+        ordinary <- subgraphFindOverlaps lawCompletionOptions roundNumber entries
+        endomorphic <- subgraphBoundaryOverlaps (Right . show) id entries
+        nested <- subgraphNestedCaptureOverlaps (Right . show) (specialiseFreeObjectSorts @Structures) entries
+        pure (ordinary ++ endomorphic ++ nested)
+    }
 
 coherenceRules :: Either String [(String, Rule FREE_OB (Either (StructureBox Structures) String))]
 coherenceRules = do
@@ -227,14 +399,16 @@ postprocess = namedArrow "postprocess"
 collectedArrow :: SumWire ~> BoolWire
 collectedArrow = namedArrow "collected"
 
-coproductExpression :: (SumWire || SumWire) ~> BoolWire
+coproductExpression :: ((SumWire || SumWire) || InitialObject) ~> BoolWire
 coproductExpression =
-  ((branches . lft) ||| (branches . rgt))
-    ||| (((collectedArrow . lft) ||| (collectedArrow . rgt)) . (lft ||| rgt))
+  ( ((branches . lft) ||| (branches . rgt))
+      ||| (((collectedArrow . lft) ||| (collectedArrow . rgt)) . (lft ||| rgt))
+  )
+    ||| namedArrow "fromInitial"
   where
     branches = (postprocess . fromInt) ||| (postprocess . fromChar)
-coproductNormalForm :: (SumWire || SumWire) ~> BoolWire
-coproductNormalForm = (postprocess . (fromInt ||| fromChar)) ||| collectedArrow
+coproductNormalForm :: ((SumWire || SumWire) || InitialObject) ~> BoolWire
+coproductNormalForm = ((postprocess . (fromInt ||| fromChar)) ||| collectedArrow) ||| initiate
 
 -- * Test support
 
@@ -276,7 +450,7 @@ closeDiagram :: (a :: Diagram String) ~> b -> (Wires '[] :: Diagram String) ~> W
 closeDiagram f@Objs = box (Right "sink") . f . box (Right "source")
 
 checkNormalisation
-  :: CompiledRules String FREE_OB (Either (StructureBox Structures) String)
+  :: CompiledRules key FREE_OB (Either (StructureBox Structures) String)
   -> (a :: Syntax) ~> b
   -> a ~> b
   -> Property ()
@@ -289,11 +463,6 @@ checkNormalisation compiled original expected = do
     "normalising again does no work"
     0
     (normalisationRewrites (normalise unlimitedRewrites compiled (normalisedGraph result)))
-
-childName :: (a :: Syntax) ~> b -> String
-childName f = case hypergraphParts (graph f) of
-  (_, _, _, [Box (Right name) _ _]) -> name
-  _ -> "not one generator"
 
 test :: TestTree
 test =
@@ -312,6 +481,7 @@ test =
                 (_, _, _, boxes) = hypergraphParts (fromFreeWith (\(Base name) -> name) id term)
             in expect "base labels survive" ["base", "base"] [name | Box (Right name) _ _ <- boxes]
         ]
+    , completionTests
     , testGroup
         "Normalisation"
         [ testProperty "products and coproducts share one compiled rule set" $ do
@@ -322,7 +492,7 @@ test =
             expect "normal form reached" NormalForm (normalisationStatus result)
             check "no rewrites applied" (normalisationRewrites result > 0)
             check "wrong mixed normal form" (isomorphic (graph expected) (normalisedGraph result))
-        , testProperty "all coproduct laws normalise a larger expression" $ do
+        , testProperty "coproduct and initial object laws normalise a larger expression" $ do
             compiled <- either testFailed pure compiledCoproductRules
             checkNormalisation compiled coproductExpression coproductNormalForm
         , testProperty "product normalisation preserves the surrounding graph" $ do
@@ -331,10 +501,28 @@ test =
         ]
     , testGroup
         "Closed structure"
-        [ testProperty "CCC projection swap reduces with decreasing box count" $ do
-            rules <- either testFailed pure (freeLawRules @'[HasBinaryProducts] @Structures)
-            fusion <- either testFailed pure swapPairingFusion
-            compiled <- either testFailed pure (compileReducingRules (("pairing fusion", fusion) : rules))
+        [ testProperty "CCC projection swap reduces with learned pairing fusion" $ do
+            rules <- either testFailed pure (map snd <$> freeLawRules @'[HasBinaryProducts] @Structures)
+            limited <- either testFailed pure (completeSubgraphs lawCompletionOptions{subgraphMaxRules = 0} rules)
+            case limited of
+              SubgraphIncomplete retained (SubgraphRuleLimit (CriticalOverlap leftKey rightKey _ _ _)) -> do
+                expect "rule limit preserves the seed rules" (length rules) (length retained)
+                check "fork has two distinct seed rule keys" $
+                  leftKey /= rightKey && all (\key -> key >= 0 && key < length retained) [leftKey, rightKey]
+              _ -> testFailed "expected an unresolved fork at the rule limit"
+            learned <- either testFailed pure (completeLawRules rules)
+            expect "rules learned one at a time" 2 (length learned)
+            let nextChar = namedArrow "nextChar" :: CharWire ~> CharWire
+                lhs = (fromInt *** nextChar) . (intArrow &&& charArrow)
+                rhs = (fromInt . intArrow) &&& (nextChar . charArrow)
+                crossed = ((nextChar . snd) &&& (fromInt . fst)) . (intArrow &&& charArrow)
+                crossedRhs = (nextChar . charArrow) &&& (fromInt . intArrow)
+            compiledLearned <- either testFailed pure (compileRules (zip [0 :: Int ..] learned))
+            check "no learned rule performs pairing fusion" $
+              any (isomorphic (graph rhs) . snd) (rewritesCompiled compiledLearned (graph lhs))
+            check "no learned rule performs pairing fusion on crossed branches" $
+              any (isomorphic (graph crossedRhs) . snd) (rewritesCompiled compiledLearned (graph crossed))
+            compiled <- either testFailed pure (compileReducingRules (zip [0 :: Int ..] (learned ++ rules)))
             checkNormalisation compiled cccSwap (snd &&& fst)
         , testProperty "SMC applied swap reduces with decreasing box count" $ do
             compiled <- either testFailed pure (closedRuleSet >>= compileReducingRules)
@@ -345,18 +533,108 @@ test =
         , testProperty "eta cancellation captures a composite function" $ do
             compiled <- either testFailed pure compiledClosedRules
             checkNormalisation compiled (eta (functionArrow . preprocess)) (functionArrow . preprocess)
+        , testProperty "nested beta and eta overlaps join" $ do
+            seeds <- either testFailed pure closedRules
+            compiled <- either testFailed pure (compileRules seeds)
+            forks <-
+              either testFailed pure $
+                subgraphNestedCaptureOverlaps (Right . show) (specialiseFreeObjectSorts @Structures) seeds
+            expect "two nested cancellation forks" 2 (length forks)
+            let checkFork fork@(CriticalOverlap leftKey rightKey _ _ _) = do
+                  expect "beta overlaps eta" ("curry left inverse", "curry right inverse") (leftKey, rightKey)
+                  expect "both reductions give the same graph" (Just True) (checkOverlapJoin (Just 0) compiled fork)
+            mapM_ checkFork forks
+        , testProperty "closed-law completion with derived seeds joins the eta naturality fork" $ do
+            closed <- either testFailed pure (freeLawRules @ClosedStructures @Structures)
+            derived <- either testFailed pure closedDerivedRules
+            let seeds = map snd closed ++ derived
+                indexed = zip [0 ..] (map snd closed)
+                names = zip [0 ..] (map fst closed)
+            forks <-
+              either testFailed pure $
+                subgraphNestedCaptureOverlaps (Right . show) (specialiseFreeObjectSorts @Structures) indexed
+            fork <- case [ f
+                         | f@(CriticalOverlap a b _ _ _) <- forks
+                         , lookup a names == Just "curry right inverse"
+                         , lookup b names == Just "curry naturality"
+                         ] of
+              [f] -> pure f
+              _ -> testFailed "expected an eta naturality fork among the original laws"
+            let options = nestedLawCompletionOptions{subgraphReductionOrder = \a b -> compareSubgraphSize a b <> compareSubgraphDepth a b}
+            completed <- either testFailed pure (completeSubgraphs options seeds)
+            case completed of
+              SubgraphComplete rules compiled -> do
+                expect "two more rules learned" 2 (length rules - length seeds)
+                expect "the original eta naturality fork joins" (Just True) (checkOverlapJoin (Just 2) compiled fork)
+              _ -> testFailed "expected closed-law completion to finish within the rule and depth limits"
+        , testProperty "closed-law completion orients the curry naturality self-overlap" $ do
+            seeds <- either testFailed pure (freeLawRules @ClosedStructures @Structures)
+            -- A same-sort prefix can sit inside the capture or outside the match.
+            let findOverlaps roundNumber entries =
+                  (++)
+                    <$> subgraphFindOverlaps lawCompletionOptions roundNumber entries
+                    <*> subgraphBoundaryOverlaps (Right . show) id entries
+                options = lawCompletionOptions{subgraphFindOverlaps = findOverlaps}
+                rules = map snd seeds
+            result <- either testFailed pure (completeSubgraphs options rules)
+            case result of
+              SubgraphIncomplete _ (SubgraphOrientationFailure _ fork@(CriticalOverlap leftKey rightKey _ left right)) -> do
+                let keys = [key | (i, (key, _)) <- zip [0 ..] seeds, i == leftKey || i == rightKey]
+                expect "one rule matches in two ways" leftKey rightKey
+                expect "the overlapping rule is curry naturality" ["curry naturality"] keys
+                check "the two reducts differ" (not (isomorphic left right))
+                let order a b = compareSubgraphSize a b <> compareSubgraphDepth a b
+                completed <- either testFailed pure (completeSubgraphs options{subgraphReductionOrder = order} rules)
+                (learned, augmented) <- case completed of
+                  SubgraphComplete allRules compiled
+                    | [learned] <- drop (length rules) allRules -> pure (learned, compiled)
+                  _ -> testFailed "expected closed-law completion to finish after learning one rule"
+                expect "the learned rule joins the symbolic fork" (Just True) (checkOverlapJoin (Just 1) augmented fork)
+                let nextChar = namedArrow "nextChar" :: CharWire ~> CharWire
+                    body = nextChar . functionBody
+                    inside prefix = C.curry @Syntax @BoolWire @BoolWire (body . (prefix ** intArrow))
+                    outside prefix = inside (obj @BoolWire) . prefix
+                    concreteDepth = fmap (sum . map fst) . boxDepths
+                    checkPrefix prefix = do
+                      let before = graph (inside prefix)
+                          reducts = rewrites learned before
+                      check "the learned rule moves the prefix out of curry" $
+                        any (isomorphic (graph (outside prefix))) reducts
+                      depth <- maybe (testFailed "expected a scoped source diagram") pure (concreteDepth before)
+                      check "every match decreases depth" $
+                        all (maybe False (< depth) . concreteDepth) reducts
+                checkPrefix preprocess
+                checkPrefix (preprocess . preprocess)
+                let identityCase = graph (inside (obj @BoolWire))
+                check "an identity prefix makes the two sides identical" $
+                  isomorphic identityCase (graph (outside (obj @BoolWire)))
+                expect "identity prefix enables no rewrite" 0 (length (rewrites learned identityCase))
+              _ -> testFailed "expected an unorientable curry naturality fork"
         ]
+    , testProperty "compact-closed laws remove zigzags in free and SMC expressions" $ do
+        compact <- either testFailed pure (freeLawRules @CompactClosedStructures @Structures)
+        coherence <- either testFailed pure coherenceRules
+        compiled <- either testFailed pure (compileRules (compact ++ coherence))
+        let snake =
+              rightUnitor @Syntax @BoolWire
+                . (obj @BoolWire ** dualityCounit @Syntax @BoolWire)
+                . associator @Syntax @BoolWire @(Dual BoolWire) @BoolWire
+                . (dualityUnit @Syntax @BoolWire ** obj @BoolWire)
+                . leftUnitorInv @Syntax @BoolWire
+        checkNormalisation compiled (intArrow . snake) intArrow
+        let f = namedArrow "onDual" :: Dual BoolWire ~> Dual IntWire
+        checkNormalisation compiled (f . snakeDualT @BoolWire) f
     , testGroup
         "Terminal objects"
         [ testProperty "terminal uniqueness rewrites generators with compound domains" $ do
-            r <- either testFailed pure (freeLawRule @'[HasTerminalObject] @Structures "uniqueness")
+            r <- either testFailed pure (freeLawRule @'[HasTerminalObject] @Structures "terminal uniqueness")
             let host = graph (namedArrow "discardPair" :: PairWire ~> TerminalWire)
                 expected = graph (terminate @Syntax @PairWire)
                 results = rewrites r host
             expect "one terminal rewrite" 1 (length results)
             check "wrong terminal normal form" (all (isomorphic expected) results)
         , testProperty "terminal uniqueness preserves nonterminal outputs" $ do
-            r <- either testFailed pure (freeLawRule @'[HasTerminalObject] @Structures "uniqueness")
+            r <- either testFailed pure (freeLawRule @'[HasTerminalObject] @Structures "terminal uniqueness")
             expect "ordinary generator retained" 0 (length (rewrites r (graph intArrow)))
         ]
     , testGroup
@@ -403,57 +681,6 @@ test =
                 results = rewrites r host
             expect "one base-generator cancellation" 1 (length results)
             check "source category changed" (all (isomorphic expected) results)
-        ]
-    , testGroup
-        "Traversal"
-        [ testProperty "coproduct traversal exposes both branches in order" $
-            let original = Coproduct.Sum fromInt fromChar
-                (names, rebuilt) = foldStructure @_ @_ @_ @_ @(Rep (Embed :: SORT +-> Syntax)) (\child@Objs -> ([childName child], child)) original
-            in do
-                 expect "visited once in order" ["fromInt", "fromChar"] names
-                 expect
-                   "enumeration agrees with traversal"
-                   names
-                   [childName child | StructureChild child <- structureChildren original]
-                 check "rebuilt syntax changed" (isomorphic (graph (fromInt ||| fromChar)) (graph rebuilt))
-        , testProperty "coproduct traversal sequences effects only for children" $ do
-            check
-              "ignored a failing child traversal"
-              (isNothing (foldStructure @_ @_ @_ @_ @(Rep (Embed :: SORT +-> Syntax)) (const Nothing) (Coproduct.Sum fromInt fromChar)))
-            check
-              "visited a child of an injection"
-              (isJust (foldStructure @_ @_ @_ @_ @(Rep (Embed :: SORT +-> Syntax)) (const Nothing) (Coproduct.Lft @IntWire @CharWire)))
-        , testProperty "coproduct operations compare independently of branches" $ do
-            let mixed = Coproduct.Sum fromInt fromChar
-                equalSorts = Coproduct.Sum postprocess postprocess
-            check "copairing operation depends on child data" (sameStructure mixed equalSorts)
-            check
-              "different injections compare equal"
-              (not (sameStructure (Coproduct.Lft @IntWire @CharWire) (Coproduct.Rgt @IntWire @CharWire)))
-            check "copairing compares equal to an injection" (not (sameStructure mixed (Coproduct.Lft @IntWire @CharWire)))
-        , testProperty "structure traversal visits immediate children in order" $
-            let original = Prd intArrow charArrow
-                (names, rebuilt) = foldStructure @_ @_ @_ @_ @(Rep (Embed :: SORT +-> Syntax)) (\child@Objs -> ([childName child], child)) original
-            in do
-                 expect "visited once in order" ["toInt", "toChar"] names
-                 expect
-                   "enumeration agrees with traversal"
-                   names
-                   [childName child | StructureChild child <- structureChildren original]
-                 check "rebuilt syntax changed" (isomorphic (graph (intArrow &&& charArrow)) (graph rebuilt))
-        , testProperty "structure traversal sequences effects only for children" $ do
-            check
-              "ignored a failing child traversal"
-              (isNothing (foldStructure @_ @_ @_ @_ @(Rep (Embed :: SORT +-> Syntax)) (const Nothing) (Prd intArrow charArrow)))
-            check
-              "visited a child of a projection"
-              (isJust (foldStructure @_ @_ @_ @_ @(Rep (Embed :: SORT +-> Syntax)) (const Nothing) (Fst @IntWire @CharWire)))
-        , testProperty "structure operations compare independently of children and sorts" $ do
-            let mixed = Prd intArrow charArrow
-                equalSorts = Prd preprocess preprocess
-            check "pairing operation depends on child data" (sameStructure mixed equalSorts)
-            check "different projections compare equal" (not (sameStructure (Fst @IntWire @CharWire) (Snd @IntWire @CharWire)))
-            check "pairing compares equal to a projection" (not (sameStructure mixed (Fst @IntWire @CharWire)))
         ]
     , testGroup
         "Matching"
@@ -505,4 +732,169 @@ test =
               Left err -> expect "ambiguous name" "ruleWith: ambiguous law \"duplicate\"" err
               Right _ -> testFailed "accepted ambiguous name"
         ]
+    ]
+
+completionTests :: TestTree
+completionTests =
+  testGroup
+    "Completion"
+    [ testProperty "projection and pairing naturality join with symbolic arrows" $ do
+        let names = ["fst", "pairing naturality"]
+            f = namedArrow "f" :: BoolWire ~> IntWire
+            g = namedArrow "g" :: BoolWire ~> CharWire
+            h = namedArrow "h" :: CharWire ~> BoolWire
+            source = graph (fst . ((f . h) &&& (g . h)))
+            projected = graph (f . h)
+            factored = graph (fst . ((f &&& g) . h))
+        compiled <-
+          either testFailed pure $
+            traverse (\name -> (name,) <$> freeLawRule @'[HasBinaryProducts] @Structures name) names
+              >>= compileRules
+        let steps = rewritesCompiled compiled source
+        case ([l | ("fst", l) <- steps, isomorphic projected l], [r | ("pairing naturality", r) <- steps, isomorphic factored r]) of
+          (l : _, r : _) ->
+            expect
+              "both branches reduce to the same diagram"
+              (Just True)
+              (checkOverlapJoin (Just 1) compiled (CriticalOverlap "fst" "pairing naturality" source l r))
+          _ -> testFailed "expected projection and pairing naturality to match the schematic source"
+    , testProperty "completion learns pairing uniqueness with a whole-arrow capture" $ do
+        projections <- either testFailed pure (freeLawRule @'[HasBinaryProducts] @Structures "pairing the projections")
+        expand <-
+          either testFailed pure $
+            freeLawRuleWithDirection @'[HasBinaryProducts] @Structures "pairing naturality" RightToLeft
+        let seeds = [("projections", projections), ("naturality", expand)]
+            duplicated q = (fst . q) &&& (snd . q)
+        forks <-
+          either testFailed pure $
+            subgraphBoundaryOverlaps (Right . show) (const (freeObjectVariable @Structures @"overlap")) seeds
+        fork <- case [overlap | overlap@(CriticalOverlap leftKey rightKey _ _ _) <- forks, leftKey /= rightKey] of
+          [overlap] -> pure overlap
+          _ -> testFailed "expected one discovered overlap between projection cancellation and reverse naturality"
+        compiled <- either testFailed pure (compileRules seeds)
+        learned <-
+          either testFailed pure $
+            orientSubgraphOverlap
+              1
+              (either (Left . Left) Right)
+              compareSubgraphSize
+              compiled
+              fork
+        let checkCapture :: forall x. (Ob x) => x ~> PairWire -> Property ()
+            checkCapture q = case rewrites (withFreeObjectParameters learned) (graph (duplicated q)) of
+              [result] -> check "learned rule changed the captured arrow" (isomorphic (graph q) result)
+              _ -> testFailed "expected one match for the learned rule"
+        checkCapture (obj @PairWire)
+        checkCapture (pairedArrow . preprocess)
+    , testProperty "completion learns copairing fusion from the coproduct laws" $ do
+        rules <- either testFailed pure coproductRules
+        learned <- either testFailed pure (completeLawRules (map snd rules))
+        expect "rules learned one at a time" 2 (length learned)
+        let nextChar = namedArrow "nextChar" :: CharWire ~> CharWire
+            lhs = (fromInt ||| fromChar) . (intArrow +++ nextChar)
+            rhs = (fromInt . intArrow) ||| (fromChar . nextChar)
+            crossed = (fromInt ||| fromChar) . ((rgt . nextChar) ||| (lft . intArrow))
+            crossedRhs = (fromChar . nextChar) ||| (fromInt . intArrow)
+        compiled <- either testFailed pure (compileRules (zip [0 :: Int ..] learned))
+        check "no learned rule performs copairing fusion" $
+          any (isomorphic (graph rhs) . snd) (rewritesCompiled compiled (graph lhs))
+        check "no learned rule performs copairing fusion on crossed branches" $
+          any (isomorphic (graph crossedRhs) . snd) (rewritesCompiled compiled (graph crossed))
+    , testProperty "distributive completion learns initial identity and distribution over an injection" $ do
+        seeds <- either testFailed pure ((++) <$> coproductRules <*> freeLawRules @DistributiveStructures @Structures)
+        let literalOverlaps = subgraphLiteralBoundaryOverlaps (Right . show) (specialiseFreeObjectSorts @Structures)
+            options =
+              nestedLawCompletionOptions
+                { subgraphFindOverlaps = \n entries ->
+                    (++) <$> subgraphFindOverlaps nestedLawCompletionOptions n entries <*> literalOverlaps entries
+                }
+            initialRules = map snd seeds
+            names = zip [0 ..] (map fst seeds)
+        completed <- either testFailed pure (completeSubgraphs options initialRules)
+        (rules, compiled) <- case completed of
+          SubgraphComplete rules compiled -> pure (rules, compiled)
+          SubgraphIncomplete rules (SubgraphRuleLimit _) ->
+            either testFailed (pure . (rules,)) (compileRules (zip [0 ..] rules))
+          _ -> testFailed "expected distributive completion to learn within the bounds"
+        let learned = drop (length seeds) rules
+            initial = graph (initiate @Syntax @InitialWire)
+            expected = graph (obj @InitialWire)
+            distribute = distL @Syntax @BoolWire @IntWire @CharWire
+            collect = distLInv @BoolWire @IntWire @CharWire
+            inject = lft @Syntax @(BoolWire ** IntWire) @(BoolWire ** CharWire)
+        check "a learned rule reduces initiate to identity" $
+          any (any (isomorphic expected) . (`rewrites` initial)) learned
+        forks <- either testFailed pure (literalOverlaps (zip [0 ..] initialRules))
+        let injectionForks =
+              [ fork
+              | fork@(CriticalOverlap a b _ _ _) <- forks
+              , lookup a names == Just "lft"
+              , lookup b names == Just "distL right inverse"
+              ]
+        check "literal discovery finds the distributivity-injection fork" (not (null injectionForks))
+        check "the learned rules join the symbolic forks" $
+          all ((== Just True) . checkOverlapJoin (Just 1) compiled) injectionForks
+        checkNormalisation compiled (distribute . (obj @BoolWire ** lft @Syntax @IntWire @CharWire)) inject
+        checkNormalisation compiled (collect . distribute) (obj @(BoolWire ** SumWire))
+    , testProperty "absorption rewrites to a canonical map at each endpoint" $ do
+        initial <- either testFailed pure (freeLawRules @'[HasInitialObject] @Structures)
+        distributive <- either testFailed pure (freeLawRules @DistributiveStructures @Structures)
+        let seeds = map snd (initial ++ filter (("absorb" `isPrefixOf`) . fst) distributive)
+            options =
+              lawCompletionOptions
+                { subgraphFindOverlaps = \_ -> subgraphBoundaryOverlaps (Right . show) id
+                , subgraphReductionOrder = \a b -> compareSubgraphSize a b <> compareCaptureToIdentity a b
+                }
+        completed <- either testFailed pure (completeSubgraphs options seeds)
+        learned <- case completed of
+          SubgraphComplete rules _ -> pure (drop (length seeds) rules)
+          _ -> testFailed "expected absorption completion to finish within the bounds"
+        compiled <- either testFailed pure (compileRules (zip [0 :: Int ..] learned))
+        let checkEndomorphism :: forall (a :: Syntax). (Ob a) => Property ()
+            checkEndomorphism = do
+              let endo = namedArrow "endo" :: a ~> a
+                  identity = graph (obj @a)
+                  reducesToIdentity term =
+                    check "a learned rule reduces the capture to identity" $
+                      any (isomorphic identity . snd) (rewritesCompiled compiled (graph term))
+              reducesToIdentity endo
+              reducesToIdentity (endo . endo)
+              expect "the identity wire gives no rewrite" 0 (length (rewritesCompiled compiled identity))
+        checkEndomorphism @(BoolWire ** InitialWire)
+        checkEndomorphism @(InitialWire ** BoolWire)
+        canonical <- either testFailed pure canonicalAbsorptionRules
+        combined <- either testFailed pure (compileRules (zip [0 :: Int ..] (seeds ++ learned ++ canonical)))
+        let boxes diagram = let (_, _, _, bs) = hypergraphParts diagram in [operation | Box operation _ _ <- bs]
+            left = boxes (graph (absorbL @Syntax @InitialWire))
+            right = boxes (graph (absorbR @Syntax @InitialWire))
+            initialBoxes = boxes (graph (initiate @Syntax @InitialWire))
+            primitives = left ++ right ++ initialBoxes
+            rank diagram =
+              let labels = boxes diagram
+              in (length (filter (`notElem` primitives) labels), length labels, length (filter (`elem` right) labels))
+            checkGraphs
+              :: ((Wires as :: Diagram String) ~> Wires bs)
+              -> ((Wires as :: Diagram String) ~> Wires bs)
+              -> Property ()
+            checkGraphs source target = do
+              let steps = map snd (rewritesCompiled combined source)
+              check "each effective rewrite decreases the absorption rank" (all ((< rank source) . rank) steps)
+              check "the canonical map is irreducible" (null (rewritesCompiled combined target))
+              check "a rewrite reaches the canonical map" (isomorphic source target || any (isomorphic target) steps)
+            checkCanonical term expected = checkGraphs (graph term) (graph expected)
+        let absorb = absorbL @Syntax @BoolWire
+        checkCanonical absorb absorb
+        checkCanonical (initiate @Syntax @InitialWire . absorb) absorb
+        checkCanonical (namedArrow "toZero") absorb
+        checkCanonical (namedArrow "toBool") (initiate @Syntax @BoolWire . absorb)
+        checkCanonical (absorbR @Syntax @InitialWire) (absorbL @Syntax @InitialWire)
+        checkCanonical
+          (initiate @Syntax @BoolWire . absorbR @Syntax @InitialWire)
+          (initiate @Syntax @BoolWire . absorbL @Syntax @InitialWire)
+        checkCanonical (namedArrow "fromLeftZero") (initiate @Syntax @BoolWire . absorbR @Syntax @CharWire)
+        let schematicAbsorb = fromFreeWith (\case {}) id (absorbL @_ @(LawObject "a"))
+        checkGraphs schematicAbsorb schematicAbsorb
+        checkGraphs
+          (fromFreeWith (\case {}) id (absorbR @_ @LawInitial))
+          (fromFreeWith (\case {}) id (absorbL @_ @LawInitial))
     ]

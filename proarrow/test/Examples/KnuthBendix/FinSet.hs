@@ -55,15 +55,15 @@ size = toInteger (length (universe @n))
 objects :: [SomeOb Nat]
 objects = [Some @Nat0, Some @Nat1, Some @Nat2, Some @Nat3, Some @Nat4]
 
-alphabet :: [NF.Generator Generator]
+alphabet :: [NF.ReflectedGenerator Generator]
 alphabet =
-  [NF.Generator (Monotone g) | NF.Generator g <- SX.generators]
+  [NF.SomeGenerator (Monotone g) | NF.SomeGenerator g <- SX.generators]
     ++ swaps @Nat0
     ++ swaps @Nat1
     ++ swaps @Nat2
   where
-    swaps :: forall n. (IsNat n) => [NF.Generator Generator]
-    swaps = [NF.Generator (Swap @n i) | i <- universe @(S n)]
+    swaps :: forall n. (IsNat n) => [NF.ReflectedGenerator Generator]
+    swaps = [NF.SomeGenerator (Swap @n i) | i <- universe @(S n)]
 
 generatorMap :: Generator a b -> FinSet (FS.FS a) (FS.FS b)
 generatorMap (Monotone g@SX.Face{}) = FinSet (V.tabulate (F.fmap @Forget (SX.generatorMap g)))

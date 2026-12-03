@@ -90,7 +90,10 @@ objects :: [SomeOb Type]
 objects = [Some @Root, Some @Line]
 
 normalForms :: NF.NormalForms Action
-normalForms = case NF.compile objects [NF.Generator StepRight, NF.Generator StepLeft, NF.Generator Reflect, NF.Generator Seed] completion of
+normalForms = case NF.compile
+  objects
+  [NF.SomeGenerator StepRight, NF.SomeGenerator StepLeft, NF.SomeGenerator Reflect, NF.SomeGenerator Seed]
+  completion of
   Just forms -> forms
   Nothing -> error "induced action normal-form compilation failed"
 
@@ -175,7 +178,7 @@ test =
         let discrete = KB.complete (KB.Limits 1 1) [] :: KB.Completion Action
         check
           "a generator with an undeclared endpoint is rejected"
-          (isNothing (NF.compile [Some @Line] [NF.Generator Seed] discrete))
+          (isNothing (NF.compile [Some @Line] [NF.SomeGenerator Seed] discrete))
         isolated <-
           maybe (testFailed "failed to compile the isolated object") pure (NF.compile [Some @Root, Some @Root] [] discrete)
         expect "the declared isolated object has an identity" (Just (NF.Finite 1)) (NF.cardinality @Root @Root isolated)

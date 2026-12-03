@@ -140,7 +140,7 @@ test =
           ( \es -> do
               system <- either testFailed pure (finished es)
               let alphabet = S.toList (S.fromList ('q' : concatMap (uncurry (++)) es))
-                  supplied = concat [[NF.Generator (Letter c), NF.Generator (Letter c)] | c <- alphabet]
+                  supplied = concat [[NF.SomeGenerator (Letter c), NF.SomeGenerator (Letter c)] | c <- alphabet]
               forms <- maybe (testFailed "normal-form compilation failed") pure (NF.compile [Some @'()] supplied (KB.Complete system))
               let expected = [w | w <- wordsUpTo 4 alphabet, null (steps (ruleWords system) w)]
                   actual = fmap (map letters . takeWhile ((<= 4) . pathLength)) (NF.enumerate @'() @'() forms)
@@ -152,7 +152,7 @@ test =
         let es = presentation [("ab", "c")]
             done = KB.completeWithOrder rank (KB.Limits 10 100) es
             unfinished = KB.completeWithOrder rank (KB.Limits 0 100) es
-            alphabet = [NF.Generator (Letter c) | c <- "abc"]
+            alphabet = [NF.SomeGenerator (Letter c) | c <- "abc"]
         check "incomplete system rejected" (isNothing (NF.compile [Some @'()] alphabet unfinished))
         check "missing right-side generator rejected" (isNothing (NF.compile [Some @'()] (take 2 alphabet) done))
         check "missing left-side generators rejected" (isNothing (NF.compile [Some @'()] (drop 2 alphabet) done))
@@ -162,7 +162,7 @@ test =
           maybe
             (testFailed "normal-form compilation failed")
             pure
-            (NF.compile [Some @'()] [NF.Generator (Letter 'a')] (KB.Complete system))
+            (NF.compile [Some @'()] [NF.SomeGenerator (Letter 'a')] (KB.Complete system))
         case NF.epiMonoFactorization forms (word "a") of
           Just NF.NoEpiMonoFactorization -> pure ()
           _ -> testFailed "expected a definitive negative result"

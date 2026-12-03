@@ -11,6 +11,8 @@ import Data.Bifunctor (bimap)
 import Data.Kind (Constraint, Type)
 import Prelude qualified as P
 
+import Type.Reflection (SomeTypeRep (..), typeRep)
+
 import Proarrow.Category.Instance.Bool (BOOL (..), Booleans (..))
 import Proarrow.Category.Instance.Free
   ( Elems
@@ -18,6 +20,8 @@ import Proarrow.Category.Instance.Free
   , Free (..)
   , HasStructure (..)
   , Lower
+  , checkFree
+  , freeObjectPair
   , withLowerOb
   )
 import Proarrow.Category.Instance.Product ((:**:) (..))
@@ -47,6 +51,7 @@ import Proarrow.Colimit.BinaryCoproduct
 import Proarrow.Colimit.Initial (HasInitialObject (..), InitF)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), lmap, obj, (//), (:~>), type (+->))
 import Proarrow.Monoid (Monoid (..))
+import Proarrow.Object (SomeOf (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), coindex, corepUniv)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Constant (Constant)
@@ -106,6 +111,18 @@ instance
   sameStructure AbsorbL AbsorbL = P.True
   sameStructure AbsorbR AbsorbR = P.True
   sameStructure _ _ = P.False
+  rebuildStructure @x operation resolve [] = do
+    (Some @l, Some @r) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @x))
+    case operation of
+      AbsorbL -> checkFree (absorbL @_ @l)
+      AbsorbR -> checkFree (absorbR @_ @r)
+      DistL -> do
+        (Some @a, Some @b) <- freeObjectPair (typeRep @(x + x)) resolve (SomeTypeRep (typeRep @r))
+        checkFree (distL @_ @l @a @b)
+      DistR -> do
+        (Some @a, Some @b) <- freeObjectPair (typeRep @(x + x)) resolve (SomeTypeRep (typeRep @l))
+        checkFree (distR @_ @a @b @r)
+  rebuildStructure _ _ _ = P.Nothing
   foldStructure @f _ (DistL @a @b @c) =
     P.pure P.$ withLowerOb @f @a (withLowerOb @f @b (withLowerOb @f @c (distL @_ @(Lower f a) @(Lower f b) @(Lower f c))))
   foldStructure @f _ (DistR @a @b @c) =

@@ -45,14 +45,14 @@ module Proarrow.Tools.KnuthBendix
 import Data.IntMap.Strict qualified as IM
 import Data.IntSet qualified as IS
 import Data.Kind (Type)
-import Data.List (findIndex, sort)
-import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
+import Data.List (elemIndex, sort)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Type.Equality ((:~:) (..))
 import Data.Vector qualified as V
 import Prelude
 
-import Proarrow.Category.Instance.Paths (EqGen (..), PATHS (..), Paths (..), pathLength)
-import Proarrow.Core (CAT, CategoryOf (Ob))
+import Proarrow.Category.Instance.Paths (EqGen (..), PATHS (..), Paths (..), SomeGenerator (..), pathLength)
+import Proarrow.Core (Any, CAT, CategoryOf (Ob))
 import Proarrow.Tools.Laws (ProEquation (..))
 import Proarrow.Tools.Laws qualified as Laws
 
@@ -176,7 +176,7 @@ compileWithKey key rs = Compiled key (build [(leftKeys key r, r) | r <- rs])
 
 -- Cache the alphabet's ranks and compute the input rank once per trie step.
 -- Subsequent branch lookup compares integer keys only.
-orderedKey :: (Ord key) => (forall a b. p a b -> key) -> [Generator p] -> GeneratorKey p
+orderedKey :: (Ord key) => (forall a b. p a b -> key) -> [SomeGenerator Any p] -> GeneratorKey p
 orderedKey rank alphabet = \p ->
   let input = rank p
       search lo hi
@@ -189,7 +189,7 @@ orderedKey rank alphabet = \p ->
                  GT -> search (mid + 1) hi
   in search 0 (V.length sorted)
   where
-    sorted = V.fromList (sort [rank p | Generator p <- alphabet])
+    sorted = V.fromList (sort [rank p | SomeGenerator p <- alphabet])
 
 -- Interreduction makes left sides prefix-free, so a terminal cannot shadow
 -- another rule. The selected rule is checked again to recover typed endpoints.
@@ -284,7 +284,7 @@ type GeneratorKey :: forall {k}. CAT k -> Type
 type GeneratorKey p = forall a b. p a b -> Int
 
 leftKeys :: GeneratorKey p -> Rule p -> [Int]
-leftKeys key (Rule l _) = [key p | Generator p <- generators l]
+leftKeys key (Rule l _) = [key p | SomeGenerator p <- generators l]
 
 indexRule :: GeneratorKey p -> Rule p -> OverlapIndex p -> OverlapIndex p
 indexRule key r index@(OverlapIndex n starts occurrences) = case leftKeys key r of
@@ -334,26 +334,22 @@ complete limits equations = completeWithAlphabet alphabet key key limits equatio
     key :: GeneratorKey p
     key = generatorKey alphabet
 
-type Generator :: forall {k}. CAT k -> Type
-data Generator p where
-  Generator :: p a b -> Generator p
-
-generators :: Paths (a :: PATHS p) b -> [Generator p]
+generators :: Paths (a :: PATHS p) b -> [SomeGenerator Any p]
 generators PNil = []
-generators (PCons p more) = Generator p : generators more
+generators (PCons p more) = SomeGenerator p : generators more
 
-presentationAlphabet :: (EqGen p) => [Equation p] -> [Generator p]
+presentationAlphabet :: (EqGen p) => [Equation p] -> [SomeGenerator Any p]
 presentationAlphabet = uniqueGenerators . concatMap (\e -> Laws.withSides e (\l r -> generators l ++ generators r))
 
-uniqueGenerators :: (EqGen p) => [Generator p] -> [Generator p]
+uniqueGenerators :: (EqGen p) => [SomeGenerator Any p] -> [SomeGenerator Any p]
 uniqueGenerators = reverse . foldl' add []
   where
-    add seen g@(Generator p)
-      | any (\(Generator q) -> isJust (eqGen p q)) seen = seen
+    add seen g
+      | g `elem` seen = seen
       | otherwise = g : seen
 
-generatorKey :: (EqGen p) => [Generator p] -> GeneratorKey p
-generatorKey alphabet p = fromMaybe (-1) (findIndex (\(Generator q) -> isJust (eqGen p q)) alphabet)
+generatorKey :: (EqGen p) => [SomeGenerator Any p] -> GeneratorKey p
+generatorKey alphabet p = fromMaybe (-1) (elemIndex (SomeGenerator p) alphabet)
 
 -- Reduce old rules against a newly oriented rule. Old left sides were already
 -- irreducible by each other, so only the new rule can make one collapsible.
@@ -391,7 +387,7 @@ completeWithOrder rank limits equations = completeWithAlphabet alphabet rank (or
 completeWithAlphabet
   :: forall {k} (p :: CAT k) key
    . (EqGen p, Ord key)
-  => [Generator p] -> (forall a b. p a b -> key) -> GeneratorKey p -> Limits -> [Equation p] -> Completion p
+  => [SomeGenerator Any p] -> (forall a b. p a b -> key) -> GeneratorKey p -> Limits -> [Equation p] -> Completion p
 completeWithAlphabet alphabet rank dispatchKey limits equations = go 0 False (System [] Nothing) emptyIndex equations id
   where
     -- All derived generators occur in the presentation. An unknown generator

@@ -6,6 +6,7 @@ module Proarrow.Tools.HypergraphRewrite.Internal.Matcher
   , compiledMatchesAvoiding
   , compiledMatchesWithMaps
   , compiledHasPortMaps
+  , nestedSubgraphs
   ) where
 
 import Control.Monad (foldM, unless, when)
@@ -29,6 +30,7 @@ import Proarrow.Tools.HypergraphRewrite.Internal
   ( CaptureEnd (..)
   , Graph (..)
   , LabelTest (..)
+  , Match
   , Port (..)
   , PortGraph (..)
   , PortReplacement (MappedPorts)
@@ -619,18 +621,41 @@ prepareSubgraphs host (Graph _ li lo lb) rhs mapping fixed = do
       let input = mapping IM.! a
           output = mapping IM.! b
       region <- captureRegions host cuts used input output
-      let nodes = IS.toAscList (IS.insert input (IS.insert output (IS.unions (map boxNodes (IS.toList region)))))
-          indices = IM.fromList (zip nodes [0 ..])
-          captured =
-            Graph
-              (map (indexedSorts host V.!) nodes)
-              [indices IM.! input]
-              [indices IM.! output]
-              [fmap (indices IM.!) (indexedBoxes host V.! i) | i <- IS.toList region]
+      let (captured, _) = captureGraph host input output region
       case M.lookup name env of
         Just previous -> unless (sameGraph previous captured) []
         Nothing -> pure ()
       pure (M.insert name captured env, IS.union used region)
+
+captureGraph :: HostIndex s l -> Int -> Int -> IS.IntSet -> (Graph s l, Match)
+captureGraph host input output region =
+  ( Graph
+      (map (indexedSorts host V.!) nodes)
+      [indices IM.! input]
+      [indices IM.! output]
+      [fmap (indices IM.!) b | b <- boxes]
+  , (IM.fromList (zip [0 ..] nodes), region)
+  )
+  where
+    boxes = [indexedBoxes host V.! i | i <- IS.toList region]
+    nodes = IS.toAscList (IS.fromList (input : output : concatMap (\b -> inputs b ++ outputs b) boxes))
+    indices = IM.fromList (zip nodes [0 ..])
+
+-- A literal structure box's first ports are its outer interface. Each
+-- subsequent output and input delimit a child region.
+nestedSubgraphs
+  :: (Eq l, Eq capture) => Graph s (Either l capture) -> [(l, Int, Graph s (Either l capture), Match)]
+nestedSubgraphs g@(Graph _ _ _ boxes) =
+  [ (l, slot, child, embedding)
+  | (i, Box (Left l) (input : ends) (output : starts)) <- zip [0 ..] boxes
+  , let cuts = IS.fromList (input : output : ends ++ starts)
+  , (slot, (start, end)) <- zip [0 ..] (zip starts ends)
+  , region <- captureRegions host cuts (IS.singleton i) start end
+  , not (IS.null region)
+  , let (child, embedding) = captureGraph host start end region
+  ]
+  where
+    host = indexHost V.empty g
 
 -- Once endpoints are known, grow from an incident box until a cut is reached.
 -- Every internal incidence belongs to the region; this also prevents a capture

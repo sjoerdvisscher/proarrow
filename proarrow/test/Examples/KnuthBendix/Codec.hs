@@ -83,7 +83,7 @@ objects :: [SomeOb (SUBCAT IsCodec)]
 objects = [Some @(SUB Bool), Some @(SUB Int)]
 
 normalForms :: NF.NormalForms Codec
-normalForms = case NF.compile objects [NF.Generator Encode, NF.Generator Decode, NF.Generator Canonicalise] completion of
+normalForms = case NF.compile objects [NF.SomeGenerator Encode, NF.SomeGenerator Decode, NF.SomeGenerator Canonicalise] completion of
   Just forms -> forms
   Nothing -> error "codec normal-form compilation failed"
 

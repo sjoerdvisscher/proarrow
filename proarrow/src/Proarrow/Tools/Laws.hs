@@ -50,7 +50,7 @@ class Laws cs where
   -- | The laws, each tested as its own property.
   laws :: [Law cs]
 
--- | A named law.
+-- | A named equation, written with the simplifying direction from left to right.
 type Law :: [Kind -> Constraint] -> Type
 data Law cs = Law String (LawBody cs)
 
@@ -186,15 +186,15 @@ instance Laws '[CategoryOf] where
   laws =
     [ Law "left identity" \ @a @b mor -> do
         f <- mor @a @b "f"
-        f === id . f
+        id . f === f
     , Law "right identity" \ @a @b mor -> do
         f <- mor @a @b "f"
-        f === f . id
+        f . id === f
     , Law "associativity" \ @a @b @c @d mor -> do
         f <- mor @a @b "f"
         g <- mor @b @c "g"
         h <- mor @c @d "h"
-        h . (g . f) === (h . g) . f
+        (h . g) . f === h . (g . f)
     ]
 
 -- * Profunctor laws

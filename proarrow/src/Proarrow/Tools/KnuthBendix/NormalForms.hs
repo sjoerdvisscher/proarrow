@@ -7,7 +7,8 @@
 -- from the alphabet are isolated, with just their identity arrow.
 module Proarrow.Tools.KnuthBendix.NormalForms
   ( -- * Compilation
-    Generator (..)
+    SomeGenerator (..)
+  , ReflectedGenerator
   , NormalForms
   , compile
 
@@ -56,18 +57,15 @@ import Numeric.Natural (Natural)
 import Type.Reflection (SomeTypeRep (..), typeRep)
 import Prelude
 
-import Proarrow.Category.Instance.Paths (EqGen (..), PATHS (..), Paths (..))
-import Proarrow.Core (CAT, CategoryOf (..), Ob', Show2)
+import Proarrow.Category.Instance.Paths (EqGen (..), PATHS (..), Paths (..), SomeGenerator (..))
+import Proarrow.Core (CAT, CategoryOf (..), Ob', Show2, type (:&&:))
 import Proarrow.Object (SomeOb, SomeOf (..), someRepOf)
 import Proarrow.Tools.KnuthBendix qualified as KB
 
 -- Compilation
 
--- | A generator in the finite alphabet, with evidence for connecting its ports.
--- Reflection is local to this alphabet; completion itself needs only 'EqGen'.
-type Generator :: forall {k}. CAT k -> Type
-data Generator p where
-  Generator :: forall {k} {p :: CAT k} a b. (Ob' a, Ob' b, Typeable a, Typeable b) => p a b -> Generator p
+-- | An alphabet generator with evidence for connecting its ports.
+type ReflectedGenerator p = SomeGenerator (Typeable :&&: Ob') p
 
 -- | A normal-form acceptor. Its states remember the longest suffix which is
 -- a proper prefix of a forbidden word, as in the Aho–Corasick construction.
@@ -76,7 +74,7 @@ type NormalForms :: forall {k}. CAT k -> Type
 data NormalForms (p :: CAT k) = NormalForms
   { nfObjects :: [SomeOb k]
   , nfSystem :: KB.System p
-  , nfAlphabet :: V.Vector (Generator p)
+  , nfAlphabet :: V.Vector (ReflectedGenerator p)
   , nfForward :: Automaton
   , nfBackward :: ~Automaton
   }
@@ -92,7 +90,7 @@ data NormalForms (p :: CAT k) = NormalForms
 -- >>> import Proarrow.Category.Instance.Unit (Unit(..))
 -- >>> import Proarrow.Category.Instance.Paths (pathLength)
 -- >>> let done = KB.complete (KB.Limits 4 20) [] :: KB.Completion Unit
--- >>> let forms = maybe (error "compilation failed") id (compile [Some @'()] [Generator Unit] done)
+-- >>> let forms = maybe (error "compilation failed") id (compile [Some @'()] [SomeGenerator Unit] done)
 -- >>> cardinality @'() @'() forms
 -- Just Infinite
 -- >>> fmap (map pathLength . take 4) (enumerate @'() @'() forms)
@@ -100,7 +98,8 @@ data NormalForms (p :: CAT k) = NormalForms
 -- >>> let discrete = maybe (error "compilation failed") id (compile [Some @'()] [] done)
 -- >>> cardinality @'() @'() discrete
 -- Just (Finite 1)
-compile :: forall {k} (p :: CAT k). (EqGen p) => [SomeOb k] -> [Generator p] -> KB.Completion p -> Maybe (NormalForms p)
+compile
+  :: forall {k} (p :: CAT k). (EqGen p) => [SomeOb k] -> [ReflectedGenerator p] -> KB.Completion p -> Maybe (NormalForms p)
 compile _ _ KB.Incomplete{} = Nothing
 compile universe supplied (KB.Complete system) = do
   guard (all (\(a, b) -> a `S.member` declared && b `S.member` declared) endpoints)
@@ -119,16 +118,16 @@ compile universe supplied (KB.Complete system) = do
     declared = S.fromList (map someRepOf objects)
     endpoints = V.map ends alphabet
     alphabet = V.fromList (reverse (foldl' add [] supplied))
-    add :: [Generator p] -> Generator p -> [Generator p]
-    add seen g@(Generator p)
-      | any (\(Generator q) -> isJust (eqGen p q)) seen = seen
+    add :: [ReflectedGenerator p] -> ReflectedGenerator p -> [ReflectedGenerator p]
+    add seen g
+      | g `elem` seen = seen
       | otherwise = g : seen
     forbiddenWord r = KB.withRule r \lhs rhs -> do
       -- The path spine lists the final generator first.
       keys@(_ : _) <- pathKeys alphabet lhs <* pathKeys alphabet rhs
       pure keys
-    ends :: Generator p -> (SomeTypeRep, SomeTypeRep)
-    ends (Generator @a @b _) = (SomeTypeRep (typeRep @a), SomeTypeRep (typeRep @b))
+    ends :: ReflectedGenerator p -> (SomeTypeRep, SomeTypeRep)
+    ends (SomeGenerator @a @b _) = (SomeTypeRep (typeRep @a), SomeTypeRep (typeRep @b))
 
 -- Hom-sets
 
@@ -200,7 +199,7 @@ renderDot forms@NormalForms{nfAlphabet = alphabet, nfForward = Automaton{automat
     suffix (_, s) = case fst (states V.! s) of
       [] -> "ε"
       word -> unwords (map label word)
-    label i = case alphabet V.! i of Generator g -> show g
+    label i = case alphabet V.! i of SomeGenerator g -> show g
     quote value = "\"" ++ concatMap escape value ++ "\""
     escape '"' = "\\\""
     escape '\\' = "\\\\"
@@ -424,10 +423,10 @@ checkEndpoints :: forall {k} (a :: k) (b :: k) (p :: CAT k). (Typeable a, Typeab
 checkEndpoints forms =
   guard (declares forms (SomeTypeRep (typeRep @a)) && declares forms (SomeTypeRep (typeRep @b)))
 
-pathKeys :: (EqGen p) => V.Vector (Generator p) -> (a :: PATHS p) ~> b -> Maybe [Int]
+pathKeys :: (EqGen p) => V.Vector (ReflectedGenerator p) -> (a :: PATHS p) ~> b -> Maybe [Int]
 pathKeys _ PNil = Just []
 pathKeys alphabet (PCons p rest) =
-  (:) <$> V.findIndex (\(Generator q) -> isJust (eqGen p q)) alphabet <*> pathKeys alphabet rest
+  (:) <$> V.findIndex (\(SomeGenerator q) -> isJust (eqGen p q)) alphabet <*> pathKeys alphabet rest
 
 type State = (SomeTypeRep, Int)
 type Graph = M.Map State [(Int, State)]
@@ -537,7 +536,7 @@ enumerateGraph graph NormalForms{nfAlphabet = alphabet}
     extend (Walk @x s p) =
       [ Walk s' (PCons g p)
       | (i, (_, s')) <- M.findWithDefault [] (state @x s) graph
-      , Generator @y g <- [alphabet V.! i]
+      , SomeGenerator @y g <- [alphabet V.! i]
       , Just Refl <- [eqT @x @y]
       ]
 

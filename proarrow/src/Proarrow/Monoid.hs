@@ -310,8 +310,8 @@ fanOutS =
 -- to the unitors), and 'mappend' is associative (up to the associator).
 instance Laws '[Monoidal, Supplies Monoid] where
   laws =
-    [ Law "left unit" \ @a _ -> withOb2 @_ @Unit @a (leftUnitor @_ @a === mappend @a . (mempty @a ** obj @a))
-    , Law "right unit" \ @a _ -> withOb2 @_ @a @Unit (rightUnitor @_ @a === mappend @a . (obj @a ** mempty @a))
+    [ Law "left unit" \ @a _ -> withOb2 @_ @Unit @a (mappend @a . (mempty @a ** obj @a) === leftUnitor @_ @a)
+    , Law "right unit" \ @a _ -> withOb2 @_ @a @Unit (mappend @a . (obj @a ** mempty @a) === rightUnitor @_ @a)
     , Law "associativity" \ @a _ ->
         withOb2 @_ @a @a P.$
           mappend @a . (mappend @a ** obj @a) === mappend @a . (obj @a ** mappend @a) . associator @_ @a @a @a
@@ -321,8 +321,8 @@ instance Laws '[Monoidal, Supplies Monoid] where
 -- 'comult' is coassociative.
 instance Laws '[Monoidal, Supplies Comonoid] where
   laws =
-    [ Law "left counit" \ @a _ -> withOb2 @_ @Unit @a (leftUnitorInv @_ @a === (counit @a ** obj @a) . comult @a)
-    , Law "right counit" \ @a _ -> withOb2 @_ @a @Unit (rightUnitorInv @_ @a === (obj @a ** counit @a) . comult @a)
+    [ Law "left counit" \ @a _ -> withOb2 @_ @Unit @a ((counit @a ** obj @a) . comult @a === leftUnitorInv @_ @a)
+    , Law "right counit" \ @a _ -> withOb2 @_ @a @Unit ((obj @a ** counit @a) . comult @a === rightUnitorInv @_ @a)
     , Law "coassociativity" \ @a _ ->
         withOb2 @_ @a @a P.$
           associator @_ @a @a @a . (comult @a ** obj @a) . comult @a === (obj @a ** comult @a) . comult @a
@@ -330,8 +330,8 @@ instance Laws '[Monoidal, Supplies Comonoid] where
 
 -- | The supplied monoids are commutative: 'mappend' is unchanged by 'swap'.
 instance Laws '[Monoidal, SymMonoidal, Supplies CommutativeMonoid] where
-  laws = [Law "commutativity" \ @a _ -> withOb2 @_ @a @a (mappend @a === mappend @a . swap @_ @a @a)]
+  laws = [Law "commutativity" \ @a _ -> withOb2 @_ @a @a (mappend @a . swap @_ @a @a === mappend @a)]
 
 -- | The supplied comonoids are cocommutative: 'comult' is unchanged by 'swap'.
 instance Laws '[Monoidal, SymMonoidal, Supplies CocommutativeComonoid] where
-  laws = [Law "cocommutativity" \ @a _ -> withOb2 @_ @a @a (comult @a === swap @_ @a @a . comult @a)]
+  laws = [Law "cocommutativity" \ @a _ -> withOb2 @_ @a @a (swap @_ @a @a . comult @a === comult @a)]

@@ -11,15 +11,20 @@ import Data.Type.Nat (Nat (..), SNat (..), SNatI, snat)
 import Prelude (Show, ($), type (~))
 import Prelude qualified as P
 
+import Type.Reflection (SomeTypeRep (..), typeRep)
+
 import Proarrow.Category.Instance.Free
   ( Elem
   , Elems
   , FREE (..)
   , Free (..)
+  , FreeChild (..)
   , HasStructure (..)
   , IsFreeOb (..)
   , Lower
   , WithShow
+  , checkFree
+  , freeObjectPair
   , fromAll
   , withLowerOb
   )
@@ -40,6 +45,7 @@ import Proarrow.Core
   , type (+->)
   )
 import Proarrow.Functor (FunctorForRep (..))
+import Proarrow.Object (SomeOf (..))
 import Proarrow.Optic (PIso, iso)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepUniv)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
@@ -395,6 +401,7 @@ data family (**!) (a :: k) (b :: k) :: k
 instance (IsFreeOb (a :: FREE cs p), IsFreeOb b, Monoidal `Elem` cs) => IsFreeOb (a **! b) where
   type Lower f (a **! b) = Lower f a ** Lower f b
   withTypeableFreeOb r = withTypeableFreeOb @a (withTypeableFreeOb @b r)
+  freeObChildren = [Some @a, Some @b]
   lowerOb @k' @f r = fromAll @Monoidal @cs @k' (withLowerOb @f @a (withLowerOb @f @b (withOb2 @k' @(Lower f a) @(Lower f b) r)))
 instance (Monoidal `Elem` cs) => HasStructure cs (p :: CAT k) Monoidal where
   data Struct Monoidal i o where
@@ -415,6 +422,25 @@ instance (Monoidal `Elem` cs) => HasStructure cs (p :: CAT k) Monoidal where
   sameStructure Associator Associator = P.True
   sameStructure AssociatorInv AssociatorInv = P.True
   sameStructure _ _ = P.False
+  recoverStructureObject resolve rep =
+    case freeObjectPair (typeRep @((**!) :: FREE cs p -> FREE cs p -> FREE cs p)) resolve rep of
+      P.Just (Some @a, Some @b) -> P.Just (Some @(a **! b))
+      P.Nothing -> P.Just (Some @(UnitF :: FREE cs p))
+  rebuildStructure @(_ :: FREE ds q) Par0 _ [] = checkFree (one @Free :: Free (UnitF :: FREE ds q) UnitF)
+  rebuildStructure (Par _ _) _ [FreeChild l, FreeChild r] = checkFree (l ** r)
+  rebuildStructure @_ @y LeftUnitor _ [] = checkFree (leftUnitor @_ @y)
+  rebuildStructure @x LeftUnitorInv _ [] = checkFree (leftUnitorInv @_ @x)
+  rebuildStructure @_ @y RightUnitor _ [] = checkFree (rightUnitor @_ @y)
+  rebuildStructure @x RightUnitorInv _ [] = checkFree (rightUnitorInv @_ @x)
+  rebuildStructure @x Associator resolve [] = do
+    (Some @ab, Some @c) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @x))
+    (Some @a, Some @b) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @ab))
+    checkFree (associator @_ @a @b @c)
+  rebuildStructure @_ @y AssociatorInv resolve [] = do
+    (Some @ab, Some @c) <- freeObjectPair (typeRep @(y **! y)) resolve (SomeTypeRep (typeRep @y))
+    (Some @a, Some @b) <- freeObjectPair (typeRep @(y **! y)) resolve (SomeTypeRep (typeRep @ab))
+    checkFree (associatorInv @_ @a @b @c)
+  rebuildStructure _ _ _ = P.Nothing
   foldStructure _ Par0 = P.pure one
   foldStructure go (Par f g) =
     (**)
@@ -463,6 +489,10 @@ instance (SymMonoidalStructures `Elems` cs) => HasStructure cs (p :: CAT k) SymM
   data Struct SymMonoidal i o where
     Swap :: (Ob a, Ob b) => Struct SymMonoidal (a **! b) (b **! a)
   sameStructure Swap Swap = P.True
+  rebuildStructure @x Swap resolve [] = do
+    (Some @a, Some @b) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @x))
+    checkFree (swap @_ @a @b)
+  rebuildStructure _ _ _ = P.Nothing
   foldStructure @f _ (Swap @a @b) = P.pure P.$ withLowerOb @f @a (withLowerOb @f @b (swap @_ @(Lower f a) @(Lower f b)))
 
 instance Show (Struct SymMonoidal a b) where
@@ -493,19 +523,19 @@ instance Laws '[Monoidal] where
                g <- mor @b @c "g"
                h <- mor @d @e "h"
                i <- mor @e @c "i"
-               (g . f) ** (i . h) === (g ** i) . (f ** h)
+               (g ** i) . (f ** h) === (g . f) ** (i . h)
            , Law "leftUnitor naturality" \ @a @b mor -> do
                f <- mor @a @b "f"
                leftUnitor @_ @b . (one ** f) === f . leftUnitor @_ @a
            , Law "leftUnitorInv naturality" \ @a @b mor -> do
                f <- mor @a @b "f"
-               leftUnitorInv @_ @b . f === (one ** f) . leftUnitorInv @_ @a
+               (one ** f) . leftUnitorInv @_ @a === leftUnitorInv @_ @b . f
            , Law "rightUnitor naturality" \ @a @b mor -> do
                f <- mor @a @b "f"
                rightUnitor @_ @b . (f ** one) === f . rightUnitor @_ @a
            , Law "rightUnitorInv naturality" \ @a @b mor -> do
                f <- mor @a @b "f"
-               rightUnitorInv @_ @b . f === (f ** one) . rightUnitorInv @_ @a
+               (f ** one) . rightUnitorInv @_ @a === rightUnitorInv @_ @b . f
            , Law "associator naturality" \ @a @b @c @d mor -> do
                f <- mor @a @b "f"
                g <- mor @b @c "g"

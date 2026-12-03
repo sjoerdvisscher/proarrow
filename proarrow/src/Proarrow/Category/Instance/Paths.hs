@@ -21,6 +21,7 @@
 module Proarrow.Category.Instance.Paths where
 
 import Data.Kind (Constraint, Type)
+import Data.Maybe (isJust)
 import Data.Type.Equality ((:~:) (..))
 import Prelude (Eq (..), Maybe (..), Show (..), showParen, showString, type (~))
 import Prelude qualified as P
@@ -35,6 +36,7 @@ import Proarrow.Category.Enriched.Thin
   , withWrapAtLookup
   , wrapFinite
   )
+import Proarrow.Category.Instance.Sub (Sub (..))
 import Proarrow.Category.Instance.Unit (Unit (..))
 import Proarrow.Core
   ( CAT
@@ -47,6 +49,7 @@ import Proarrow.Core
   , dimapDefault
   , type (+->)
   )
+import Proarrow.Profunctor.Instance.Initial (InitialProfunctor)
 import Proarrow.Profunctor.Representable (Representable (..))
 
 -- | The objects of the free category on @p@: its vertices.
@@ -106,8 +109,28 @@ class Rewrite (p :: CAT k) where
 class EqGen (p :: CAT k) where
   eqGen :: p a b -> p c d -> Maybe ('(a, b) :~: '(c, d))
 
+-- | A generator with hidden endpoints. Use 'Proarrow.Core.Any' when no
+-- endpoint evidence is needed.
+type SomeGenerator :: forall {k}. (k -> Constraint) -> CAT k -> Type
+data SomeGenerator ob p where
+  SomeGenerator :: forall {k} {ob :: k -> Constraint} {p :: CAT k} a b. (ob a, ob b) => p a b -> SomeGenerator ob p
+
+instance (EqGen p) => Eq (SomeGenerator ob p) where
+  SomeGenerator p == SomeGenerator q = isJust (eqGen p q)
+
+instance (Show2 p) => Show (SomeGenerator ob p) where
+  showsPrec d (SomeGenerator p) = showsPrec d p
+
 instance EqGen Unit where
   eqGen Unit Unit = Just Refl
+
+instance EqGen InitialProfunctor where
+  eqGen p _ = case p of {}
+
+instance (EqGen p) => EqGen (Sub p) where
+  eqGen (Sub p) (Sub q) = case eqGen p q of
+    Just Refl -> Just Refl
+    Nothing -> Nothing
 
 -- | Structural equality of paths. This is equality of arrows exactly when 'rewrite' is confluent
 -- and every path was built through 'emb', 'id' and composition, which keep paths in normal form.

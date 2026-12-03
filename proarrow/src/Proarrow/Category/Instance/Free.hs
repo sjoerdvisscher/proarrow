@@ -28,8 +28,8 @@ module Proarrow.Category.Instance.Free where
 import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
 import Data.Kind (Constraint, Type)
-import Data.Type.Equality ((:~:) (..))
-import Data.Typeable (Typeable)
+import Data.Type.Equality ((:~:) (..), (:~~:) (..))
+import Type.Reflection (SomeTypeRep (..), TypeRep, Typeable, eqTypeRep, typeRep, typeRepTyCon, pattern App)
 import Prelude (Applicative, Bool, Show (..), type (~))
 import Prelude qualified as P
 
@@ -39,6 +39,7 @@ import Proarrow.Core
   , CategoryOf (..)
   , Hom
   , Kind
+  , Ob'
   , Profunctor (..)
   , Promonad (..)
   , Show2
@@ -46,8 +47,10 @@ import Proarrow.Core
   , (//)
   , (\\)
   , type (+->)
+  , type (:&&:)
   )
 import Proarrow.Functor (FunctorForRep (..))
+import Proarrow.Object (SomeOf (..), someRepOf, pattern Objs)
 import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Initial (InitialProfunctor)
 import Proarrow.Profunctor.Representable (Rep, Representable (..), withObRep)
@@ -76,11 +79,12 @@ instance c `Elem` (c ': cs) where
 -- The entailment is a continuation rather than a quantified superclass of 'Elem':
 -- as a given, the quantified form would shadow ordinary free-category instances.
 fromAll :: forall c cs k r. (c `Elem` cs, All cs k) => ((c k) => r) -> r
-fromAll = go (elemEvidence @c @cs)
-  where
-    go :: forall ds. (All ds k) => ElemEvidence c ds -> ((c k) => r) -> r
-    go ElemHere r = r
-    go (ElemThere rest) r = go rest r
+fromAll = fromAllEvidence @c @cs @k (elemEvidence @c @cs)
+
+-- | Select a structure using its position in the list.
+fromAllEvidence :: forall c cs k r. (All cs k) => ElemEvidence c cs -> ((c k) => r) -> r
+fromAllEvidence ElemHere r = r
+fromAllEvidence (ElemThere rest) r = fromAllEvidence @c @_ @k rest r
 
 -- | Membership of several structures at once: @'[Monoidal, SymMonoidal] \`Elems\` cs@.
 type Elems :: [Kind -> Constraint] -> [Kind -> Constraint] -> Constraint
@@ -143,6 +147,11 @@ class (Lower (Rep (Embed :: k +-> FREE cs p)) a ~ a) => IsFreeOb (a :: FREE cs (
     => ((Typeable a) => r)
     -> r
 
+  -- | Immediate constituents of this object former in the free syntax.
+  -- Atomic objects have no constituents.
+  freeObChildren :: [SomeOf (IsFreeOb :: FREE cs p -> Constraint)]
+  freeObChildren = []
+
 instance (Ob a) => IsFreeOb (EMB a) where
   type Lower f (EMB a) = f % a
   lowerOb @_ @f = withObRep @f @a
@@ -188,6 +197,82 @@ class
   -- | Compare outer operations independently of children and object choices.
   -- Fixed payloads participate in this equivalence relation; rebuilding preserves it.
   sameStructure :: Struct c (a :: FREE cs p) b -> Struct c (x :: FREE ds q) y -> Bool
+
+  -- | Instantiate an operation at new endpoints using its reconstructed children.
+  -- Children are supplied in 'foldStructure' order. Return 'P.Nothing' for
+  -- incompatible endpoints or when the operation has no schematic reconstruction.
+  rebuildStructure
+    :: forall {j} {ds} {q :: CAT j} (x :: FREE ds q) y a b
+     . (c (FREE ds q), ReflectFree ds q, Ob x, Ob y, Typeable x, Typeable y)
+    => Struct c (a :: FREE cs p) b
+    -> (SomeTypeRep -> P.Maybe (FreeObject (FREE ds q)))
+    -> [FreeChild (FREE ds q)]
+    -> P.Maybe (Free x y)
+  rebuildStructure _ _ _ = P.Nothing
+
+  -- | Recover object witnesses for the formers owned by this structure.
+  -- The supplied lookup can recover witnesses for the proper subobjects of the sort.
+  recoverStructureObject
+    :: (ReflectFree cs p)
+    => (SomeTypeRep -> P.Maybe (FreeObject (FREE cs p)))
+    -> SomeTypeRep
+    -> P.Maybe (FreeObject (FREE cs p))
+  recoverStructureObject _ _ = P.Nothing
+
+-- | Runtime type evidence for a free syntax and all its base objects.
+type ReflectFree :: forall {k}. [Kind -> Constraint] -> CAT k -> Constraint
+class (Typeable k, Typeable cs, Typeable p, forall (a :: k). (Ob a) => Typeable a) => ReflectFree cs (p :: CAT k)
+
+instance (Typeable k, Typeable cs, Typeable p, forall (a :: k). (Ob a) => Typeable a) => ReflectFree cs (p :: CAT k)
+
+-- | An object with enough evidence to compare types and construct an identity.
+type FreeObject k = SomeOf ((Typeable :&&: Ob') :: k -> Constraint)
+
+-- | A rebuilt child whose endpoints are known at runtime.
+type FreeChild :: Kind -> Type
+data FreeChild k where
+  FreeChild
+    :: forall {k} {cs} {p :: CAT k} a b
+     . (Ob a, Ob b, Typeable a, Typeable b)
+    => Free (a :: FREE cs p) b -> FreeChild (FREE cs p)
+
+-- | Compare both endpoints before returning an operation at the requested type.
+checkFree
+  :: forall {k} {cs} {p :: CAT k} x y i o
+   . (ReflectFree cs p, Typeable x, Typeable y)
+  => Free (i :: FREE cs p) o -> P.Maybe (Free x y)
+checkFree (term@Objs :: Free i o) = withTypeableFreeOb @i P.$ withTypeableFreeOb @o P.$ do
+  HRefl <- eqTypeRep (typeRep @x) (typeRep @i)
+  HRefl <- eqTypeRep (typeRep @y) (typeRep @o)
+  P.pure term
+
+-- | Decompose a reflected binary object former and recover its factors.
+freeObjectPair
+  :: TypeRep shape
+  -> (SomeTypeRep -> P.Maybe (FreeObject (FREE cs p)))
+  -> SomeTypeRep
+  -> P.Maybe (FreeObject (FREE cs p), FreeObject (FREE cs p))
+freeObjectPair shape resolve (SomeTypeRep (App (App constructor l) r))
+  | typeRepTyCon constructor P.== typeRepTyCon shape =
+      (,) P.<$> resolve (SomeTypeRep l) P.<*> resolve (SomeTypeRep r)
+freeObjectPair _ _ _ = P.Nothing
+
+-- | Look up object formers in the selected signature.
+type FreeObjectFormers :: forall {k}. [Kind -> Constraint] -> [Kind -> Constraint] -> CAT k -> Constraint
+class FreeObjectFormers sig cs (p :: CAT k) where
+  recoverFreeObject
+    :: (ReflectFree cs p)
+    => (SomeTypeRep -> P.Maybe (FreeObject (FREE cs p)))
+    -> SomeTypeRep
+    -> P.Maybe (FreeObject (FREE cs p))
+
+instance FreeObjectFormers '[] cs p where
+  recoverFreeObject _ _ = P.Nothing
+
+instance (HasStructure cs p c, FreeObjectFormers rest cs p) => FreeObjectFormers (c ': rest) cs p where
+  recoverFreeObject resolve rep = case recoverStructureObject @_ @cs @p @c resolve rep of
+    P.Just witness | someRepOf witness P.== rep -> P.Just witness
+    _ -> recoverFreeObject @rest @cs @p resolve rep
 
 -- | One immediate child, retaining its endpoint types.
 type StructureChild :: forall {k}. [Kind -> Constraint] -> CAT k -> Type

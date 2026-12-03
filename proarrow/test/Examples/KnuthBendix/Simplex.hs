@@ -174,13 +174,13 @@ interpret (PCons g more) = generatorMap g . interpret more
 objects :: [SomeOb Nat]
 objects = [Some @Nat0, Some @Nat1, Some @Nat2, Some @Nat3, Some @Nat4]
 
-generators :: [NF.Generator Generator]
+generators :: [NF.ReflectedGenerator Generator]
 generators = concatMap atSize objects
   where
-    atSize :: SomeOb Nat -> [NF.Generator Generator]
+    atSize :: SomeOb Nat -> [NF.ReflectedGenerator Generator]
     atSize (Some @n) =
-      [NF.Generator (Face @n i) | dimension @n < 4, i <- universe @(S n)]
-        ++ [NF.Generator (Degeneracy @n i) | dimension @n + 2 <= 4, i <- universe @(S n)]
+      [NF.SomeGenerator (Face @n i) | dimension @n < 4, i <- universe @(S n)]
+        ++ [NF.SomeGenerator (Degeneracy @n i) | dimension @n + 2 <= 4, i <- universe @(S n)]
 
 normalForms :: NF.NormalForms Generator
 normalForms = case NF.compile objects generators completion of
@@ -219,7 +219,7 @@ test =
   testGroup
     "Simplex face/degeneracy rewriting"
     [ testProperty "Mathlib's simplicial identities hold in Simplex" $ do
-        check "a generator has the wrong monotone map" (all (\(NF.Generator g) -> generatorCorrect g) generators)
+        check "a generator has the wrong monotone map" (all (\(NF.SomeGenerator g) -> generatorCorrect g) generators)
         expect "no relations below size 2" 0 (length (equations @Nat0) + length (equations @Nat1))
         check
           "an incorrectly indexed relation"
@@ -337,7 +337,7 @@ test =
           ( and
               [ interpret (KB.rewrite system g p) == generatorMap g . interpret p
               | SomePath @_ @b p <- forms
-              , NF.Generator @c g <- generators
+              , NF.SomeGenerator @c g <- generators
               , Just Refl <- [eqT @b @c]
               ]
           )

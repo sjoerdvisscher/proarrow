@@ -6,12 +6,28 @@
 module Proarrow.Category.Monoidal.Strength where
 
 import Data.Kind (Constraint)
+import Prelude qualified as P
 
+import Type.Reflection (SomeTypeRep (..), typeRep)
+
+import Proarrow.Category.Instance.Free
+  ( Elems
+  , FREE
+  , Free (..)
+  , FreeChild (..)
+  , HasStructure (..)
+  , Lower
+  , WithShow
+  , checkFree
+  , freeObjectPair
+  , withLowerOb
+  )
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor, type (**!))
 import Proarrow.Category.Monoidal.Action (Act, CoprodAction, MonoidalAction, ProdAction, actHom)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), swapCoprod)
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Kind, Profunctor (..), Promonad (..), obj, ($), type (+->))
+import Proarrow.Object (SomeOf (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepUniv)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Coproduct ((:+:) (..))
@@ -160,21 +176,40 @@ trace p = coact @Tensor @p @u @x @y (dimap (swap @k @u @x) (swap @k @y @u) p) \\
 class (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
 instance (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
 
--- | The structures the laws of a traced monoidal category are stated for.
+-- | The structures the free category needs for trace, and those its laws are stated for.
 type TracedStructures :: [Kind -> Constraint]
 type TracedStructures = '[Monoidal, SymMonoidal, TracedMonoidal]
+
+instance (TracedStructures `Elems` cs) => HasStructure cs (p :: CAT k) TracedMonoidal where
+  data Struct TracedMonoidal a b where
+    CoactTensor :: forall u a b. (Ob u, Ob a, Ob b) => (u **! a) ~> (u **! b) -> Struct TracedMonoidal a b
+  sameStructure CoactTensor{} CoactTensor{} = P.True
+  rebuildStructure @x @y (CoactTensor _) resolve [FreeChild @input body] = do
+    (Some @u, _) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @input))
+    body' <- checkFree @(u **! x) @(u **! y) body
+    P.pure (coact @Tensor @Free @u body')
+  rebuildStructure _ _ _ = P.Nothing
+  foldStructure @f go (CoactTensor @u @a @b body) =
+    withLowerOb @f @u (withLowerOb @f @a (withLowerOb @f @b (coact @Tensor @_ @(Lower f u))))
+      P.<$> go body
+
+instance (WithShow a) => P.Show (Struct TracedMonoidal a b) where
+  showsPrec d (CoactTensor body) = P.showParen (d P.> 10) (P.showString "coact " . P.showsPrec 11 body)
+
+instance (TracedStructures `Elems` cs) => Costrong Tensor (Free :: CAT (FREE cs p)) where
+  coact @u body = St (CoactTensor @u body) Nil
 
 -- | The trace laws, for 'trace' over @u@ of @f : x ** u ~> y ** u@: natural in @x@ and @y@,
 -- dinatural in @u@ (sliding), trivial over the unit and iterated over a tensor (vanishing),
 -- compatible with tensoring on the left (superposing), and the trace of a swap is the identity
--- (yanking).
+-- (yanking). Naturality and superposing move maps outside the trace.
 instance Laws TracedStructures where
   laws =
     [ Law "naturality" \ @x @y @u @d @e mor -> withOb2 @_ @x @u $ withOb2 @_ @y @u $ withOb2 @_ @e @u $ withOb2 @_ @d @u do
         f <- mor @(x ** u) @(y ** u) "f"
         g <- mor @y @d "g"
         h <- mor @e @x "h"
-        g . trace @(~>) @u @x @y f . h === trace @(~>) @u @e @d ((g ** obj @u) . f . (h ** obj @u))
+        trace @(~>) @u @e @d ((g ** obj @u) . f . (h ** obj @u)) === g . trace @(~>) @u @x @y f . h
     , Law "sliding" \ @x @y @u @v mor -> withOb2 @_ @x @u $ withOb2 @_ @y @u $ withOb2 @_ @x @v $ withOb2 @_ @y @v do
         f <- mor @(x ** v) @(y ** u) "f"
         g <- mor @u @v "g"
@@ -201,8 +236,7 @@ instance Laws TracedStructures where
                 withOb2 @_ @w @(x ** u) $
                   withOb2 @_ @w @(y ** u) do
                     f <- mor @(x ** u) @(y ** u) "f"
-                    obj @w
-                      ** trace @(~>) @u @x @y f
-                      === trace @(~>) @u @(w ** x) @(w ** y) (associatorInv @_ @w @y @u . (obj @w ** f) . associator @_ @w @x @u)
-    , Law "yanking" \ @u _ -> withOb2 @_ @u @u (obj @u === trace @(~>) @u @u @u (swap @_ @u @u))
+                    trace @(~>) @u @(w ** x) @(w ** y) (associatorInv @_ @w @y @u . (obj @w ** f) . associator @_ @w @x @u)
+                      === obj @w ** trace @(~>) @u @x @y f
+    , Law "yanking" \ @u _ -> withOb2 @_ @u @u (trace @(~>) @u @u @u (swap @_ @u @u) === obj @u)
     ]

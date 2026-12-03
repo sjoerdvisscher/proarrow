@@ -10,10 +10,26 @@ module Proarrow.Tools.HypergraphRewrite.Completion
     CriticalOverlap (..)
   , criticalOverlaps
   , hypergraphOverlaps
+  , checkOverlapJoin
   , HypergraphConfluenceResult (..)
   , checkHypergraphConfluence
   , PathContextResult (..)
   , checkPathContexts
+
+    -- * Whole-arrow captures
+  , subgraphBoundaryOverlaps
+  , subgraphLiteralBoundaryOverlaps
+  , subgraphRepeatedCaptureOverlaps
+  , subgraphNestedCaptureOverlaps
+  , SubgraphOverlapResult (..)
+  , learnSubgraphOverlaps
+  , orientSubgraphOverlap
+  , compareSubgraphSize
+  , compareCaptureToIdentity
+  , SubgraphCompletionOptions (..)
+  , SubgraphCompletion (..)
+  , SubgraphCompletionStop (..)
+  , completeSubgraphs
 
     -- * Variadic overlaps
   , portOverlapTemplates
@@ -73,7 +89,9 @@ import Proarrow.Category.Instance.FinHask (unionFind)
 import Proarrow.Category.Instance.OpenHypergraph
   ( Box (..)
   , OPENHG
+  , SomeSort
   , Wires
+  , hypergraphParts
   , reifySorts
   , sameSort
   , unsafeOpenHypergraph
@@ -116,6 +134,7 @@ import Proarrow.Tools.HypergraphRewrite.Internal
   , replaceMany
   , rule
   , sameGraph
+  , subgraphRule
   , symmetricInputs
   , symmetricOutputs
   , traverseLabels
@@ -125,6 +144,7 @@ import Proarrow.Tools.HypergraphRewrite.Internal.Matcher
   , compiledMatches
   , compiledMatchesAvoiding
   , compiledMatchesWithMaps
+  , nestedSubgraphs
   )
 
 -- | Two one-step reductions of a common diagram. The rule keys identify the
@@ -139,6 +159,433 @@ data CriticalOverlap key s l where
     -> Wires @s @l as ~> Wires @s @l bs
     -> Wires @s @l as ~> Wires @s @l bs
     -> CriticalOverlap key s l
+
+-- | Search for a common reduct of the two branches of a supplied overlap
+-- using the ordinary matcher, including rules with whole-arrow captures.
+-- The depth bound applies to each branch. 'Nothing' as a result means the
+-- search reached the bound before deciding joinability.
+--
+-- The caller supplies the one-step reductions. To check a schematic fork,
+-- represent its unknown arrows by distinct opaque boxes of the appropriate
+-- sorts. The result is for that diagram.
+checkOverlapJoin
+  :: (Eq l, DecidableIso s)
+  => Maybe Natural -> CompiledRules key s l -> CriticalOverlap key s l -> Maybe Bool
+checkOverlapJoin maxDepth compiled (CriticalOverlap _ _ _ left right) =
+  joinGraphs maxDepth (singleReducts (map snd . compiledMatches compiled)) (graph left) (graph right)
+
+-- | Find pairs of overlapping matches on a rule's left side, with
+-- the option of attaching one opaque arrow at a boundary port. The same
+-- rule can supply both matches. They must share a literal box and together
+-- cover the candidate diagram.
+-- Captures in the left side are represented by opaque boxes. The supplied
+-- label function must give distinct labels that are absent from the rules.
+-- The sort function chooses the new endpoint's sort from the attached port's
+-- sort. Use 'id' for endomorphisms or supply a fresh symbolic sort for an
+-- independent endpoint. Matching uses the ordinary matcher, so another rule
+-- can capture literal structure in a candidate.
+-- This search covers these boundary extensions of fixed and whole-arrow rules.
+subgraphBoundaryOverlaps
+  :: (Ord key, Eq l, DecidableIso s)
+  => (Int -> l)
+  -> (SomeSort s -> SomeSort s)
+  -> [(key, Rule s l)]
+  -> Either String [CriticalOverlap key s l]
+subgraphBoundaryOverlaps opaque endpointSort = subgraphOverlaps opaque (concatMap extend)
+  where
+    extend (Graph ns ins outs bs) =
+      let fresh = length ns
+          move port = map (\n -> if n == port then fresh else n)
+          boxes = map (mapBoxLabel (fmap Just)) bs
+      in Graph ns ins outs boxes
+           : [ Graph (ns ++ [endpointSort (ns !! i)]) (move i ins) outs (boxes ++ [Box (Right Nothing) [fresh] [i]]) | i <- nubOrd ins
+             ]
+           ++ [ Graph (ns ++ [endpointSort (ns !! o)]) ins (move o outs) (boxes ++ [Box (Right Nothing) [o] [fresh]]) | o <- nubOrd outs
+              ]
+
+-- | Find overlaps on a rule's left side extended by one literal unary box.
+-- An extension at an input uses a box exposed at a left-side input, and
+-- an extension at an output uses one exposed at a left-side output.
+-- The sort callback specialises the box's two sorts against the receiving
+-- diagram, with one pair aligning the joined ports.
+subgraphLiteralBoundaryOverlaps
+  :: (Ord key, Eq l, DecidableIso s)
+  => (Int -> l)
+  -> ([SomeSort s] -> [SomeSort s] -> [(Int, Int)] -> Maybe ([SomeSort s], [SomeSort s]))
+  -> [(key, Rule s l)]
+  -> Either String [CriticalOverlap key s l]
+subgraphLiteralBoundaryOverlaps opaque specialise = subgraphOverlaps opaque templates
+  where
+    templates patterns =
+      [ source
+      | Graph ns ins outs boxes <- patterns
+      , let fresh = length ns
+            move port = map (\n -> if n == port then fresh else n)
+      , (before, ports, donorPort) <- [(True, ins, 1), (False, outs, 0)]
+      , port <- nubOrd ports
+      , (operation, donor) <- boundaryBoxes before
+      , ([src, dst], outer) <- maybeToList (specialise donor ns [(donorPort, port)])
+      , length outer == length ns
+      , sameSort (if before then dst else src) (outer !! port)
+      , let source =
+              if before
+                then Graph (outer ++ [src]) (move port ins) outs (boxes ++ [Box (Left operation) [fresh] [port]])
+                else Graph (outer ++ [dst]) ins (move port outs) (boxes ++ [Box (Left operation) [port] [fresh]])
+      ]
+      where
+        boundaryBoxes before =
+          [ (operation, [ns !! i, ns !! o])
+          | Graph ns ins outs boxes <- patterns
+          , Box (Left operation) [i] [o] <- boxes
+          , if before then i `elem` ins else o `elem` outs
+          ]
+
+-- | Find forks where a rule contains two copies of a captured arrow, each
+-- followed by its own capture. Insert a shared prefix in both copies and
+-- put a distinct literal unary box at each exit. The prefix and exit boxes
+-- come from left sides that differ only at that final box. The search also
+-- checks the dual shape by reversing wire directions in the templates.
+--
+-- The sort callback takes the original sorts, the inserted sorts (including
+-- both exit outputs), and pairs of aligned node indices. It returns sorts
+-- for both diagrams, with the given alignments made equal.
+subgraphRepeatedCaptureOverlaps
+  :: (Ord key, Eq l, DecidableIso s)
+  => (Int -> l)
+  -> ([SomeSort s] -> [SomeSort s] -> [(Int, Int)] -> Maybe ([SomeSort s], [SomeSort s]))
+  -> [(key, Rule s l)]
+  -> Either String [CriticalOverlap key s l]
+subgraphRepeatedCaptureOverlaps opaque specialise = subgraphOverlaps opaque candidates
+  where
+    candidates patterns = forward patterns ++ map reverseFlow (forward (map reverseFlow patterns))
+    forward patterns =
+      [ source
+      | (prefix, first, firstSort) : rest <- tails (concatMap splitExit patterns)
+      , (other, second, secondSort) <- rest
+      , first /= second
+      , sameGraph prefix other
+      , exits <- [[(first, firstSort), (second, secondSort)], [(second, secondSort), (first, firstSort)]]
+      , patternGraph <- patterns
+      , source <- expandRepeatedCapture specialise prefix exits patternGraph
+      ]
+    reverseFlow (Graph sorts ins outs boxes) =
+      Graph sorts outs ins [Box l o i | Box l i o <- boxes]
+
+-- Remove a terminal unary box to expose the captured prefix.
+splitExit :: Graph s (Either l String) -> [(Graph s (Either l String), l, SomeSort s)]
+splitExit (Graph ns [input] [output] bs) =
+  [ (Graph sorts [renumber input] [renumber cut] (map (fmap renumber) prefix), l, ns !! output)
+  | (before, Box (Left l) [cut] [end] : after) <- zip (List.inits bs) (tails bs)
+  , end == output
+  , input /= cut && cut /= output && input /= output
+  , let prefix = before ++ after
+  , not (any (touches output) prefix)
+  ]
+  where
+    sorts = take output ns ++ drop (output + 1) ns
+    renumber n = if n < output then n else n - 1
+splitExit _ = []
+
+expandRepeatedCapture
+  :: (DecidableIso s)
+  => ([SomeSort s] -> [SomeSort s] -> [(Int, Int)] -> Maybe ([SomeSort s], [SomeSort s]))
+  -> Graph s (Either l String)
+  -> [(l, SomeSort s)]
+  -> Graph s (Either l String)
+  -> [Graph s (Either l (Either String String))]
+expandRepeatedCapture specialise (Graph ps [entry] [exit] prefix) exits (Graph ns ins outs bs) = do
+  occurrences@[_, _] <- map reverse (M.elems captures)
+  continuations <- traverse continuation occurrences
+  let anchors = concat [[(input, entry), (cut, exit)] | (_, input, cut) <- occurrences]
+  (outer, inner) <- maybeToList (specialise ns (ps ++ map snd exits) anchors)
+  guard (length outer == length ns && length inner == length ps + length exits)
+  guard (all (\(a, b) -> sameSort (outer !! a) (inner !! b)) anchors)
+  let (prefixSorts, exitSorts) = splitAt (length ps) inner
+      extra = [(n, s) | (n, s) <- zip [0 ..] prefixSorts, n /= entry, n /= exit]
+      copy next ((hole, input, cut), following, (op, sort)) =
+        let boundary = IM.fromList [(entry, input), (exit, cut)]
+            renumber = (IM.union boundary (IM.fromList (zip (map fst extra) [next ..])) IM.!)
+            joined = next + length extra
+            boxes = map (fmap renumber . mapBoxLabel (fmap Right)) prefix ++ [Box (Left op) [cut] [joined]]
+        in (joined + 1, (hole, following, joined, map snd extra ++ [sort], boxes))
+      newExits = zip (map fst exits) exitSorts
+      (_, copies) = List.mapAccumL copy (length outer) (zip3 occurrences continuations newExits)
+      removed = IS.fromList [i | (i, _, _, _, _) <- copies]
+      redirects = IM.fromList [(i, n) | (_, i, n, _, _) <- copies]
+      retained =
+        [ case IM.lookup i redirects of
+            Just n -> Box l [n] os
+            Nothing -> Box l is os
+        | (i, Box l is os) <- zip [0 ..] (map (mapBoxLabel (fmap Left)) bs)
+        , IS.notMember i removed
+        ]
+  pure
+    ( Graph
+        (outer ++ concat [ss | (_, _, _, ss, _) <- copies])
+        ins
+        outs
+        (retained ++ concat [boxes | (_, _, _, _, boxes) <- copies])
+    )
+  where
+    captures = M.fromListWith (++) [(name, [(i, a, b)]) | (i, Box (Right name) [a] [b]) <- zip [0 ..] bs]
+    continuation (i, input, cut)
+      | input /= cut
+      , cut `notElem` (ins ++ outs)
+      , [(j, Box (Right name) [a] _)] <- [(j, b) | (j, b) <- zip [0 ..] bs, i /= j, touches cut b]
+      , a == cut
+      , Just [_] <- M.lookup name captures =
+          [j]
+      | otherwise = []
+expandRepeatedCapture _ _ _ _ = []
+
+touches :: (Eq n) => n -> Box l n -> Bool
+touches n (Box _ ins outs) = n `elem` ins || n `elem` outs
+
+mapBoxLabel :: (l -> m) -> Box l n -> Box m n
+mapBoxLabel f (Box l i o) = Box (f l) i o
+
+-- | Find overlaps that extend into one captured child arrow. For a literal
+-- box, its first input and output are the outer ports, and the remaining
+-- outputs and inputs are the paired child starts and ends, as in
+-- "Proarrow.Tools.HypergraphRewrite.Free". Fill a child that is a single
+-- capture with a structured child of the same operation at the same port.
+-- The capture must occur only once in the receiving pattern.
+--
+-- The sort callback has the same contract as for
+-- 'subgraphRepeatedCaptureOverlaps'.
+subgraphNestedCaptureOverlaps
+  :: (Ord key, Eq l, DecidableIso s)
+  => (Int -> l)
+  -> ([SomeSort s] -> [SomeSort s] -> [(Int, Int)] -> Maybe ([SomeSort s], [SomeSort s]))
+  -> [(key, Rule s l)]
+  -> Either String [CriticalOverlap key s l]
+subgraphNestedCaptureOverlaps opaque specialise = subgraphOverlaps opaque templates
+  where
+    templates patterns =
+      [ replaceMany capture inserted source [embedding]
+      | (Graph ns ins outs boxes, children) <- indexed
+      , (operation, slot, capture@(Graph _ [start] [end] [Box (Right name) _ _]), embedding@(nodes, _)) <- children
+      , length [() | Box (Right n) _ _ <- boxes, n == name] == 1
+      , (other, otherSlot, Graph fs [entry] [exit] fragment, _) <- fragments
+      , slot == otherSlot && operation == other
+      , let anchors = [(nodes IM.! start, entry), (nodes IM.! end, exit)]
+      , (outer, inner) <- maybeToList (specialise ns fs anchors)
+      , length outer == length ns && length inner == length fs
+      , all (\(a, b) -> sameSort (outer !! a) (inner !! b)) anchors
+      , let source = Graph outer ins outs (map (mapBoxLabel (fmap Left)) boxes)
+            inserted = Graph inner [entry] [exit] (map (mapBoxLabel (fmap Right)) fragment)
+      ]
+      where
+        indexed = [(patternGraph, nestedSubgraphs patternGraph) | patternGraph <- patterns]
+        fragments = [child | (_, children) <- indexed, child@(_, _, Graph _ _ _ fragment, _) <- children, any literal fragment]
+        literal (Box (Left _) _ _) = True
+        literal _ = False
+
+subgraphOverlaps
+  :: (Ord key, Ord capture, Eq l, DecidableIso s)
+  => (Int -> l)
+  -> ([Graph s (Either l String)] -> [Graph s (Either l capture)])
+  -> [(key, Rule s l)]
+  -> Either String [CriticalOverlap key s l]
+subgraphOverlaps opaque templates entries = do
+  sides <- traverse (subgraphSides . snd) entries
+  let literalLabels = [l | (left, right) <- sides, Graph _ _ _ bs <- [left, right], Box (Left l) _ _ <- bs]
+      (keys, rules) = unzip entries
+  compiled <- compileRules (zip [0 :: Int ..] rules)
+  unless (length keys == length (nubOrd keys)) (Left "subgraphOverlaps: duplicate rule key")
+  candidates <- traverse (schematic literalLabels) (templates (map fst sides))
+  pure
+    [ withDiagramBoundary source \render ->
+        CriticalOverlap
+          (keys !! i)
+          (keys !! j)
+          (render source)
+          (render (replaceMany ll lr source [lm]))
+          (render (replaceMany rl rr source [rm]))
+    | (literal, source@(Graph _ _ _ bs)) <- candidates
+    , (i, (ll, lr, lm)) : rest <- tails (compiledMatches compiled source)
+    , (j, (rl, rr, rm)) <- rest
+    , let shared = IS.intersection (snd lm) (snd rm)
+    , not (IS.disjoint literal shared)
+    , IS.size (IS.union (snd lm) (snd rm)) == length bs
+    ]
+  where
+    subgraphSides (SubgraphRule lhs rhs) = Right (lhs, rhs)
+    subgraphSides (SortRule _ r) = subgraphSides r
+    subgraphSides r = do
+      (_, lhs, rhs) <- literalRule ((), r)
+      pure (mapLabels Left lhs, mapLabels Left rhs)
+
+    schematic literals (Graph ns ins outs bs) = do
+      let names = nubOrd [name | Box (Right name) _ _ <- bs]
+          markers = map opaque [0 .. length names - 1]
+          encode = either id (M.fromList (zip names markers) M.!)
+          boxes = map (mapBoxLabel encode) bs
+          literal = IS.fromList [i | (i, Box (Left _) _ _) <- zip [0 ..] bs]
+      unless (and [m `notElem` rest && m `notElem` literals | m : rest <- tails markers]) $
+        Left "subgraphOverlaps: opaque labels must be distinct and fresh"
+      pure (literal, Graph ns ins outs boxes)
+
+-- | Outcome of checking a single schematic fork and trying to orient it.
+type SubgraphOverlapResult :: Kind -> Type -> Type
+data SubgraphOverlapResult s l
+  = SubgraphJoinable
+  | SubgraphJoinLimit
+  | SubgraphUnorientable String
+  | SubgraphLearned (Rule s l)
+
+-- | Check each supplied fork against the compiled seed rules. Orient every
+-- unjoinable fork and return one outcome per input, in the same order.
+-- The depth bound applies separately to each branch.
+--
+-- The classifier marks opaque labels with 'Right' and literal labels with
+-- 'Left'. The caller supplies forks valid under capture substitution and an
+-- order that decreases in contexts for every effective rewrite after capture
+-- substitution. The matcher skips substitutions with isomorphic sides,
+-- including identity instances of an arrow-to-identity rule. Learned rules
+-- retain the sorts of their diagrams.
+learnSubgraphOverlaps
+  :: (Eq l, DecidableIso s)
+  => Natural
+  -> (l -> Either l String)
+  -> (forall as bs. (Wires @s @l as ~> Wires @s @l bs) -> (Wires @s @l as ~> Wires @s @l bs) -> Ordering)
+  -> CompiledRules key s l
+  -> [CriticalOverlap key s l]
+  -> [SubgraphOverlapResult s l]
+learnSubgraphOverlaps depth classify order compiled =
+  map (learnSubgraphOverlap depth classify order compiled)
+
+learnSubgraphOverlap
+  :: (Eq l, DecidableIso s)
+  => Natural
+  -> (l -> Either l String)
+  -> (forall as bs. (Wires @s @l as ~> Wires @s @l bs) -> (Wires @s @l as ~> Wires @s @l bs) -> Ordering)
+  -> CompiledRules key s l
+  -> CriticalOverlap key s l
+  -> SubgraphOverlapResult s l
+learnSubgraphOverlap depth classify order compiled overlap@(CriticalOverlap _ _ _ left right) =
+  case checkOverlapJoin (Just depth) compiled overlap of
+    Just True -> SubgraphJoinable
+    Nothing -> SubgraphJoinLimit
+    Just False -> either SubgraphUnorientable SubgraphLearned orient
+  where
+    orient = do
+      l <- normalForm (graph left)
+      r <- normalForm (graph right)
+      withDiagramBoundary l \render -> case order (render l) (render r) of
+        GT -> subgraphRule classify (render l) (render r)
+        LT -> subgraphRule classify (render r) (render l)
+        EQ -> Left "orientSubgraphOverlap: the comparison did not orient the equation"
+    next = singleReducts (map snd . compiledMatches compiled)
+    normalForm =
+      maybe (Left "orientSubgraphOverlap: a branch has no normal form within the depth limit") Right
+        . normalFormWithinBy sameGraph depth next
+
+-- | Learn a rule from one fork. See 'learnSubgraphOverlaps' for the
+-- capture and ordering requirements.
+orientSubgraphOverlap
+  :: (Eq l, DecidableIso s)
+  => Natural
+  -> (l -> Either l String)
+  -> (forall as bs. (Wires @s @l as ~> Wires @s @l bs) -> (Wires @s @l as ~> Wires @s @l bs) -> Ordering)
+  -> CompiledRules key s l
+  -> CriticalOverlap key s l
+  -> Either String (Rule s l)
+orientSubgraphOverlap depth classify order compiled overlap =
+  case learnSubgraphOverlap depth classify order compiled overlap of
+    SubgraphJoinable -> Left "orientSubgraphOverlap: the branches are joinable"
+    SubgraphJoinLimit -> Left "orientSubgraphOverlap: reached the join depth limit"
+    SubgraphUnorientable err -> Left err
+    SubgraphLearned learned -> Right learned
+
+-- | Bounds, overlap search, and interpretation of schematic captures.
+-- The overlap search receives the number of rules learned so far and the
+-- current indexed rules. It can use that number to choose fresh sorts.
+-- The learned-rule function can attach a sort instantiation policy before
+-- the rule is used for discovery or matching.
+type SubgraphCompletionOptions :: Kind -> Type -> Type
+data SubgraphCompletionOptions s l = SubgraphCompletionOptions
+  { subgraphMaxRules :: Natural
+  , subgraphMaxDepth :: Natural
+  , subgraphFindOverlaps :: Natural -> [(Int, Rule s l)] -> Either String [CriticalOverlap Int s l]
+  , subgraphClassify :: l -> Either l String
+  , subgraphReductionOrder
+      :: forall as bs. (Wires @s @l as ~> Wires @s @l bs) -> (Wires @s @l as ~> Wires @s @l bs) -> Ordering
+  , subgraphPrepareLearned :: Rule s l -> Rule s l
+  }
+
+-- | Orient toward fewer literal boxes when no capture occurs more often on the
+-- smaller side. The decrease holds even when all captures are identities.
+-- Returns 'EQ' when this comparison cannot orient the branches.
+compareSubgraphSize :: (Ord name) => (l -> Maybe name) -> (a :: OPENHG s l) ~> b -> a ~> b -> Ordering
+compareSubgraphSize captureName left right
+  | leftSize > rightSize && M.isSubmapOfBy (<=) rightUses leftUses = GT
+  | rightSize > leftSize && M.isSubmapOfBy (<=) leftUses rightUses = LT
+  | otherwise = EQ
+  where
+    (leftSize, leftUses) = measure left
+    (rightSize, rightUses) = measure right
+    measure diagram =
+      let (_, _, _, boxes) = hypergraphParts diagram
+          captures = [name | Box operation _ _ <- boxes, Just name <- [captureName operation]]
+      in (length boxes - length captures, M.fromListWith (+) [(name, 1 :: Int) | name <- captures])
+
+-- | Orient a single whole-arrow capture to an identity wire. Such a rule
+-- decreases the box count in every match because an unanchored identity
+-- capture cannot match.
+compareCaptureToIdentity :: (l -> Maybe name) -> (a :: OPENHG s l) ~> b -> a ~> b -> Ordering
+compareCaptureToIdentity captureName left right
+  | capture left && identityWire right = GT
+  | identityWire left && capture right = LT
+  | otherwise = EQ
+  where
+    capture diagram = case hypergraphParts diagram of
+      (_, [input], [output], [Box operation [start] [end]]) -> isJust (captureName operation) && input == start && output == end
+      _ -> False
+    identityWire diagram = case hypergraphParts diagram of
+      (_, [input], [output], []) -> input == output
+      _ -> False
+
+-- | Completion relative to the supplied overlap search. The initial rules
+-- precede the learned rules in both results.
+type SubgraphCompletion :: Kind -> Type -> Type
+data SubgraphCompletion s l
+  = SubgraphComplete [Rule s l] (CompiledRules Int s l)
+  | SubgraphIncomplete [Rule s l] (SubgraphCompletionStop s l)
+
+-- | An unresolved fork. Rule keys are zero-based indices in the returned list.
+type SubgraphCompletionStop :: Kind -> Type -> Type
+data SubgraphCompletionStop s l
+  = SubgraphRuleLimit (CriticalOverlap Int s l)
+  | SubgraphDepthLimit (CriticalOverlap Int s l)
+  | SubgraphOrientationFailure String (CriticalOverlap Int s l)
+
+-- | Learn one rule at a time and rerun the supplied overlap search after
+-- each addition. If a fork cannot be resolved, another fork may still yield
+-- a rule that helps on the next pass. Success means every fork found in the
+-- final pass joins within the depth bound.
+--
+-- The capture and ordering requirements are those of 'learnSubgraphOverlaps'.
+completeSubgraphs
+  :: (Eq l, DecidableIso s)
+  => SubgraphCompletionOptions s l -> [Rule s l] -> Either String (SubgraphCompletion s l)
+completeSubgraphs SubgraphCompletionOptions{..} = go subgraphMaxRules
+  where
+    go remaining rules = do
+      let indexed = zip [0 ..] rules
+      compiled <- compileRules indexed
+      forks <- subgraphFindOverlaps (subgraphMaxRules - remaining) indexed
+      let incomplete = Right . SubgraphIncomplete rules
+          check pending [] = maybe (Right (SubgraphComplete rules compiled)) incomplete pending
+          check pending (fork : rest) =
+            case learnSubgraphOverlap subgraphMaxDepth subgraphClassify subgraphReductionOrder compiled fork of
+              SubgraphJoinable -> check pending rest
+              SubgraphJoinLimit -> check (pending <|> Just (SubgraphDepthLimit fork)) rest
+              SubgraphUnorientable err -> check (pending <|> Just (SubgraphOrientationFailure err fork)) rest
+              SubgraphLearned learned
+                | remaining == 0 -> incomplete (SubgraphRuleLimit fork)
+                | otherwise -> go (remaining - 1) (rules ++ [subgraphPrepareLearned learned])
+      check Nothing forks
 
 -- | Construct the overlapping pre-critical pairs of fixed, left-connected
 -- string-diagram rules. The sides must have acyclic, monogamous wiring, and

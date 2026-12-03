@@ -62,9 +62,9 @@ instance Laws CopyDiscardStructures where
           withOb2 @_ @a @a $
             withOb2 @_ @b @b $
               withOb2 @_ @(a ** b) @(a ** b) $
-                copy @_ @(a ** b) === swapInner @a @a @b @b . (copy @_ @a ** copy @_ @b)
+                swapInner @a @a @b @b . (copy @_ @a ** copy @_ @b) === copy @_ @(a ** b)
     , Law "discard of a tensor" \ @a @b _ ->
-        withOb2 @_ @a @b (discard @_ @(a ** b) === leftUnitor @_ @Unit . (discard @_ @a ** discard @_ @b))
+        withOb2 @_ @a @b (leftUnitor @_ @Unit . (discard @_ @a ** discard @_ @b) === discard @_ @(a ** b))
     , Law "copy of the unit" \ @a _ -> copyOfUnit @a
     , Law "discard of the unit" \ @a _ -> discardOfUnit @a
     ]

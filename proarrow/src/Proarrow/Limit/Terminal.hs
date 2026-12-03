@@ -17,6 +17,7 @@ import Proarrow.Category.Instance.Free
   , HasStructure (..)
   , IsFreeOb (..)
   , Lower
+  , checkFree
   , fromAll
   , withLowerOb
   )
@@ -25,6 +26,7 @@ import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit qualified as U
 import Proarrow.Category.Monoidal (Monoidal (..), UnitF)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), obj, type (+->))
+import Proarrow.Object (SomeOf (..))
 import Proarrow.Profunctor.Corepresentable (Corep (..))
 import Proarrow.Profunctor.Instance.Constant (Constant)
 import Proarrow.Profunctor.Instance.Terminal (TerminalProfunctor (..))
@@ -127,6 +129,9 @@ instance (HasTerminalObject `Elem` cs) => HasStructure cs (p :: CAT k) HasTermin
   data Struct HasTerminalObject a b where
     Terminate :: (Ob a) => Struct HasTerminalObject a TermF
   sameStructure Terminate Terminate = P.True
+  recoverStructureObject _ _ = P.Just (Some @(TermF :: FREE cs p))
+  rebuildStructure @x Terminate _ [] = checkFree (terminate @_ @x)
+  rebuildStructure _ _ _ = P.Nothing
   foldStructure @f _ (Terminate @a) = P.pure P.$ withLowerOb @f @a terminate
 
 instance Show (Struct HasTerminalObject a b) where
@@ -138,7 +143,7 @@ instance (HasTerminalObject `Elem` cs) => HasTerminalObject (FREE cs (p :: CAT k
 -- | Every arrow into the terminal object is 'terminate'.
 instance Laws '[HasTerminalObject] where
   laws =
-    [ Law "uniqueness" \ @a mor -> do
+    [ Law "terminal uniqueness" \ @a mor -> do
         g <- mor @a @TerminalObject "g"
         g === terminate
     ]
