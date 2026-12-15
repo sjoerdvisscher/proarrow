@@ -518,11 +518,11 @@ instance Laws '[Monoidal] where
            , Law "rightUnitor tensor" \ @a @b _ ->
                withOb2 @_ @a @b $
                  (obj @a ** rightUnitor @_ @b) . associator @_ @a @b @Unit === rightUnitor @_ @(a ** b)
-           , Law "tensor interchange" \ @a @b @c @d @e mor -> do
+           , Law "tensor interchange" \ @a @b @c @d @e @f mor -> do
                f <- mor @a @b "f"
                g <- mor @b @c "g"
                h <- mor @d @e "h"
-               i <- mor @e @c "i"
+               i <- mor @e @f "i"
                (g ** i) . (f ** h) === (g . f) ** (i . h)
            , Law "leftUnitor naturality" \ @a @b mor -> do
                f <- mor @a @b "f"
@@ -536,16 +536,16 @@ instance Laws '[Monoidal] where
            , Law "rightUnitorInv naturality" \ @a @b mor -> do
                f <- mor @a @b "f"
                (f ** one) . rightUnitorInv @_ @a === rightUnitorInv @_ @b . f
-           , Law "associator naturality" \ @a @b @c @d mor -> do
+           , Law "associator naturality" \ @a @b @c @d @e @f mor -> do
                f <- mor @a @b "f"
-               g <- mor @b @c "g"
-               h <- mor @c @d "h"
-               associator @_ @b @c @d . ((f ** g) ** h) === (f ** (g ** h)) . associator @_ @a @b @c
-           , Law "associatorInv naturality" \ @a @b @c @d mor -> do
+               g <- mor @c @d "g"
+               h <- mor @e @f "h"
+               associator @_ @b @d @f . ((f ** g) ** h) === (f ** (g ** h)) . associator @_ @a @c @e
+           , Law "associatorInv naturality" \ @a @b @c @d @e @f mor -> do
                f <- mor @a @b "f"
-               g <- mor @b @c "g"
-               h <- mor @c @d "h"
-               associatorInv @_ @b @c @d . (f ** (g ** h)) === ((f ** g) ** h) . associatorInv @_ @a @b @c
+               g <- mor @c @d "g"
+               h <- mor @e @f "h"
+               associatorInv @_ @b @d @f . (f ** (g ** h)) === ((f ** g) ** h) . associatorInv @_ @a @c @e
            , Law "triangle identity" \ @a @b _ ->
                (obj @a ** leftUnitor @_ @b) . associator @_ @a @Unit @b === rightUnitor @_ @a ** obj @b
            , Law "pentagon identity" \ @a @b @c @d _ ->

@@ -814,9 +814,10 @@ testClosed_ =
     (\ @a @b -> withTestObExpDef @a @b)
 
 -- | Laws of a dialogue category, from @'Proarrow.Tools.Laws.Laws' 'SA.DialogueStructures'@:
--- 'SA.dual' is a contravariant functor, 'SA.linDist' is a natural bijection
--- @Hom(a ** b, Dual c) ≅ Hom(a, Dual (b ** c))@ with inverse 'SA.linDistInv', and
--- 'SA.doubleNegInv' is the one they give.
+-- 'SA.curryDual' and 'SA.uncurryDual' are inverses, evaluation at the
+-- unit is the right unitor, and 'SA.dual',
+-- 'SA.linDist', 'SA.linDistInv' and 'SA.doubleNegInv' agree with the
+-- operations derived from the tensorial pole.
 testDialogue
   :: forall k
    . (Testable k, SA.Dialogue k, TestOb (M.Unit @k))

@@ -251,12 +251,12 @@ instance Laws ClosedStructures where
             withObExp @_ @b @c $
               Bijection (mor @(a ** b) @c "p") (mor @a @(b ~~> c) "q") (curry @_ @a @b) (\q -> apply @_ @b @c . (q ** obj @b))
       )
-      P.++ [ Law "curry naturality" \ @a @b @c @d @e mor -> withOb2 @_ @a @b $ withOb2 @_ @d @d do
+      P.++ [ Law "curry naturality" \ @a @b @c @d @e @f mor -> withOb2 @_ @a @b $ withOb2 @_ @d @e do
                p <- mor @(a ** b) @c "p"
                f <- mor @d @a "f"
-               g <- mor @d @b "g"
-               h <- mor @c @e "h"
-               (h ^^^ g) . curry @_ @a @b p . f === curry @_ @d @d (h . p . (f ** g))
+               g <- mor @e @b "g"
+               h <- mor @c @f "h"
+               (h ^^^ g) . curry @_ @a @b p . f === curry @_ @d @e (h . p . (f ** g))
            , Law "internal hom on arrows" \ @a @b @c @d mor -> do
                f <- mor @b @d "f"
                g <- mor @c @a "g"

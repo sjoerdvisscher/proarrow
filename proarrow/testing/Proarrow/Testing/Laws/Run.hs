@@ -148,8 +148,9 @@ testLawsWithOptions opts genObject name witnesses =
       Some @c <- genObject
       Some @d <- genObject
       Some @e <- genObject
+      Some @f <- genObject
       eq <-
-        body @(TLeaf a :: TESTED cs k) @(TLeaf b) @(TLeaf c) @(TLeaf d) @(TLeaf e) (genArr witnesses)
+        body @(TLeaf a :: TESTED cs k) @(TLeaf b) @(TLeaf c) @(TLeaf d) @(TLeaf e) @(TLeaf f) (genArr witnesses)
       testEquation witnesses lawName eq
 
 -- | Check the laws of @'Laws.ProLaws' c@ for the profunctor @p@, one property per law: run each
@@ -507,6 +508,8 @@ instance
   where
   type Dual a = SA.DualF a
   withObDual r = r
+  curryDual @a @b (TestedArr df f) = untestOb2 @a @b (TestedArr (app "curryDual" df) (SA.curryDual @k @(Untest a) @(Untest b) f))
+  applyDual @a = untestOb @a (prim "applyDual" (SA.applyDual @k @(Untest a)))
   dual (TestedArr df f) = TestedArr (app "dual" df) (SA.dual f)
   linDist @a @b @c (TestedArr df f) =
     untestOb3 @a @b @c (TestedArr (app "linDist" df) (SA.linDist @k @(Untest a) @(Untest b) @(Untest c) f))

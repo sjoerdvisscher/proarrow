@@ -54,6 +54,10 @@
 * Orient category identities, tensor interchange, inverse-unitor naturality,
   dual composition, tensor copying and discarding, monoid units, comonoid
   counits, (co)commutativity and Frobenius laws toward simplification.
+* `LawBody`, `PureLawBody` and `BijectionBody` now quantify over six objects.
+  Interpreters applying the object parameters explicitly need one more
+  type argument. Tensor interchange, both associator naturality laws and
+  curry naturality now allow independent arrow types under their existing names.
 * Product, coproduct and bijection laws simplify left-to-right; monoidal laws include
   tensor/unitor coherence. The examples learn pairing and copairing fusion from
   the forward laws, rechecking overlaps after each addition.
@@ -256,6 +260,13 @@
   related helpers move there, with their laws (`DialogueStructures`, `testDialogue`, witness
   `DialogueW`). `StarAutonomous` keeps `dualInv`, `doubleNeg` and `ExpSA`. Instances split
   accordingly. New: `tripleNeg` and `bindDual`.
+* `Dialogue` now supports defining the tensorial pole at `Dual Unit` with
+  `curryDual` and `applyDual`. `Pole k` gives the adjunction between
+  `k` and its opposite. Added `uncurryDual` and `transpose`. Existing instances
+  implementing `dual`, `linDist` and `linDistInv` remain supported. The free
+  syntax replaces `Dual`, `LinDist` and `LinDistInv` arrow constructors with
+  `CurryDual` and `ApplyDual`. The new `applyDual unit` law requires evaluation
+  at `Unit` to equal the right unitor on `Dual Unit`.
 * New `Proarrow.Category.Monoidal.IsoMix`: dialogue categories with `Dual Unit ≅ Unit`
   (`dualUnit`, `dualUnitInv`, `dualityCounit`). It is a superclass of `CompactClosed`, which
   loses `dualUnit` and `dualityCounit` and lists `StarAutonomous` itself. `LINEAR` is isomix.

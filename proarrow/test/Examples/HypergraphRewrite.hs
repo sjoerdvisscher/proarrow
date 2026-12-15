@@ -283,14 +283,9 @@ closedDerivedRules :: Either String [Rule FREE_OB (Either (StructureBox Structur
 closedDerivedRules = do
   let derive lhs rhs =
         withFreeObjectParameters <$> subgraphRule (either (Left . Left) Right) lhs rhs
-      q = namedArrow "q" :: LawObject "a" ~> LawObject "b"
-      f = namedArrow "f" :: LawObject "c" ~> LawObject "a"
-      g = namedArrow "g" :: LawObject "d" ~> LawObject "e"
-  -- Tensor interchange with the right component of the later map set to identity.
-  merge <-
-    derive
-      (fromFreeWith (\case {}) id ((q ** obj @(LawObject "e")) . (f ** g)))
-      (fromFreeWith (\case {}) id ((q . f) ** g))
+  -- Successive naturality steps can change both tensor factors.
+  -- Fuse them before considering further nested overlaps.
+  merge <- freeLawRule @'[Monoidal] @Structures "tensor interchange"
   let p = namedArrow "p" :: (LawObject "a" ** LawObject "b") ~> LawObject "c"
       pre = namedArrow "f" :: LawObject "d" ~> LawObject "a"
       arg = namedArrow "g" :: LawObject "e" ~> LawObject "b"
@@ -428,7 +423,7 @@ instance Laws '[HasTwist] where
 interpretTwist :: LawBody '[HasTwist] -> Equation (Diagram String)
 interpretTwist body =
   withSides
-    (runIdentity (body @BoolWire @BoolWire @BoolWire @BoolWire @BoolWire (\name -> Identity (namedArrow name))))
+    (runIdentity (body @BoolWire @BoolWire @BoolWire @BoolWire @BoolWire @BoolWire (\name -> Identity (namedArrow name))))
     (\lhs rhs -> graph lhs :=: graph rhs)
 
 -- This expansion creates a product object that is absent from the left side.
@@ -564,7 +559,7 @@ test =
             completed <- either testFailed pure (completeSubgraphs options seeds)
             case completed of
               SubgraphComplete rules compiled -> do
-                expect "two more rules learned" 2 (length rules - length seeds)
+                expect "one more rule learned" 1 (length rules - length seeds)
                 expect "the original eta naturality fork joins" (Just True) (checkOverlapJoin (Just 2) compiled fork)
               _ -> testFailed "expected closed-law completion to finish within the rule and depth limits"
         , testProperty "closed-law completion orients the curry naturality self-overlap" $ do
@@ -639,7 +634,20 @@ test =
         ]
     , testGroup
         "Object parameters"
-        [ testProperty "one rule handles different instantiations in one batch" $ do
+        [ testProperty "monoidal laws accept six independent object types" $ do
+            let verify :: forall (a :: Syntax) b. String -> a ~> b -> a ~> b -> Property ()
+                verify name before after = do
+                  rule <- either testFailed pure (freeLawRule @'[Monoidal] @Structures name)
+                  check name (any (isomorphic (graph after)) (rewrites rule (graph before)))
+                f = intArrow
+                g = namedArrow "g" :: IntWire ~> CharWire
+                h = namedArrow "h" :: PairWire ~> SumWire
+                i = namedArrow "i" :: SumWire ~> TerminalWire
+                j = namedArrow "j" :: CharWire ~> PairWire
+            verify "tensor interchange" ((g ** i) . (f ** h)) ((g . f) ** (i . h))
+            verify "associator naturality" (associator . ((f ** j) ** i)) ((f ** (j ** i)) . associator)
+            verify "associatorInv naturality" (associatorInv . (f ** (j ** i))) (((f ** j) ** i) . associatorInv)
+        , testProperty "one rule handles different instantiations in one batch" $ do
             r <- either testFailed pure (freeLawRule @'[HasBinaryProducts] @Structures "fst")
             compiled <- either testFailed pure (compileRules [("fst", r)])
             let host = (fst . (intArrow &&& charArrow)) &&& (fst . (preprocess &&& preprocess))

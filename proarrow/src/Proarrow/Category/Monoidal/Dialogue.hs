@@ -22,34 +22,38 @@ import Proarrow.Category.Instance.Free
   , Elems
   , FREE (..)
   , Free (..)
+  , FreeChild (..)
   , HasStructure (..)
   , IsFreeOb (..)
   , Lower
   , WithShow
+  , checkFree
+  , freeObjectPair
   , fromAll
   , withLowerOb
   )
+import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), swap, type (**!))
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), UnitF, swap, type (**!))
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), obj1, singleton)
-import Proarrow.Core (CAT, CategoryOf (..), Kind, Obj, Profunctor (..), Promonad (..), obj)
+import Proarrow.Core (CAT, CategoryOf (..), Kind, Obj, Profunctor (..), Promonad (..), UN, obj)
 import Proarrow.Limit.BinaryProduct ()
 import Proarrow.Object (SomeOf (..))
+import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
+import Proarrow.Profunctor.Representable (Representable (..))
 import Proarrow.Tools.Laws (Bijection (..), Law (..), Laws (..), bijection, (===))
 
--- | A dialogue category: a symmetric monoidal category with a tensorial negation, so that 'Dual'
--- is a contravariant functor and @Hom(a '**' b, 'Dual' c) ≅ Hom(a, 'Dual' (b '**' c))@.
+-- | A symmetric monoidal category with a tensorial pole at @Dual Unit@.
+-- 'curryDual' represents @Hom(a ** b, Dual Unit)@ by @Hom(a, Dual b)@,
+-- with inverse 'uncurryDual'. At the unit, evaluation must be the right
+-- unitor on @Dual Unit@. This fixes the identification of the pole with
+-- the dual of the unit. The representation determines the action on arrows,
+-- distribution and double-negation introduction. Optimised implementations
+-- must agree with the defaults. Instances giving the distribution directly
+-- recover the pole by specialising it to the unit.
 --
--- __Laws:__
---
--- * 'dual' is a contravariant functor: @'dual' 'id' = 'id'@ and @'dual' (f . g) = 'dual' g . 'dual' f@
--- * 'linDist' and 'linDistInv' are mutually inverse, giving
---   @Hom(a '**' b, 'Dual' c) ≅ Hom(a, 'Dual' (b '**' c))@, natural in all three variables
--- * 'doubleNegInv' is 'doubleNegInvDefault', the one the rest of the structure gives
---
--- Stated as code by the 'Proarrow.Tools.Laws.Laws' instance for 'DialogueStructures', and
--- checked by @Proarrow.Testing.Laws.testDialogue@.
+-- See 'DialogueStructures' and @Proarrow.Testing.Laws.testDialogue@.
 class (SymMonoidal k) => Dialogue k where
   -- | The dual of an object.
   type Dual (a :: k) :: k
@@ -57,27 +61,77 @@ class (SymMonoidal k) => Dialogue k where
   -- | Recovers @'Ob' ('Dual' a)@ from the objecthood of @a@.
   withObDual :: (Ob (a :: k)) => ((Ob (Dual a)) => r) -> r
 
+  -- | Curry a pairing into the chosen dual.
+  curryDual :: (Ob (a :: k), Ob b) => a ** b ~> Dual Unit -> a ~> Dual b
+  curryDual @a @b f = dual (rightUnitorInv @k @b) . linDist @k @a @b @Unit f
+
+  -- | Evaluate a consumer on an argument.
+  applyDual :: (Ob (a :: k)) => Dual a ** a ~> Dual Unit
+  applyDual @a = withObDual @k @a (linDistInv @k @(Dual a) @a @Unit (dual (rightUnitor @k @a)))
+
   -- | 'Dual'\'s contravariant action on arrows.
   dual :: (a :: k) ~> b -> Dual b ~> Dual a
+  dual f = repMap @(Pole k) (Op f)
 
   -- | Linear distribution: transposes a tensor factor across the dual.
   linDist :: (Ob (a :: k), Ob b, Ob c) => a ** b ~> Dual c -> a ~> Dual (b ** c)
+  linDist @a @b @c = linDistDefault @a @b @c
 
   -- | Inverse to 'linDist'.
   linDistInv :: (Ob (a :: k), Ob b, Ob c) => a ~> Dual (b ** c) -> a ** b ~> Dual c
+  linDistInv @a @b @c = linDistInvDefault @a @b @c
 
   -- | Double-negation introduction. Defaults to 'doubleNegInvDefault'.
   doubleNegInv :: (Ob (a :: k)) => a ~> Dual (Dual a)
   doubleNegInv @a = doubleNegInvDefault @a
 
-dualObj :: forall {k} (a :: k). (Dialogue k, Ob a) => Obj (Dual a)
-dualObj = dual (obj @a)
+  {-# MINIMAL withObDual, ((curryDual, applyDual) | (dual, linDist, linDistInv)) #-}
 
--- | 'doubleNegInv' from the rest of the structure, through 'linDistInv' and the duality unit.
+-- | The uncurried pairing. Its two representations are related by symmetry.
+data Pole k (a :: k) (b :: OPPOSITE k) where
+  Pole :: (Ob a, Ob b) => (a ** b ~> Dual Unit) -> Pole k a (OP b)
+
+instance (Dialogue k) => Profunctor (Pole k) where
+  dimap f (Op g) (Pole h) = Pole (h . (f ** g)) \\ f \\ g
+  r \\ Pole _ = r
+
+instance (Dialogue k) => Representable (Pole k) where
+  type Pole k % b = Dual (UN OP b)
+  index @a @b (Pole f) = curryDual @k @a @(UN OP b) f
+  repUniv @(OP b) = withObDual @k @b (Pole (applyDual @k @b))
+
+instance (Dialogue k) => Corepresentable (Pole k) where
+  type Pole k %% a = OP (Dual a)
+  coindex @a @b (Pole f) = Op (curryDual @k @(UN OP b) @a (f . swap @k @(UN OP b) @a))
+  corepUniv @a = withObDual @k @a (Pole (applyDual @k @a . swap @k @a @(Dual a)))
+
+-- | Inverse of 'curryDual'.
+uncurryDual :: forall {k} (b :: k) a. (Dialogue k, Ob b) => (a ~> Dual b) -> a ** b ~> Dual Unit
+uncurryDual f = applyDual @k @b . (f ** obj @b)
+
+linDistDefault :: forall {k} (a :: k) b c. (Dialogue k, Ob a, Ob b, Ob c) => (a ** b ~> Dual c) -> a ~> Dual (b ** c)
+linDistDefault f = withOb2 @k @b @c (curryDual @k @a @(b ** c) (uncurryDual @c f . associatorInv @k @a @b @c))
+
+linDistInvDefault :: forall {k} (a :: k) b c. (Dialogue k, Ob a, Ob b, Ob c) => (a ~> Dual (b ** c)) -> a ** b ~> Dual c
+linDistInvDefault f =
+  withOb2 @k @a @b $
+    withOb2 @k @b @c $
+      curryDual @k @(a ** b) @c (uncurryDual @(b ** c) f . associator @k @a @b @c)
+
+dualObj :: forall {k} (a :: k). (Dialogue k, Ob a) => Obj (Dual a)
+dualObj = withObDual @k @a id
+
+-- | Introduce double negation by transposing evaluation.
 doubleNegInvDefault :: forall {k} (a :: k). (Dialogue k, Ob a) => a ~> Dual (Dual a)
-doubleNegInvDefault =
-  linDistInv @k @Unit @a @(Dual a) (dual (swap @k @a @(Dual a)) . dualityUnitSA @a) . leftUnitorInv @k @a
-    \\ dualObj @a
+doubleNegInvDefault = index (corepUniv @(Pole k) @a)
+
+-- | Exchange the two arguments of a pairing. In a continuation model
+-- this is 'P.flip'. Applying the transpose twice
+-- recovers the original arrow, even when 'doubleNegInv' is not invertible.
+-- Equivalently, use 'linDist' to view the pairing as a map from the unit
+-- into the dual of a tensor, swap the factors, then use 'linDistInv'.
+transpose :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> Dual b) -> b ~> Dual a
+transpose f = dual f . doubleNegInv @k @b
 
 -- | Triple negation elimination: a dual is a retract of its double negation, with 'doubleNegInv' as
 -- the section, @'tripleNeg' . 'doubleNegInv' = 'id'@. For the computations of "Proarrow.Tools.SMC"
@@ -162,11 +216,17 @@ weakDistR =
         )
     )
 
+-- | Curried evaluation. Using the left unitor directly keeps its free
+-- syntax free of the coherence redex introduced by expanding 'linDist'.
 dualityUnitSA :: forall {k} (a :: k). (Dialogue k, Ob a) => Unit ~> Dual (Dual a ** a)
-dualityUnitSA = linDist @k @_ @(Dual a) @a leftUnitor \\ dualObj @a
+dualityUnitSA =
+  withObDual @k @a $
+    withOb2 @k @(Dual a) @a $
+      curryDual @k @Unit @(Dual a ** a) (applyDual @k @a . leftUnitor @k @(Dual a ** a))
 
+-- | Evaluation at the tensorial pole.
 dualityCounitSA :: forall {k} (a :: k). (Dialogue k, Ob a) => Dual a ** a ~> Dual Unit
-dualityCounitSA = linDistInv @k @(Dual a) @a @Unit (dual (rightUnitor @k @a)) \\ dualObj @a
+dualityCounitSA = applyDual @k @a
 
 instance Dialogue () where
   type Dual '() = '()
@@ -216,32 +276,31 @@ instance
   => HasStructure cs (p :: CAT k) Dialogue
   where
   data Struct Dialogue a b where
-    Dual :: a ~> b -> Struct Dialogue (DualF b) (DualF a)
-    LinDist :: (Ob a, Ob b, Ob c) => a **! b ~> DualF c -> Struct Dialogue a (DualF (b **! c))
-    LinDistInv :: (Ob a, Ob b, Ob c) => a ~> DualF (b **! c) -> Struct Dialogue (a **! b) (DualF c)
-  sameStructure (Dual _) (Dual _) = P.True
-  sameStructure (LinDist _) (LinDist _) = P.True
-  sameStructure (LinDistInv _) (LinDistInv _) = P.True
+    CurryDual :: forall a b. (Ob a, Ob b) => a **! b ~> DualF UnitF -> Struct Dialogue a (DualF b)
+    ApplyDual :: forall a. (Ob a) => Struct Dialogue (DualF a **! a) (DualF UnitF)
+  sameStructure (CurryDual _) (CurryDual _) = P.True
+  sameStructure ApplyDual ApplyDual = P.True
   sameStructure _ _ = P.False
   recoverStructureObject resolve (SomeTypeRep (App constructor arg))
     | typeRepTyCon constructor P.== typeRepTyCon (typeRep @(DualF :: FREE cs p -> FREE cs p)) = do
         Some @a <- resolve (SomeTypeRep arg)
         P.pure (Some @(DualF a))
   recoverStructureObject _ _ = P.Nothing
-  foldStructure go (Dual f) =
-    dual
-      P.<$> go f
-  foldStructure @f go (LinDist @a @b @c g) =
-    withLowerOb @f @a (withLowerOb @f @b (withLowerOb @f @c (linDist @_ @(Lower f a) @(Lower f b) @(Lower f c))))
-      P.<$> go g
-  foldStructure @f go (LinDistInv @a @b @c g) =
-    withLowerOb @f @a (withLowerOb @f @b (withLowerOb @f @c (linDistInv @_ @(Lower f a) @(Lower f b) @(Lower f c))))
-      P.<$> go g
+  rebuildStructure @x ApplyDual resolve [] = do
+    (_, Some @arg) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @x))
+    checkFree (applyDual @_ @arg)
+  rebuildStructure @x (CurryDual _) resolve [FreeChild @input @_ body] = do
+    (_, Some @arg) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @input))
+    body' <- checkFree @(x **! arg) @(DualF UnitF) body
+    checkFree (curryDual @_ @x @arg body')
+  rebuildStructure _ _ _ = P.Nothing
+  foldStructure @f _ (ApplyDual @a) = P.pure P.$ withLowerOb @f @a (applyDual @_ @(Lower f a))
+  foldStructure @f go (CurryDual @a @b g) =
+    withLowerOb @f @a (withLowerOb @f @b (curryDual @_ @(Lower f a) @(Lower f b))) P.<$> go g
 
 instance (WithShow a) => P.Show (Struct Dialogue a b) where
-  showsPrec d (Dual f) = P.showParen (d P.> 10) P.$ P.showString "dual " . P.showsPrec 11 f
-  showsPrec d (LinDist f) = P.showParen (d P.> 10) P.$ P.showString "linDist " . P.showsPrec 11 f
-  showsPrec d (LinDistInv f) = P.showParen (d P.> 10) P.$ P.showString "linDistInv " . P.showsPrec 11 f
+  showsPrec _ ApplyDual = P.showString "applyDual"
+  showsPrec d (CurryDual f) = P.showParen (d P.> 10) P.$ P.showString "curryDual " . P.showsPrec 11 f
 
 instance
   (DialogueStructures `Elems` cs)
@@ -249,36 +308,31 @@ instance
   where
   type Dual a = DualF a
   withObDual r = r
-  dual f = St (Dual f) Nil \\ f
-  linDist @a @b @c f = St (LinDist @a @b @c f) Nil \\ f
-  linDistInv @a @b @c f = St (LinDistInv @a @b @c f) Nil \\ f
+  curryDual @a @b f = St (CurryDual @a @b f) Nil \\ f
+  applyDual @a = St (ApplyDual @a) Nil
 
--- | 'dual' is a contravariant functor, 'linDist' is a natural bijection
--- @Hom(a ** b, Dual c) ≅ Hom(a, Dual (b ** c))@ with inverse 'linDistInv', and 'doubleNegInv' is
--- the one they give.
+-- | Evaluation is inverse to currying. Check each overridable operation
+-- against its construction from that representation.
 instance Laws DialogueStructures where
   laws =
-    [ Law "dual identity" \ @a _ -> withObDual @_ @a (dual (obj @a) === id)
-    , Law "dual composition" \ @a @b @c mor -> do
-        f <- mor @a @b "f"
-        g <- mor @b @c "g"
-        dual f . dual g === dual (g . f)
-    , Law "linDist naturality" \ @a @b @c @d @e mor ->
-        withOb2 @_ @a @b $ withOb2 @_ @d @e $ withObDual @_ @c $ withObDual @_ @d do
-          p <- mor @(a ** b) @(Dual c) "p"
-          f <- mor @d @a "f"
-          g <- mor @e @b "g"
-          h <- mor @d @c "h"
-          linDist @_ @d @e @d (dual h . p . (f ** g)) === dual (g ** h) . linDist @_ @a @b @c p . f
-    ]
-      P.++ bijection
-        "linDist"
-        ( \ @a @b @c mor ->
-            withOb2 @_ @a @b $
-              withOb2 @_ @b @c $
-                withObDual @_ @c $
-                  withObDual @_ @(b ** c) $
-                    Bijection (mor @(a ** b) @(Dual c) "p") (mor @a @(Dual (b ** c)) "q") (linDist @_ @a @b @c) (linDistInv @_ @a @b @c)
-        )
-      P.++ [ Law "doubleNegInv definition" \ @a _ -> withObDual @_ @a $ withObDual @_ @(Dual a) (doubleNegInv @_ @a === doubleNegInvDefault @a)
+    bijection
+      "curryDual"
+      ( \ @(a :: k) @b mor ->
+          withOb2 @_ @a @b $
+            withObDual @k @Unit $
+              withObDual @_ @b $
+                Bijection (mor @(a ** b) @(Dual Unit) "p") (mor @a @(Dual b) "q") (curryDual @_ @a @b) (uncurryDual @b)
+      )
+      P.++ [ Law "applyDual unit" \ @(_ :: k) _ ->
+               withObDual @k @Unit (applyDual @k @Unit === rightUnitor @k @(Dual Unit))
+           , Law "dual definition" \ @a @b mor -> do
+               f <- mor @a @b "f"
+               withObDual @_ @b (dual f === curryDual @_ @(Dual b) @a (applyDual @_ @b . (obj @(Dual b) ** f)))
+           , Law "linDist definition" \ @a @b @c mor -> withOb2 @_ @a @b $ withObDual @_ @c do
+               p <- mor @(a ** b) @(Dual c) "p"
+               linDist @_ @a @b @c p === linDistDefault @a @b @c p
+           , Law "linDistInv definition" \ @a @b @c mor -> withOb2 @_ @b @c $ withObDual @_ @(b ** c) do
+               p <- mor @a @(Dual (b ** c)) "p"
+               linDistInv @_ @a @b @c p === linDistInvDefault @a @b @c p
+           , Law "doubleNegInv definition" \ @a _ -> withObDual @_ @a $ withObDual @_ @(Dual a) (doubleNegInv @_ @a === doubleNegInvDefault @a)
            ]

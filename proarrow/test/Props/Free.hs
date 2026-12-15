@@ -38,7 +38,7 @@ import Proarrow.Category.Monoidal.Cartesian
   )
 import Proarrow.Category.Monoidal.Closed (Closed, apply, curry, withObExp, type (-->))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed)
-import Proarrow.Category.Monoidal.Dialogue (Dialogue, DualF)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue, DualF, applyDual, curryDual)
 import Proarrow.Category.Monoidal.Distributive (Distributive)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous)
@@ -136,6 +136,9 @@ test =
     , testIsoMix @FREEKIND (\ @a @b r -> withOb2 @FINREL @(LowerT a) @(LowerT b) r) (\r -> r)
     , testHypergraph @FREEKIND (\ @a @b r -> withOb2 @FINREL @(LowerT a) @(LowerT b) r)
     , sheafTests
+    , testProperty "folding curried evaluation yields the identity on the dual" P.$ do
+        let f = curryDual @FREEKIND @(DualF (EMB '())) @(EMB '()) (applyDual @FREEKIND @(EMB '()))
+        expect "curryDual applyDual" (retract @FREECS @(Rep Interp) f) (obj @(FR Nat2))
     , testProperty "applicative folding sequences composition and structural children" P.$ do
         let (names, result) =
               foldA @'[HasBinaryProducts] @(Rep InterpT)

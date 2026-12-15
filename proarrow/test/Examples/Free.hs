@@ -321,10 +321,10 @@ test =
           "both discard the generator"
           [[], []]
           [rewriteGenerators (simplifiedTerm to), rewriteGenerators (simplifiedTerm from)]
-    , testProperty "curry naturality rebuilds a new tensor type" P.$ do
+    , testProperty "curry naturality rebuilds a tensor with independent input types" P.$ do
         let format = emb (Sub Show) :: Free RewriteInt RewriteString
             parse = emb (Sub Read) :: Free RewriteString RewriteInt
-            discard = termToUnit . terminate :: Free RewriteInt (Unit :: RewriteSyntax)
+            discard = termToUnit . terminate :: Free RewriteBool (Unit :: RewriteSyntax)
             body = leftUnitor @RewriteSyntax @RewriteString
             source = (parse ^^^ format) . curry @RewriteSyntax @Unit @RewriteString body . discard
         rules <- P.either testFailed P.pure (compileFreeLaws @ClosedStructures)
@@ -332,7 +332,7 @@ test =
         expect "one naturality step" 1 (simplificationRewrites simplified)
         expect "normal form" NormalForm (simplificationStatus simplified)
         let result = rewriteFold (simplifiedTerm simplified)
-        expect "fold preserves the meaning" (rewriteFold source 123 456) (result 123 456)
+        expect "fold preserves the meaning" (rewriteFold source P.True 456) (result P.True 456)
     , testProperty "trace laws simplify and rebuild feedback in typed terms" P.$ do
         let increment = emb (Sub Succ) :: Free RewriteInt RewriteInt
             format = emb (Sub Show) :: Free RewriteInt RewriteString

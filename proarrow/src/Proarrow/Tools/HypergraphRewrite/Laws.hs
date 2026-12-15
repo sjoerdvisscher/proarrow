@@ -106,7 +106,7 @@ interpretLaw
   => String -> (LawBody cs -> Equation k) -> Either String (Equation k)
 interpretLaw name interpret = case filter ((== name) . lawName) (laws @cs) of
   [] -> Left ("ruleWith: unknown law " ++ show name)
-  [Law _ body] -> Right (interpret (\ @a @b @c @d @e mor -> body @a @b @c @d @e mor))
+  [Law _ body] -> Right (interpret (\ @a @b @c @d @e @f mor -> body @a @b @c @d @e @f mor))
   _ -> Left ("ruleWith: ambiguous law " ++ show name)
 
 -- | Select an explicitly instantiated law left-to-right and enumerate its single-step rewrites.

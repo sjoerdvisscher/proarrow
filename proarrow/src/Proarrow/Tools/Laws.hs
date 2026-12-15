@@ -58,13 +58,13 @@ data Law cs = Law String (LawBody cs)
 lawName :: Law cs -> String
 lawName (Law name _) = name
 
--- | The body of a 'Law': given five object variables and a supply of named arbitrary arrows,
+-- | The body of a 'Law': given six object variables and a supply of named arbitrary arrows,
 -- produce an 'Equation'. A body binds as many of the variables as it uses, e.g. @\\ \@a \@b mor -> ...@,
 -- and gives each arrow it asks for the name to print it as.
 type LawBody :: [Kind -> Constraint] -> Type
 type LawBody cs =
-  forall {k} (a :: k) (b :: k) (c :: k) (d :: k) (e :: k) m
-   . (Labelled k, All cs k, Monad m, Ob a, Ob b, Ob c, Ob d, Ob e)
+  forall {k} (a :: k) (b :: k) (c :: k) (d :: k) (e :: k) (f :: k) m
+   . (Labelled k, All cs k, Monad m, Ob a, Ob b, Ob c, Ob d, Ob e, Ob f)
   => (forall (x :: k) y. (Ob x, Ob y) => String -> m (x ~> y))
   -> m (Equation k)
 
@@ -126,10 +126,11 @@ type Inverses :: Kind -> Type
 data Inverses k where
   Inverses :: forall {k} (a :: k) b. a ~> b -> b ~> a -> Inverses k
 
--- | The body of a law that asks for no arrows: given five object variables, an @r k@.
+-- | The body of a law that asks for no arrows: given six object variables, an @r k@.
 type PureLawBody :: [Kind -> Constraint] -> (Kind -> Type) -> Type
 type PureLawBody cs r =
-  forall {k} (a :: k) (b :: k) (c :: k) (d :: k) (e :: k). (Labelled k, All cs k, Ob a, Ob b, Ob c, Ob d, Ob e) => r k
+  forall {k} (a :: k) (b :: k) (c :: k) (d :: k) (e :: k) (f :: k)
+   . (Labelled k, All cs k, Ob a, Ob b, Ob c, Ob d, Ob e, Ob f) => r k
 
 -- | @g . f = id@ and @f . g = id@ for @'Inverses' f g@.
 leftInverse, rightInverse :: (CategoryOf k) => Inverses k -> Equation k
@@ -142,7 +143,7 @@ inverses :: forall cs. String -> PureLawBody cs Inverses -> [Law cs]
 inverses name body = [side " left inverse" leftInverse, side " right inverse" rightInverse]
   where
     side :: String -> (forall k. (CategoryOf k) => Inverses k -> Equation k) -> Law cs
-    side suffix eqn = Law (name ++ suffix) \ @a @b @c @d @e _ -> pure (eqn (body @a @b @c @d @e))
+    side suffix eqn = Law (name ++ suffix) \ @a @b @c @d @e @f _ -> pure (eqn (body @a @b @c @d @e @f))
 
 -- * Bijections
 
@@ -154,12 +155,12 @@ data Bijection m k where
     :: forall {k} m (a :: k) (b :: k) (c :: k) (d :: k)
      . m (a ~> b) -> m (c ~> d) -> (a ~> b -> c ~> d) -> (c ~> d -> a ~> b) -> Bijection m k
 
--- | The body of a 'bijection': given five object variables and a supply of named arbitrary arrows,
+-- | The body of a 'bijection': given six object variables and a supply of named arbitrary arrows,
 -- the two maps, with how to ask for an arrow of each hom-set.
 type BijectionBody :: [Kind -> Constraint] -> Type
 type BijectionBody cs =
-  forall {k} (a :: k) (b :: k) (c :: k) (d :: k) (e :: k) m
-   . (Labelled k, All cs k, Monad m, Ob a, Ob b, Ob c, Ob d, Ob e)
+  forall {k} (a :: k) (b :: k) (c :: k) (d :: k) (e :: k) (f :: k) m
+   . (Labelled k, All cs k, Monad m, Ob a, Ob b, Ob c, Ob d, Ob e, Ob f)
   => (forall (x :: k) y. (Ob x, Ob y) => String -> m (x ~> y))
   -> Bijection m k
 
@@ -169,11 +170,11 @@ type BijectionBody cs =
 -- hom-set on the other side discards nothing.
 bijection :: forall cs. String -> BijectionBody cs -> [Law cs]
 bijection name body =
-  [ Law (name ++ " left inverse") \ @a @b @c @d @e mor -> case body @a @b @c @d @e mor of
+  [ Law (name ++ " left inverse") \ @a @b @c @d @e @f mor -> case body @a @b @c @d @e @f mor of
       Bijection askF _ to from -> do
         f <- askF
         from (to f) === f
-  , Law (name ++ " right inverse") \ @a @b @c @d @e mor -> case body @a @b @c @d @e mor of
+  , Law (name ++ " right inverse") \ @a @b @c @d @e @f mor -> case body @a @b @c @d @e @f mor of
       Bijection _ askG to from -> do
         g <- askG
         to (from g) === g

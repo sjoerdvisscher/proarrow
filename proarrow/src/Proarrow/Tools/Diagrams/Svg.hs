@@ -1428,14 +1428,16 @@ lawSvgs :: forall (cs :: [Kind -> Constraint]). (Laws cs, All cs SVG) => [(Strin
 lawSvgs = lawSvgsWith @cs defaultOptions
 
 -- | The laws of @cs@, each drawn as an equation by 'renderEquationWith', with its name. The object
--- variables are single wires @'Wire' "a"@ to @'Wire' "e"@, and the arrows a law asks for are 'node's with the names
+-- variables are single wires @'Wire' "a"@ to @'Wire' "f"@, and the arrows a law asks for are 'node's with the names
 -- it gives them.
 lawSvgsWith :: forall (cs :: [Kind -> Constraint]). (Laws cs, All cs SVG) => Options -> [(String, String)]
 lawSvgsWith o = [(lawName law, draw law) | law <- laws @cs]
   where
     draw :: Law cs -> String
     draw (Law _ body) = withSides
-      (runIdentity (body @(S '[Wire "a"]) @(S '[Wire "b"]) @(S '[Wire "c"]) @(S '[Wire "d"]) @(S '[Wire "e"]) lawNode))
+      ( runIdentity
+          (body @(S '[Wire "a"]) @(S '[Wire "b"]) @(S '[Wire "c"]) @(S '[Wire "d"]) @(S '[Wire "e"]) @(S '[Wire "f"]) lawNode)
+      )
       \l@Svg{} r ->
         renderEquationWith o l r
 

@@ -753,7 +753,7 @@ instance Labelled (ObjectSyntax cs) where
   label _ f = f
 
 -- | Compile a named law with object variables and whole-arrow parameters.
--- One rule handles every instantiation of its five object variables, including
+-- One rule handles every instantiation of its six object variables, including
 -- compound objects. Repeated variables must have the same object shape. Named
 -- arrows capture connected subdiagrams with their own input and output, including
 -- anchored identities. Repeated names require boundary-preserving graph isomorphism;
@@ -817,6 +817,7 @@ objectLawWith convert body =
             @(ObjectVariable @cs "c")
             @(ObjectVariable @cs "d")
             @(ObjectVariable @cs "e")
+            @(ObjectVariable @cs "f")
             (\name -> Identity (namedArrow name))
         )
     )

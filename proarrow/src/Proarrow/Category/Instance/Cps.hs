@@ -13,10 +13,10 @@ module Proarrow.Category.Instance.Cps (CPS (..), Cps (..), answerUnit) where
 import Prelude (type (~))
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..), swapClosed, toEl, uncurry)
+import Proarrow.Category.Monoidal.Closed (Closed (..), toEl)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
-import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, WrappedOb, dimapDefault, obj)
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, WrappedOb, dimapDefault)
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Optic (PIso', iso)
 
@@ -65,16 +65,13 @@ instance (Closed k) => Closed (CPS (r :: k)) where
   Cps f ^^^ Cps g = Cps (f ^^^ g)
 
 -- | The dual of @a@ is @a '~~>' r@, the functor 'Proarrow.Category.Monoidal.Closed.Not' @r@ on
--- objects: linear distribution is uncurrying, reassociating and currying.
+-- objects. The pole is @Unit ~~> r@, isomorphic to @r@ by evaluation at the unit and 'toEl'.
 instance (Closed k, SymMonoidal k, Ob r) => Dialogue (CPS (r :: k)) where
   type Dual (a :: CPS r) = C (UN C a ~~> r)
   withObDual @(C a) r' = withObExp @k @a @r r'
-  dual (Cps f) = Cps (obj @r ^^^ f)
-  linDist @(C a) @(C b) @(C c) (Cps f) =
-    withOb2 @k @b @c (Cps (curry @k @a @(b ** c) (uncurry @c @r f . associatorInv @k @a @b @c)))
-  linDistInv @(C a) @(C b) @(C c) (Cps f) =
-    withOb2 @k @a @b (withOb2 @k @b @c (Cps (curry @k @(a ** b) @c (uncurry @(b ** c) @r f . associator @k @a @b @c))))
-  doubleNegInv @(C a) = withObExp @k @a @r (Cps (swapClosed @r (obj @(a ~~> r))))
+  curryDual @(C a) @(C b) (Cps f) =
+    withObExp @k @Unit @r (Cps (curry @k @a @b (apply @k @Unit @r . rightUnitorInv @k @(Unit ~~> r) . f)))
+  applyDual @(C a) = Cps (toEl @r . apply @k @a @r)
 
 -- | With the unit as the answer object, @'Dual' 'Unit' = Unit ~~> Unit ≅ Unit@, and a consumer meets
 -- its value in 'apply'. With any other answer object the units differ, so this is the only isomix

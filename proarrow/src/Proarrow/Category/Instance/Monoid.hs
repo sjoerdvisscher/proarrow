@@ -56,8 +56,8 @@ instance (CommutativeMonoid m) => Dialogue (MONOID m) where
   type Dual (M :: MONOID m) = M
   withObDual r = r
   dual f@Mon{} = f
-  linDist _ = id
-  linDistInv _ = id
+  curryDual f = f
+  applyDual = id
   doubleNegInv = id
 
 instance (CommutativeMonoid m) => StarAutonomous (MONOID m) where
