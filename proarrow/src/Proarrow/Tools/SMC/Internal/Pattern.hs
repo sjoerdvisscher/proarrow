@@ -9,6 +9,7 @@ import GHC.TypeNats (Nat, type (+))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor)
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), bindDual)
+import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), obj)
 import Prelude (type (~))
 
@@ -82,25 +83,42 @@ returnA = id
 type Up :: forall {k}. SYN k -> SYN k
 type Up a = Not (Not a)
 
+-- | Which results can receive a computation? Explicit consumers keep
+-- their type. For an embedded dual the expected output fixes its syntax.
+type Answer :: forall {k}. SYN k -> SYN k -> Constraint
+class Answer (c :: SYN k) b where
+  bindAnswer :: forall (x :: k) a. (Dialogue k, Ob x, Ob a) => (x ** a ~> Interp c) -> Dual (Dual a) ** x ~> Interp b
+
+instance (KnownObj y, b ~ Not y) => Answer (Not y :: SYN k) b where
+  {-# INLINE bindAnswer #-}
+  bindAnswer @x @a f = withSynOb @y (bindDual @x @a @(Interp y) f)
+
+instance (KnownObj y, f ~ Dual (Interp y)) => Answer (F f :: SYN k) (Not y) where
+  {-# INLINE bindAnswer #-}
+  bindAnswer @x @a f = withSynOb @y (bindDual @x @a @(Interp y) f)
+
+-- Transport the continuation along the unit isomorphism in both directions.
+instance (IsoMix k, b ~ I) => Answer (I :: SYN k) b where
+  {-# INLINE bindAnswer #-}
+  bindAnswer @x @a f = dualUnit @k . bindDual @x @a @Unit (dualUnitInv @k . f)
+
 -- | Run a computation against the rest of a block. The body is what the rest does with the value,
 -- given the context @r@; it becomes a consumer of the computation, whose context @g@ joins. What
 -- the binds of a computation share, the counterpart of 'bound'.
 {-# INLINE runUp #-}
 runUp
-  :: forall {k} d g r (a :: SYN k) y
-   . (Dialogue k, KnownObj a, KnownObj y, Merge g r)
+  :: forall {k} d g r (a :: SYN k) c b
+   . (Dialogue k, KnownObj a, Answer c b, Merge g r)
   => Term d g (Up a)
-  -> (Interp (Mul r) ** Interp a ~> Interp (Not y))
-  -> Term d (Union g r) (Not y)
+  -> (Interp (Mul r) ** Interp a ~> Interp c)
+  -> Term d (Union g r) b
 runUp (MkTerm m) body =
   withCtxOb @r
     ( withSynOb @a
-        ( withSynOb @y
-            ( MkTerm
-                ( bindDual @(Interp (Mul r)) @(Interp a) @(Interp y) body
-                    . (m M.** obj @(Interp (Mul r)))
-                    . merge @g @r
-                )
+        ( MkTerm
+            ( bindAnswer @c @b @(Interp (Mul r)) @(Interp a) body
+                . (m M.** obj @(Interp (Mul r)))
+                . merge @g @r
             )
         )
     )
@@ -226,7 +244,7 @@ instance
 -- nested to the left, as @a ':**' b ':**' c@ is: @(x, y, z)@ is @((x, y), z)@. Binding it at depth
 -- @d@ to a term with context @g@ and type @a@, with a continuation with context @g'@ and type @c@,
 -- gives a term with context @gr@, which each instance fixes. A pair or @()@ at a computation,
--- @'Up' a@, runs it and matches its value, so @c@ is then negative.
+-- @'Up' a@, runs it and matches its value. Then @c@ is negative or, with isomix, 'I'.
 type Pat :: forall {k}. CAT k -> Type -> Nat -> Ctx k -> SYN k -> Ctx k -> SYN k -> Ctx k -> Constraint
 class Pat p t d g a g' c gr where
   pat :: TermP p d g a -> (t -> TermP p (d + PSize t) g' c) -> TermP p d gr c
@@ -245,14 +263,22 @@ type family PSize t where
 -- instance is chosen, and a pair pattern's type is always a pair by then. The instances at a
 -- computation are more specific, so they win once the type is known to be an 'Up'.
 
+-- | A command in statement position closes into the tensor unit.
+instance
+  (MonoidalProfunctor p, IsoMix k, KnownObj c, Merge g g', gr ~ Union g g')
+  => Pat p () d g (Not I :: SYN k) g' c gr
+  where
+  {-# INLINE pat #-}
+  pat m = pat @p @() @d @g @I @g' @c @gr (rmapT @(Not I) @I (dualUnit @k) m)
+
 -- | The pattern @()@ at a computation of the unit runs it.
 instance
-  (p ~ Hom k, Dialogue k, KnownObj y, c ~ Not y, Merge g g', gr ~ Union g g')
+  (p ~ Hom k, Dialogue k, Answer c c, Merge g g', gr ~ Union g g')
   => Pat p () d g (Not (Not I) :: SYN k) g' c gr
   where
   {-# INLINE pat #-}
   pat u k = case k () of
-    MkTerm t -> runUp @d @g @g' @I @y u (withCtxOb @g' (t . rightUnitor @k @(Interp (Mul g'))))
+    MkTerm t -> runUp @d @g @g' @I @c @c u (withCtxOb @g' (t . rightUnitor @k @(Interp (Mul g'))))
 
 -- | A pair pattern at a computation runs it and takes its value apart. The value needs no variable
 -- of its own: the pattern's variables take the ids it would have taken.
@@ -260,8 +286,7 @@ instance
   ( p ~ Hom k
   , Dialogue k
   , KnownObj a
-  , KnownObj y
-  , c ~ Not y
+  , Answer c c
   , Pat p (x, y') d '[ '(d, a)] a g' c gp
   , BindVar d a gp r
   , Merge g r
@@ -271,7 +296,7 @@ instance
   where
   {-# INLINE pat #-}
   pat m k = case pat @p @(x, y') @d @'[ '(d, a)] @a @g' @c @gp (var @d @a @d) k of
-    MkTerm body -> runUp @d @g @r @a @y m (body . bindVar @d @a @gp @r)
+    MkTerm body -> runUp @d @g @r @a @c @c m (body . bindVar @d @a @gp @r)
 
 -- | The pattern @()@ uses up a term of the unit type.
 instance

@@ -30,16 +30,18 @@ class Bind p m t cont r | m -> p where
 
 infixl 1 >>
 
--- A unit statement uses the unit pattern, which needs no comonoid. The
--- same pattern runs a computation returning the unit and consumes its result.
+-- The unit pattern needs no comonoid. It can also close a command
+-- or run a computation returning the unit.
 type StatementPattern :: Type -> Type -> Type
 type family StatementPattern m variable where
   StatementPattern (TermP p d g I) _ = ()
+  StatementPattern (TermP p d g (Not I)) _ = ()
   StatementPattern (TermP p d g (Not (Not I))) _ = ()
   StatementPattern _ variable = variable
 
--- | Sequence a statement and consume its result. Unit terms and computations
--- of the unit use the structural unit map. Other results use their counit.
+-- | Sequence a statement and consume its result. A command uses the
+-- isomix map. Unit terms and computations of the unit use the structural
+-- unit map. Other results use their counit.
 {-# INLINE (>>) #-}
 (>>)
   :: forall p m d g a cont r
@@ -168,28 +170,20 @@ instance
   {-# INLINE bindTerm #-}
   bindTerm = bindPat
 
--- An explicit consumer determines what it consumes. An embedded dual object instead
--- uses the negative result expected by the surrounding computation.
-type Negative :: forall {k}. SYN k -> SYN k -> Constraint
-class (Interp c ~ Dual (Interp y)) => Negative c y
-
-instance (y ~ y') => Negative (Not y') y
-instance (f ~ Dual (Interp y)) => Negative (F f) y
-
--- | A computation on the right hand side runs first, and the rest of the block is negative.
+-- | A computation on the right hand side runs against a negative
+-- continuation, or a unit-valued one in an isomix category.
 instance
   ( p ~ Hom k
   , Dialogue k
-  , KnownObj y
   , Merge g r
-  , Negative (TyOf @k cont) y
+  , Answer (TyOf @k cont) b
   , Binds p d r a (TyOf @k cont) t cont
-  , r' ~ TermP p d (Union g r) (Not y)
+  , r' ~ TermP p d (Union g r) b
   )
   => Bind p (TermP p d g (Not (Not a) :: SYN k)) t cont r'
   where
   {-# INLINE (>>=) #-}
-  m >>= k = runUp @d @g @r @a @y m (bound @p @d @r @a @(TyOf @k cont) k)
+  m >>= k = runUp @d @g @r @a @(TyOf @k cont) @b m (bound @p @d @r @a @(TyOf @k cont) k)
 
 -- | The statement of a @rec@ block, whose continuation is its 'return'.
 instance

@@ -117,6 +117,8 @@ module Proarrow.Tools.SMC
   , force
 
     -- ** Isomix categories
+  , mix
+  , unmix
   , annihilate
 
     -- ** *-autonomous categories
@@ -181,8 +183,8 @@ import Proarrow.Tools.SMC.Internal.Term
 -- matches the unit 'I'. A pair matches a tensor @a ':**' b@ and binds its two sides, and a tuple
 -- of three to six is pairs nested to the left, as @a ':**' b ':**' c@ is. At a computation,
 -- @'Up' (a ':**' b)@ or @'Up' 'I'@, a pair or @()@ pattern runs the computation and matches its
--- value, so the rest of the block must be of a negative type; a variable at a computation only
--- names it.
+-- value. The body then has a negative type, or 'I' in an isomix category.
+-- A variable pattern at a nested computation only names it.
 -- A pair also matches @'F' (a ** b)@, binding terms of @'F' a@ and @'F' b@. The morphism and
 -- uses of the pattern's variables determine the component objects.
 --
@@ -270,16 +272,29 @@ import Proarrow.Tools.SMC.Internal.Term
 -- type is given its consumer, so binding an output of a positive type @a@ with 'cont' gives
 -- @'Up' a = 'Not' ('Not' a)@, a computation that will produce an @a@, and 'ret' makes a value into
 -- the computation that produces it. In @do@ notation, binding a computation runs it, with the rest
--- of the block, which must be negative, as what happens next; this is where terms get an
--- evaluation order, which a symmetric monoidal category does not have by itself. 'Dn' is the
+-- of the block as its negative continuation. This gives terms an evaluation order.
+-- In an isomix category the continuation may also return 'I'. 'Dn' is the
 -- shift the other way, the same object at positive polarity: 'thunk' and 'force' are identities
 -- on the morphism, and a bind names a @'Dn' ('Up' a)@ instead of running it. Patterns and tuples
 -- at a computation are described under /Patterns/.
 --
--- More structure in the category adds to this. In an isomix category a consumer and its value
--- join into the unit itself rather than into @'Not' 'I'@ ('annihilate'). In a *-autonomous
--- category the negation is an involution, so a computation is its value again ('classical') and
--- the polarities collapse. In a compact closed category a value and its consumer can also be
+-- In an isomix category 'mix' converts a 'Command' to a term of 'I', and 'unmix' converts
+-- back. A command in statement position uses 'mix' automatically, so independent connections
+-- can share a block. Here two consumers receive their inputs together.
+--
+-- > cont \(a, b) -> SMC.do
+-- >   a |> ka
+-- >   b |> kb
+--
+-- The final expression determines the type of the block. When a computation
+-- returns 'I', use 'unmix' to supply the 'Command' that 'cont' expects.
+--
+-- > cont \x -> unmix (f x)
+--
+-- The unit-valued cut @annihilate k x@ is equivalent to @mix (x |> k)@.
+--
+-- In a *-autonomous category negation is an involution, so a computation is its value
+-- again ('classical') and the polarities collapse. In a compact closed category a value and its consumer can also be
 -- created from nothing ('produce'), which gives traces and bends wires back on themselves.
 
 -- $additives

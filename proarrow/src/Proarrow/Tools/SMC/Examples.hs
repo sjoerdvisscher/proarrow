@@ -36,6 +36,7 @@ import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Par)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius)
+import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
 import Proarrow.Category.Monoidal.Strength (TracedMonoidal)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
@@ -113,15 +114,13 @@ snakeT = toSMC1 \x -> SMC.do
   annihilate a' x
   a
 
--- | The inverse of 'distribDual': make a pair for @a ** b@, and annihilate the two halves of its
--- plain end with the given duals.
-combineDualT :: forall {k} (a :: k) b. (CompactClosed k, Ob a, Ob b) => Dual a ** Dual b ~> Dual (a ** b)
-combineDualT = toSMC @(Not (F a) :** Not (F b)) @(Not (F a :** F b)) \(da, db) -> SMC.do
-  (ab, ab') <- produce
-  (a, b) <- ab
-  annihilate da a
-  annihilate db b
-  ab'
+-- | Combine two consumers by giving each its input. In a compact
+-- closed category this is the inverse of 'distribDual'.
+combineDualT :: forall {k} (a :: k) b. (IsoMix k, Ob a, Ob b) => Dual a ** Dual b ~> Dual (a ** b)
+combineDualT = toSMC @(Not (F a) :** Not (F b)) @(Not (F a :** F b)) \(da, db) ->
+  cont \(a, b) -> SMC.do
+    a |> da
+    b |> db
 
 -- | The tensor distributes over the coproduct: the shared @a@ goes to whichever branch is taken.
 --

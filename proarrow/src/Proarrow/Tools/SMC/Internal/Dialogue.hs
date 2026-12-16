@@ -27,6 +27,17 @@ infixl 7 :##
 produce :: forall {k} {p} (a :: SYN k) d. (CompactClosed k, Promonad p, KnownObj a) => TermP p d '[] (a :** Not a)
 produce = withSynOb @a (MkTerm (arr (dualityUnit @k @(Interp a))))
 
+-- | Close a command as a term of the tensor unit. A command in statement
+-- position in an @SMC.do@ block uses this conversion implicitly.
+{-# INLINE mix #-}
+mix :: forall {k} {p} d (g :: Ctx k). (IsoMix k, Profunctor p) => CommandP p d g -> TermP p d g I
+mix = rmapT (dualUnit @k)
+
+-- | View a term of the tensor unit as a command. Inverse to 'mix'.
+{-# INLINE unmix #-}
+unmix :: forall {k} {p} d (g :: Ctx k). (IsoMix k, Profunctor p) => TermP p d g I -> CommandP p d g
+unmix = rmapT (dualUnitInv @k)
+
 -- | Join a dual and its wire into nothing: the counit of the duality, which an isomix category
 -- has.
 {-# INLINE annihilate #-}

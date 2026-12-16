@@ -31,7 +31,7 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMo
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), combineDual)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Par, doubleNegInvDefault, par, parSwap, weakDistL, weakDistR)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
-import Proarrow.Category.Monoidal.IsoMix (IsoMix)
+import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..), doubleNegDefault)
 import Proarrow.Category.Monoidal.Strength (trace)
 import Proarrow.Core (CategoryOf (..), Promonad (..))
@@ -60,7 +60,7 @@ import Proarrow.Tools.SMC.Examples
 import Props.FinRel ()
 
 test :: TestTree
-test = testGroup "Linear logic (Proarrow.Tools.SMC)" [resources, duality, classical, additives, parTests]
+test = testGroup "Linear logic (Proarrow.Tools.SMC)" [resources, duality, isoMix, classical, additives, parTests]
 
 type F1 = FR (S Z)
 type F2 = FR (S (S Z))
@@ -219,6 +219,51 @@ annihilateT :: forall {k} (a :: k) b. (IsoMix k, SymMonoidal k, Ob a, Ob b) => D
 annihilateT = toSMC @(Not (F a) :** F a :** F b) \(na, a, b) -> SMC.do
   annihilate na a
   b
+
+-- Use an ordinary output after a command, without assuming that either
+-- the command or its inputs have a discard map.
+commandT :: forall {k} (a :: k) b. (IsoMix k, Ob a, Ob b) => Dual a ** a ** b ~> b
+commandT = toSMC @(Not (F a) :** F a :** F b) \(na, a, b) -> SMC.do
+  a |> na
+  b
+
+-- Running an Up against a unit-valued body uses both directions of mix.
+runConsumer :: forall {k} (a :: k). (IsoMix k, Ob a) => Dual (Dual a) ** Dual a ~> Unit
+runConsumer = toSMC @(SMC.Up (F a) :** Not (F a)) @SMC.I \(m, k) -> SMC.do
+  x <- m
+  annihilate k x
+
+isoMix :: TestTree
+isoMix =
+  testGroup
+    "IsoMix"
+    [ testProperty "mix and unmix are inverse at both units" $ do
+        check "I" (toSMC @(SMC.I :: SYN FINREL) @SMC.I (\u -> SMC.mix (SMC.unmix u)) == id)
+        check "Not I" (toSMC @(Not SMC.I :: SYN FINREL) @(Not SMC.I) (\c -> SMC.unmix (SMC.mix c)) == id)
+    , testProperty "a command statement agrees with annihilate" $ do
+        check "FinRel" (commandT @F2 @F3 == annihilateT @F2 @F3)
+        check "LINEAR" (unLinear (commandT @(L ()) @(L Bool)) ((\() -> (), ()), True))
+    , testProperty "independent commands commute and agree with explicit unmix" $ do
+        let together = toSMC @(Not (F F2) :** Not (F F3)) @(Not (F F2 :** F F3)) \(ka, kb) ->
+              cont \(a, b) -> SMC.unmix SMC.do
+                annihilate ka a
+                annihilate kb b
+        let statements = toSMC @(Not (F F2) :** Not (F F3)) @(Not (F F2 :** F F3)) \(ka, kb) ->
+              cont \(a, b) -> SMC.do
+                b |> kb
+                a |> ka
+        check "two consumers" (together == combineDualT @F2 @F3)
+        check "reverse order" (statements == together)
+    , testProperty "an Up bind can return the unit" $ do
+        check "run" (runConsumer @F2 == dualityCounit @FINREL @(Dual F2))
+        let pair = toSMC @(SMC.Up (F F2 :** F F3) :** Not (F F2) :** Not (F F3)) @SMC.I \((x, y), kx, ky) -> SMC.do
+              x |> kx
+              annihilate ky y
+        check
+          "nested pattern"
+          (pair == runConsumer @(F2 ** F3) . (id @_ @(F2 ** F3) ** combineDualT @F2 @F3) . associator @FINREL @(F2 ** F3) @F2 @F3)
+        check "empty pattern" (toSMC @(SMC.Up SMC.I :: SYN FINREL) @SMC.I (\() -> ()) == id)
+    ]
 
 classical :: TestTree
 classical =
