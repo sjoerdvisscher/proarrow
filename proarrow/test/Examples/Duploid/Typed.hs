@@ -1,0 +1,255 @@
+{-# LANGUAGE DeriveFunctor #-}
+
+-- | Intrinsic eta-long forms. Stable splits distribute context leaves
+-- without reordering either output. There are no variable names, binder counts or arbitrary arrows
+-- in the syntax. Tensor retains its parentheses until erasure.
+module Examples.Duploid.Typed where
+
+import Data.Kind (Type)
+import Data.Type.Equality ((:~:) (Refl))
+import Examples.Duploid.Focused (Syntax)
+import Examples.Duploid.Hereditary qualified as H
+import Proarrow.Category.Instance.Free (FREE (..), Free)
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), UnitF, swapInner)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), DualF)
+import Proarrow.Core (CategoryOf (..), Promonad (..))
+import Prelude hiding (id, (**), (.))
+
+-- A stable split on a tensor tree. Unit has no choice and every port
+-- has exactly one choice. The two outputs inherit the input bracketing
+-- after pruning empty branches, including the case of two empty inputs.
+type family IsUnit (x :: Syntax) :: Bool where
+  IsUnit UnitF = True
+  IsUnit x = False
+
+type family IsPort (x :: Syntax) :: Bool where
+  IsPort (EMB s) = True
+  IsPort (DualF a) = True
+  IsPort x = False
+
+data Merge (a :: Syntax) (b :: Syntax) (c :: Syntax) where
+  SkipL :: Merge Unit b b
+  SkipR :: (IsUnit a ~ False) => Merge a Unit a
+  Keep :: (IsUnit a ~ False, IsUnit b ~ False) => Merge a b (a ** b)
+
+data Split (x :: Syntax) (l :: Syntax) (r :: Syntax) where
+  Zero :: Split Unit Unit Unit
+  L :: (Ob a, IsUnit a ~ False, IsPort a ~ True) => Split a a Unit
+  R :: (Ob a, IsUnit a ~ False, IsPort a ~ True) => Split a Unit a
+  Branch
+    :: (Ob l, Ob r, Ob u, Ob v)
+    => Split x l r -> Split y u v -> Merge l u a -> Merge r v b -> Split (x ** y) a b
+
+type Pick a x r = Split x a r
+
+-- Structural terms have no opaque operations. The signature of a
+-- generated term indexes each symbol by the block it consumes.
+data NoOp (a :: Syntax)
+type Value = Term NoOp
+type Command = Body NoOp
+
+data Term (sig :: Syntax -> Type) (x :: Syntax) (a :: Syntax) where
+  Variable :: (Ob (EMB s :: Syntax)) => Pick (EMB s) x Unit -> Term sig x (EMB s)
+  Trivial :: Split x Unit Unit -> Term sig x Unit
+  Together :: (Ob l, Ob r, Ob a, Ob b) => Split x l r -> Term sig l a -> Term sig r b -> Term sig x (a ** b)
+  MuTilde :: (Ob x, Ob a) => Ports a () -> Body sig (x ** a) -> Term sig x (Dual a)
+
+data Body (sig :: Syntax -> Type) (ctx :: Syntax) where
+  Send :: (Ob a, Ob r) => Pick (Dual a) ctx r -> Term sig r a -> Body sig ctx
+  -- A symbol takes no port from the context. The unique empty choice
+  -- on the left prunes units from the argument context just as Send does.
+  Invoke :: (Ob a, Ob r) => sig a -> Split ctx Unit r -> Term sig r a -> Body sig ctx
+
+structural :: Value x a -> Term sig x a
+structural (Variable f) = Variable f
+structural (Trivial f) = Trivial f
+structural (Together f l r) = Together f (structural l) (structural r)
+structural (MuTilde ps (Send f args)) = MuTilde ps (Send f (structural args))
+
+-- An environment has exactly the leaves of its context. Dual introduces
+-- one consumer regardless of the size of its argument block.
+data Ports (x :: Syntax) v where
+  None :: Ports Unit v
+  AtomPort :: v -> Ports (EMB s) v
+  Consumer :: v -> Ports (Dual a) v
+  Fork :: Ports a v -> Ports b v -> Ports (a ** b) v
+deriving instance Functor (Ports x)
+
+merge :: Merge a b c -> Ports a v -> Ports b v -> Ports c v
+merge SkipL None b = b
+merge SkipR a None = a
+merge Keep a b = Fork a b
+
+split :: Split x l r -> Ports x v -> (Ports l v, Ports r v)
+split Zero None = (None, None)
+split L x = (x, None)
+split R x = (None, x)
+split (Branch f g h k) (Fork a b) =
+  let (l, r) = split f a
+      (u, v) = split g b
+  in (merge h l u, merge k r v)
+
+number :: Ports x () -> Int -> (Ports x Int, Int)
+number None i = (None, i)
+number (AtomPort ()) i = (AtomPort i, i + 1)
+number (Consumer ()) i = (Consumer i, i + 1)
+number (Fork a b) i =
+  let (l, j) = number a i
+      (r, k) = number b j
+  in (Fork l r, k)
+
+erase :: Ports x v -> Value x a -> [H.Term v]
+erase = eraseWith (\case {})
+
+eraseWith :: (forall a. sig a -> v) -> Ports x v -> Term sig x b -> [H.Term v]
+eraseWith _ xs (Variable f) = case split f xs of (AtomPort x, None) -> [H.Use x]
+eraseWith _ _ (Trivial _) = []
+eraseWith name xs (Together f l r) = case split f xs of
+  (a, b) -> eraseWith name a l ++ eraseWith name b r
+eraseWith name xs (MuTilde bound body) =
+  let (ys, n) = number bound 0
+      env = Fork (Right <$> xs) (Left <$> ys)
+  in case body of
+       Send f args -> case split f env of
+         (Consumer h, rest) -> [H.Bind n (H.Call h (eraseWith (Right . name) rest args))]
+       Invoke e f args -> case split f env of
+         (None, rest) -> [H.Bind n (H.Call (Right (name e)) (eraseWith (Right . name) rest args))]
+
+joining :: (Ob a, Ob b) => Merge a b c -> Free (a ** b) c
+joining SkipL = leftUnitor
+joining SkipR = rightUnitor
+joining Keep = id
+
+routing :: Split x l r -> Free x (l ** r)
+routing Zero = leftUnitorInv
+routing L = rightUnitorInv
+routing R = leftUnitorInv
+routing (Branch f g h k) = (joining h ** joining k) . swapInner . (routing f ** routing g)
+
+denote :: Value x a -> Free x a
+denote (Variable f) = rightUnitor . routing f
+denote (Trivial f) = rightUnitor . routing f
+denote (Together shuffle l r) = (denote l ** denote r) . routing shuffle
+denote (MuTilde @x @a _ body) = curryDual @Syntax @x @a (execute body)
+
+execute :: Command x -> Free x (Dual Unit)
+execute (Send @a shuffle v) = applyDual @Syntax @a . (id ** denote v) . routing shuffle
+
+-- Evidence for pruning. Every output of a split is either the empty
+-- block or a block with at least one leaf.
+data Size (x :: Syntax) where
+  EmptyBlock :: Size Unit
+  Nonempty :: (Ob a, IsUnit a ~ False) => Size a
+
+data Joined a b where
+  Joined :: Size c -> Merge a b c -> Joined a b
+
+joinBlocks :: Size a -> Size b -> Joined a b
+joinBlocks EmptyBlock b = Joined b SkipL
+joinBlocks Nonempty EmptyBlock = Joined Nonempty SkipR
+joinBlocks Nonempty Nonempty = Joined Nonempty Keep
+
+sizeAfter :: Size a -> Size b -> Merge a b c -> Size c
+sizeAfter _ b SkipL = b
+sizeAfter a _ SkipR = a
+sizeAfter Nonempty Nonempty Keep = Nonempty
+
+sizes :: Split x l r -> (Size l, Size r)
+sizes Zero = (EmptyBlock, EmptyBlock)
+sizes L = (Nonempty, EmptyBlock)
+sizes R = (EmptyBlock, Nonempty)
+sizes (Branch f g h k) =
+  let (l, r) = sizes f
+      (u, v) = sizes g
+  in (sizeAfter l u h, sizeAfter r v k)
+
+-- Pull a request on a pruned block back into the original two children.
+data Parts x y l r where
+  Parts :: Split x a b -> Split y c d -> Merge a c l -> Merge b d r -> Parts x y l r
+
+skipRight :: Size x -> Merge x Unit x
+skipRight EmptyBlock = SkipL
+skipRight Nonempty = SkipR
+
+unmerge :: Merge x y z -> Split z l r -> Parts x y l r
+unmerge SkipL s = Parts Zero s SkipL SkipL
+unmerge SkipR s = case sizes s of
+  (l, r) -> Parts s Zero (skipRight l) (skipRight r)
+unmerge Keep (Branch f g h k) = Parts f g h k
+
+-- Transpose the two levels of a binary partition. The two hidden
+-- intermediate blocks retain the order induced by the original context.
+data Regroup x a b c d where
+  Regroup :: (Ob l, Ob r) => Split x l r -> Split l a c -> Split r b d -> Regroup x a b c d
+
+regroup :: Split x l r -> Split l a b -> Split r c d -> Regroup x a b c d
+regroup Zero Zero Zero = Regroup Zero Zero Zero
+regroup L L Zero = Regroup L L Zero
+regroup L R Zero = Regroup R Zero L
+regroup R Zero L = Regroup L R Zero
+regroup R Zero R = Regroup R Zero R
+regroup (Branch f g h k) s t = case (unmerge h s, unmerge k t) of
+  (Parts p q ma mb, Parts u v mc md) ->
+    case (regroup f p u, regroup g q v) of
+      (Regroup i i1 i2, Regroup j j1 j2) ->
+        case (sizes i, sizes j) of
+          ((il, ir), (jl, jr)) -> case (joinBlocks il jl, joinBlocks ir jr) of
+            (Joined l ml, Joined r mr) ->
+              withSize l (withSize r (Regroup (Branch i j ml mr) (combine ml i1 j1 ma mc) (combine mr i2 j2 mb md)))
+
+withSize :: Size a -> ((Ob a) => r) -> r
+withSize EmptyBlock r = r
+withSize Nonempty r = r
+
+combine :: Merge x y z -> Split x a b -> Split y c d -> Merge a c l -> Merge b d r -> Split z l r
+combine SkipL Zero g SkipL SkipL = g
+combine SkipR f Zero ma mb = case (ma, mb) of
+  (SkipL, SkipL) -> f
+  (SkipR, SkipL) -> f
+  (SkipL, SkipR) -> f
+  (SkipR, SkipR) -> f
+combine Keep f g ma mb = case (sizes f, sizes g) of
+  ((a, b), (c, d)) -> withSize a (withSize b (withSize c (withSize d (Branch f g ma mb))))
+
+-- Substitute a normal tuple into the middle-four exchange. No term is
+-- erased or traversed below its outer two pairs, even for binders.
+interchange :: Term sig x ((a ** b) ** (c ** d)) -> Term sig x ((a ** c) ** (b ** d))
+interchange (Together outer (Together first a b) (Together second c d)) =
+  case regroup outer first second of
+    Regroup whole left right -> Together whole (Together left a c) (Together right b d)
+
+-- A partition is determined by the choices at its leaves. Matching
+-- those choices recovers equality of the two existential child contexts.
+sameMerge :: Merge x y a -> Merge x y b -> a :~: b
+sameMerge SkipL SkipL = Refl
+sameMerge SkipR SkipR = Refl
+sameMerge Keep Keep = Refl
+
+sameSplit :: Split x l r -> Split x u v -> Maybe (l :~: u, r :~: v)
+sameSplit Zero Zero = Just (Refl, Refl)
+sameSplit L L = Just (Refl, Refl)
+sameSplit R R = Just (Refl, Refl)
+sameSplit (Branch f g h k) (Branch p q m n) = do
+  (Refl, Refl) <- sameSplit f p
+  (Refl, Refl) <- sameSplit g q
+  pure (sameMerge h m, sameMerge k n)
+sameSplit _ _ = Nothing
+
+type Match (sig :: Syntax -> Type) = forall a b. sig a -> sig b -> Maybe (a :~: b)
+
+equal :: Match sig -> Term sig x a -> Term sig x a -> Bool
+equal _ Variable{} Variable{} = True
+equal _ Trivial{} Trivial{} = True
+equal match (Together f l r) (Together g u v) = case sameSplit f g of
+  Just (Refl, Refl) -> equal match l u && equal match r v
+  Nothing -> False
+equal match (MuTilde _ a) (MuTilde _ b) = sameBody match a b
+
+sameBody :: Match sig -> Body sig x -> Body sig x -> Bool
+sameBody match (Send f x) (Send g y) = case sameSplit f g of
+  Just (Refl, Refl) -> equal match x y
+  Nothing -> False
+sameBody match (Invoke e f x) (Invoke d g y) = case (match e d, sameSplit f g) of
+  (Just Refl, Just (_, Refl)) -> equal match x y
+  _ -> False
+sameBody _ _ _ = False

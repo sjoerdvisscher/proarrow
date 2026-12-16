@@ -97,6 +97,8 @@ fromThunkable f = Duploid (case pn @y of SN -> tabulate f; SP -> cotabulate (cor
 fromLinear :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj, Ob x, Ob y) => Neg x ~> Neg y -> x ~> y
 fromLinear f = Duploid (case pn @x of SN -> tabulate (repMap @adj f); SP -> cotabulate f) \\ f
 
+-- | Shift to the positive side of the same adjunction.
+type Dn :: forall {adj}. DUPLOID adj -> DUPLOID adj
 type Dn x = P (Pos x)
 
 down :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => x ~> Dn x
@@ -105,9 +107,11 @@ down = withPosOb @x $ Duploid corepUniv
 undown :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => Dn x ~> x
 undown = withPosOb @x $ fromThunkable (obj @(Pos x))
 
-mapDown :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Dn x ~> (Dn y :: DUPLOID adj)
+mapDown :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Dn x ~> Dn y
 mapDown f = down . f . undown \\ f
 
+-- | Shift to the negative side of the same adjunction.
+type Up :: forall {adj}. DUPLOID adj -> DUPLOID adj
 type Up x = N (Neg x)
 
 unup :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => Up x ~> x
@@ -116,7 +120,7 @@ unup = withNegOb @x $ Duploid repUniv
 up :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => x ~> Up x
 up = withNegOb @x $ fromLinear (obj @(Neg x))
 
-mapUp :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Up x ~> (Up y :: DUPLOID adj)
+mapUp :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Up x ~> Up y
 mapUp f = up . f . unup \\ f
 
 instance (Adjunction (adj :: n +-> p), StrongMonoidalCorep adj) => MonoidalProfunctor (Duploid :: CAT (DUPLOID adj)) where

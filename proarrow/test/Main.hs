@@ -11,6 +11,7 @@ import Examples.Circuit qualified as Circuit
 import Examples.CircuitRewrite qualified as CircuitRewrite
 import Examples.CustomLaws qualified as CustomLaws
 import Examples.Database qualified as Database
+import Examples.Duploid qualified as Duploid
 import Examples.Einsum qualified as Einsum
 import Examples.FRP qualified as FRP
 import Examples.Free qualified as FreeExample
@@ -146,6 +147,7 @@ main =
           , CustomLaws.test
           , CCC.test
           , Database.test
+          , Duploid.test
           , Einsum.test
           , FRP.test
           , FreeExample.test
