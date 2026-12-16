@@ -40,38 +40,36 @@ data Split (x :: Syntax) (l :: Syntax) (r :: Syntax) where
     :: (Ob l, Ob r, Ob u, Ob v)
     => Split x l r -> Split y u v -> Merge l u a -> Merge r v b -> Split (x ** y) a b
 
-type Pick a x r = Split x a r
-
 -- Structural terms have no opaque operations. The signature of a
 -- generated term indexes each symbol by the block it consumes.
 data NoOp (a :: Syntax)
 type Value = Term NoOp
-type Command = Body NoOp
+type Body sig x = Term sig x (Dual Unit)
+type Command x = Body NoOp x
 
 data Term (sig :: Syntax -> Type) (x :: Syntax) (a :: Syntax) where
-  Variable :: (Ob (EMB s :: Syntax)) => Pick (EMB s) x Unit -> Term sig x (EMB s)
+  Variable :: (Ob (EMB s :: Syntax)) => Split x (EMB s) Unit -> Term sig x (EMB s)
   Trivial :: Split x Unit Unit -> Term sig x Unit
   Together :: (Ob l, Ob r, Ob a, Ob b) => Split x l r -> Term sig l a -> Term sig r b -> Term sig x (a ** b)
-  MuTilde :: (Ob x, Ob a) => Ports a () -> Body sig (x ** a) -> Term sig x (Dual a)
+  MuTilde :: (Ob x, Ob a, Ob b, Ob r) => Head sig h b -> Split (x ** a) h r -> Term sig r b -> Term sig x (Dual a)
 
-data Body (sig :: Syntax -> Type) (ctx :: Syntax) where
-  Send :: (Ob a, Ob r) => Pick (Dual a) ctx r -> Term sig r a -> Body sig ctx
-  -- A symbol takes no port from the context. The unique empty choice
-  -- on the left prunes units from the argument context just as Send does.
-  Invoke :: (Ob a, Ob r) => sig a -> Split ctx Unit r -> Term sig r a -> Body sig ctx
+-- A bound head consumes a port. A named head takes no input
+-- from the context, leaving every port for the argument.
+data Head (sig :: Syntax -> Type) (h :: Syntax) (b :: Syntax) where
+  Bound :: Head sig (Dual b) b
+  Named :: sig b -> Head sig Unit b
 
 structural :: Value x a -> Term sig x a
 structural (Variable f) = Variable f
 structural (Trivial f) = Trivial f
 structural (Together f l r) = Together f (structural l) (structural r)
-structural (MuTilde ps (Send f args)) = MuTilde ps (Send f (structural args))
+structural (MuTilde Bound f args) = MuTilde Bound f (structural args)
 
 -- An environment has exactly the leaves of its context. Dual introduces
 -- one consumer regardless of the size of its argument block.
 data Ports (x :: Syntax) v where
   None :: Ports Unit v
-  AtomPort :: v -> Ports (EMB s) v
-  Consumer :: v -> Ports (Dual a) v
+  Port :: (IsPort x ~ True) => v -> Ports x v
   Fork :: Ports a v -> Ports b v -> Ports (a ** b) v
 deriving instance Functor (Ports x)
 
@@ -91,8 +89,7 @@ split (Branch f g h k) (Fork a b) =
 
 number :: Ports x () -> Int -> (Ports x Int, Int)
 number None i = (None, i)
-number (AtomPort ()) i = (AtomPort i, i + 1)
-number (Consumer ()) i = (Consumer i, i + 1)
+number (Port ()) i = (Port i, i + 1)
 number (Fork a b) i =
   let (l, j) = number a i
       (r, k) = number b j
@@ -102,18 +99,26 @@ erase :: Ports x v -> Value x a -> [H.Term v]
 erase = eraseWith (\case {})
 
 eraseWith :: (forall a. sig a -> v) -> Ports x v -> Term sig x b -> [H.Term v]
-eraseWith _ xs (Variable f) = case split f xs of (AtomPort x, None) -> [H.Use x]
+eraseWith _ xs (Variable f) = case split f xs of (Port x, None) -> [H.Use x]
 eraseWith _ _ (Trivial _) = []
 eraseWith name xs (Together f l r) = case split f xs of
   (a, b) -> eraseWith name a l ++ eraseWith name b r
-eraseWith name xs (MuTilde bound body) =
-  let (ys, n) = number bound 0
+eraseWith name xs (MuTilde hd f@(Branch _ bound _ _) args) =
+  let (ys, n) = number (layout bound) 0
       env = Fork (Right <$> xs) (Left <$> ys)
-  in case body of
-       Send f args -> case split f env of
-         (Consumer h, rest) -> [H.Bind n (H.Call h (eraseWith (Right . name) rest args))]
-       Invoke e f args -> case split f env of
-         (None, rest) -> [H.Bind n (H.Call (Right (name e)) (eraseWith (Right . name) rest args))]
+      (chosen, rest) = split f env
+      target = case (hd, chosen) of
+        (Bound, Port h) -> h
+        (Named e, None) -> Right (name e)
+  in [H.Bind n (H.Call target (eraseWith (Right . name) rest args))]
+
+-- Only erasure needs port numbers. Every split already witnesses
+-- the shape of its source, including the block under a binder.
+layout :: Split x l r -> Ports x ()
+layout Zero = None
+layout L = Port ()
+layout R = Port ()
+layout (Branch p q _ _) = Fork (layout p) (layout q)
 
 joining :: (Ob a, Ob b) => Merge a b c -> Free (a ** b) c
 joining SkipL = leftUnitor
@@ -130,10 +135,26 @@ denote :: Value x a -> Free x a
 denote (Variable f) = rightUnitor . routing f
 denote (Trivial f) = rightUnitor . routing f
 denote (Together shuffle l r) = (denote l ** denote r) . routing shuffle
-denote (MuTilde @x @a _ body) = curryDual @Syntax @x @a (execute body)
+denote (MuTilde @x @a @b Bound p v) =
+  curryDual @Syntax @x @a (applyDual @Syntax @b . (id ** denote v) . routing p)
 
-execute :: Command x -> Free x (Dual Unit)
-execute (Send @a shuffle v) = applyDual @Syntax @a . (id ** denote v) . routing shuffle
+addRight :: Split x l r -> Split (x ** Unit) l r
+addRight p = case sizes p of
+  (l, r) -> withSize l $ withSize r $ Branch p Zero (skipRight l) (skipRight r)
+
+dropRight :: Split (x ** Unit) l r -> Split x l r
+dropRight (Branch p Zero h k) = case (h, k) of
+  (SkipL, SkipL) -> p
+  (SkipL, SkipR) -> p
+  (SkipR, SkipL) -> p
+  (SkipR, SkipR) -> p
+
+-- Moving the bound block into the context leaves an empty binder.
+expose :: Term sig x (Dual a) -> Body sig (x ** a)
+expose (MuTilde h p v) = MuTilde h (addRight p) v
+
+abstract :: (Ob x, Ob a) => Body sig (x ** a) -> Term sig x (Dual a)
+abstract (MuTilde h p v) = MuTilde h (dropRight p) v
 
 -- Evidence for pruning. Every output of a split is either the empty
 -- block or a block with at least one leaf.
@@ -243,13 +264,10 @@ equal _ Trivial{} Trivial{} = True
 equal match (Together f l r) (Together g u v) = case sameSplit f g of
   Just (Refl, Refl) -> equal match l u && equal match r v
   Nothing -> False
-equal match (MuTilde _ a) (MuTilde _ b) = sameBody match a b
-
-sameBody :: Match sig -> Body sig x -> Body sig x -> Bool
-sameBody match (Send f x) (Send g y) = case sameSplit f g of
-  Just (Refl, Refl) -> equal match x y
+equal match (MuTilde h p x) (MuTilde k q y) = case sameSplit p q of
   Nothing -> False
-sameBody match (Invoke e f x) (Invoke d g y) = case (match e d, sameSplit f g) of
-  (Just Refl, Just (_, Refl)) -> equal match x y
-  _ -> False
-sameBody _ _ _ = False
+  Just (Refl, Refl) -> case (h, k) of
+    (Bound, Bound) -> equal match x y
+    (Named e, Named d) -> case match e d of
+      Just Refl -> equal match x y
+      Nothing -> False

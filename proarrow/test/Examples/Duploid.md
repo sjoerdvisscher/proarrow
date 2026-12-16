@@ -1415,7 +1415,7 @@ cuts between binders and explicit shifts, remains open.
 context and result, and each command by its entire context. For an
 atomic A, the η-long identity on D A is
 
-    MuTilde (AtomPort ()) (Send (Branch L R SkipR SkipL) (Variable L))
+    MuTilde Bound (Branch L R SkipR SkipL) (Variable L)
         :: Value (Dual A) (Dual A)
 
 The binder extends the context D A with A. Branch sends the consumer
@@ -1423,7 +1423,7 @@ left and the bound atom right. SkipR drops the empty right child of
 the first output, SkipL the empty left child of the second. Variable L
 consumes the remaining atom. The empty binder works the same way.
 
-    MuTilde None (Send (Branch L Zero SkipR SkipL) (Trivial Zero))
+    MuTilde Bound (Branch L Zero SkipR SkipL) (Trivial Zero)
         :: Value (Dual Unit) (Dual Unit)
 
 Split works on the existing tensor trees. Its flattened description
@@ -1438,32 +1438,45 @@ and an empty right child. Keep requires both children nonempty.
 Consequently, for a fixed input tree and assignment of occurrences
 there is exactly one witness, by induction on the tree. Equal types
 can still admit different assignments, as required for exchange.
-Pick specialises Split to extracting a single port. There is no
-composition of routing proofs in the syntax. Only interpretation
-into FREE builds the corresponding symmetry and unitors.
+A variable uses `Split x (EMB s) Unit` to select its one atom.
+There is no composition of routing proofs in the syntax. Interpretation
+builds the corresponding symmetry and unitors in the target category.
 
 ### Generators as typed heads
 
-[Typed.hs](Duploid/Typed.hs) uses Term sig x a and Body sig x.
-Value and Command specialise them to the empty signature NoOp.
-The two ways to build a command are, omitting object constraints,
+Every Term constructor carries exactly one Split. The consumer
+constructor includes the head and its argument directly. Omitting
+object constraints, the relevant declarations are
 
-    Send   :: Pick (Dual a) x r -> Term sig r a -> Body sig x
-    Invoke :: sig a -> Split x Unit r -> Term sig r a -> Body sig x
+    data Head sig h b where
+      Bound :: Head sig (Dual b) b
+      Named :: sig b -> Head sig Unit b
 
-Send selects a linear port, either free or bound. Invoke names the
-operation directly. Its split assigns every data port to the argument
-block and prunes empty branches. There is only one possible split
-with empty left output. The signature index fixes the argument type.
-Two calls of the same symbol are two nodes, each checking its own
-arguments. There is no operation index to renumber or look up.
+    MuTilde :: Head sig h b -> Split (x ** a) h r
+            -> Term sig r b -> Term sig x (Dual a)
+
+    type Body sig x = Term sig x (Dual Unit)
+
+Bound selects a consumer in scope, either free or introduced by a
+binder. Named takes no port, leaving all ports for its argument.
+The signature index fixes the argument type. Each occurrence checks
+its own argument. Erasure recovers the layout of the bound block
+from the right child of the split. No port layout is stored in Term.
+
+Value and Command specialise Term and Body to the empty signature
+NoOp. Exposing a binder on `a` moves `a` into the context and appends
+an empty block to the split. Abstracting it removes that block.
+
+    expose   :: Term sig x (Dual a) -> Body sig (x ** a)
+    abstract :: (Ob x, Ob a) => Body sig (x ** a) -> Term sig x (Dual a)
 
 Games.typed reads a structural arrow into Value. Generated.normal
 first reads the open structural body, then substitutes a closed symbol
 for each operation parameter. Sub.closedLeft does this without adding
 an empty factor to the data context. At the selected head this changes
-Send to Invoke. The final Normal sig a b contains just a typed term
-on a with result b. Operation wraps a symbol with the shape evidence
+Bound to Named. Normal sig a b is an alias for the NF arrow
+from Fm a to Fm b over Operation sig. Operation wraps a symbol
+with the shape evidence
 needed to reopen it. Generated.reopen allocates fresh slots by walking
 the actual calls. Only Open retains a slot tree. The Maybe on normal
 comes from decoding the game wiring.
@@ -1472,8 +1485,8 @@ Generated.equal takes a signature-specific matcher that supplies a
 type equality when two symbols agree. It compares normal forms
 directly. Matching the choices of a Split recovers equality of its
 two hidden subcontexts because each Merge is forced. The argument
-types of two Send nodes then agree by the selected consumer, and
-those of two Invoke nodes agree by the symbol matcher. In particular
+types of two Bound heads then agree by the selected consumer, and
+those of two Named heads agree by the symbol matcher. In particular
 swapping two equal-typed input wires is observable, while renumbering
 slots together with their symbols has no effect. Generated.forget
 still provides a projection to the independently tested erased syntax.
@@ -1514,11 +1527,11 @@ substitute for a consumer head.
 application directly on the intrinsic syntax.
 
     compose :: Ob x => Term sig x y -> Term sig y a -> Term sig x a
-    send    :: Term sig x (Dual a) -> Term sig y a -> Body sig (x ** y)
+    send    :: (Ob x, Ob y) => Term sig x (Dual a) -> Term sig y a -> Body sig (x ** y)
 
 Sub sig x y supplies ports of y using exactly the context x. Same leaves
 a whole block untouched. Nil and Atom carry their usage witnesses.
-Closure holds a command on captured ports and an argument block.
+Closure holds the consumer term including its binder.
 Pair combines two substitutions with a polymorphic operation Divide.
 Given a split requested from each child, Divide regroups the four
 pieces into the two requested results. Two implementations suffice.
@@ -1546,7 +1559,8 @@ For a call, pull back the selection of its head. If the head is
 unchanged, rebuild the call with the substituted argument. If it is
 a closure, enter its body with the captured ports unchanged and the
 argument supplied at the bound block. A second closure can now be
-exposed. For example,
+exposed. A standalone send appends the trailing unit only after
+the last head reduction. For example,
 
     (λk.k(x)) (λy.h(y))  →  (λy.h(y))(x)  →  h(x).
 
@@ -1563,12 +1577,112 @@ The implementation requires neither a type-level append nor a dynamic
 arity check. The tests compare the result with game interaction and
 the erased algorithms on the same 6,774 bounded composites.
 
-Generated.compose delegates directly to typed composition. At Invoke,
+The NF category uses typed composition. At a Named head,
 substitution recurses through the arguments and keeps the operation
 head fixed. Tests compare composing two normal forms with normalising
 the open composite, including nested and repeated operations. They
 also check direct typed equality after reopening, a hand-built closed
 nullary call, and graphs that differ only by their operation symbols.
+
+### A dialogue category of normal forms
+
+[Normal.hs](Duploid/Normal.hs) gives Forms sig the objects of the
+dialogue fragment. An arrow NF (Fm x) (Fm y) carries a Term sig x y.
+The Form dictionary supplies the η-long identity. Composition is
+hereditary substitution.
+
+Tensor first prunes the source of each premise. On a closure this
+changes only the free part of the split, leaving the bound block
+untouched. The two pruning witnesses give the split for Together.
+Exchange flips this split. The associators use the same witnesses
+to group two adjacent premises under an inner Together.
+
+Currying takes a command on x ⊗ a, represented by a consumer of I.
+Its body has context (x ⊗ a) ⊗ I. Removing the trailing empty block
+leaves exactly the context x ⊗ a required to bind a. Evaluation sends
+the η-expanded argument to the selected consumer. A generator uses
+a Named head. All these operations construct typed forms
+directly.
+
+The standard category, monoidal, symmetry and dialogue tests use
+Forms (Operation Sig). Game search supplies structural premises and
+premises with one operation parameter. The laws compare typed terms
+with Generated.equal. A separate check compares direct commands and
+a nested pair of calls with normalisation through Open.
+
+### The induced duploid on typed bodies
+
+In [Normal.hs](Duploid/Normal.hs), `Polar sig` abbreviates
+`DUPLOID (Pole (Forms sig))`. The two endpoints determine the
+context of one command. Writing D for Dual, the four cases are
+
+| Source | Target | Boundary |
+| --- | --- | --- |
+| Positive A | Positive B | A ⊗ D B |
+| Positive A | Negative B | A ⊗ B |
+| Negative A | Positive B | D A ⊗ D B |
+| Negative A | Negative B | D A ⊗ B |
+
+The pole stores a term returning D I. Its outer MuTilde binds no
+ports. The functions `body` and `bind` just unwrap and wrap the
+category constructors. Both use the same term of type
+`Body sig (Boundary x y)`. A symbol indexed by that block gives
+an arrow from x to y via `generator`.
+
+The existing duploid instance supplies both cuts. Cutting through a
+positive object substitutes a continuation into the first command.
+Cutting through a negative object substitutes a value into the second.
+Both use hereditary substitution in Forms. The tests exercise the
+three permitted reassociations and the four shift equations. For
+the remaining mixed case, a producer F, a pairing command and a
+consumer J give distinct bodies. Each agrees with game readback of
+the corresponding parenthesised Open expression.
+
+### Interpreting normal forms directly
+
+[Fold.hs](Duploid/Fold.hs) takes an interpretation f of the atomic
+colours in a Dialogue category K. Write ⟦A⟧ for Lower f A. An
+Assignment supplies one arrow ⟦A⟧ → D I for each symbol on A.
+
+    term     : Term sig X A → (⟦X⟧ → ⟦A⟧)
+    command  : Body sig X   → (⟦X⟧ → D I)
+
+Each Split denotes a structural arrow. A Branch tensors the two
+child arrows, exchanges the middle factors, then applies the two
+merges. SkipL and SkipR interpret as unitors and Keep as identity.
+Together follows this routing by the tensor of the two premises.
+MuTilde curries the call. A Bound head evaluates the selected consumer
+on the interpreted arguments. A Named head removes the empty left factor
+and applies the assigned arrow to the arguments.
+
+These clauses explain why the extension is forced for a strict
+Dialogue interpretation. Each clause expresses the constructor
+using preserved operations and the given generators. To check
+composition, the key equation is
+
+    ⟦Sub.compose v w⟧ = ⟦w⟧ ∘ ⟦v⟧.
+
+The substitution argument proceeds simultaneously for terms and
+bodies. Pulling a partition through a pair routes each occurrence
+to the same premise on both sides by symmetric monoidal coherence.
+Under MuTilde use naturality of currying in the free context. When a
+Bound head becomes a closure, evaluation cancels currying
+and the remaining cut is the smaller substitution into its body.
+An opaque head just composes its assigned arrow with the argument
+interpretation. This is the semantic counterpart of the termination
+argument above.
+
+Fold.At preserves polarity and interprets the underlying object.
+Since Lower preserves Dual, it commutes with both Pos and Neg.
+Fold.cut therefore interprets the body directly as a pole in K.
+The two cuts use the two transposes of that pole, so preservation
+of currying and exchange gives preservation of both cuts. The
+shift maps use the corresponding universal arrows.
+
+Generated.foldTests checks self-interpretation, substitution of a
+compound command for F, and agreement with the open interpretation
+in CPS Bool. These are finite checks of the strict extension. The
+argument above is informal and assumes the target Dialogue laws.
 
 ### Hereditary substitution on focused terms
 
@@ -2576,7 +2690,9 @@ the unit isomorphism. Consequently the formula preserves composition
 and tensor. Naturality of currying in its first input lets us supply
 q_S before or after abstracting A. Empty lists preserve structural
 maps, and the evaluation equation recovers mₑ on a singleton.
-This is interpret in the implementation.
+Generated.interpret implements this formula on Open. After normalisation,
+Fold.arrow implements the same interpretation by visiting each Named head
+at its actual call site.
 
 For uniqueness, inside KΣ itself curry each singleton command after
 its left unitor. The resulting state is represented by its single

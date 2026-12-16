@@ -1,6 +1,6 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
-module Examples.Duploid.Games (test, syntax, typed, terms, inputs, KnownShape, arrows) where
+module Examples.Duploid.Games (test, syntax, typed, terms, inputs, KnownShape, name, inhabitants, arrows) where
 
 import Data.List (delete, permutations, sort)
 import Data.List qualified as List
@@ -13,10 +13,11 @@ import Examples.Duploid.Dialogue (H (Pairing))
 import Examples.Duploid.Focused (Syntax, direct)
 import Examples.Duploid.Hereditary qualified as H
 import Examples.Duploid.Multiplicative qualified as Multi
+import Examples.Duploid.Normal (Form)
 import Examples.Duploid.Substitution qualified as Sub
 import Examples.Duploid.Typed
-  ( Body (..)
-  , Command
+  ( Command
+  , Head (..)
   , Joined (..)
   , Merge (..)
   , Ports (..)
@@ -25,9 +26,11 @@ import Examples.Duploid.Typed
   , Split (..)
   , Term (..)
   , Value
+  , abstract
   , denote
+  , dropRight
   , erase
-  , execute
+  , expose
   , interchange
   , joinBlocks
   , number
@@ -262,7 +265,7 @@ data Shape (a :: Syntax) where
   Neg :: (Ob a) => Move -> Shape a -> Shape (Dual a)
   Pair :: (Ob a, Ob b) => Shape a -> Shape b -> Shape (a ** b)
 
-class (Ob a, Arena (Lower (Rep AsGame) a)) => KnownShape (a :: Syntax) where
+class (Form a, Arena (Lower (Rep AsGame) a)) => KnownShape (a :: Syntax) where
   shape :: (Int -> [Int] -> Move) -> Shape a
 
 instance KnownShape UnitF where
@@ -328,9 +331,18 @@ partitionInputs choose a@(Neg m _) = if choose m then Partition a Empty L else P
 -- free and bound occurrence, including repeated ports of the same type.
 layout :: Shape x -> Ports x ()
 layout Empty = None
-layout Label{} = AtomPort ()
-layout Neg{} = Consumer ()
+layout Label{} = Port ()
+layout Neg{} = Port ()
 layout (Pair l r) = Fork (layout l) (layout r)
+
+name :: forall x. (KnownShape x) => String
+name = go (shape @x S)
+  where
+    go :: Shape a -> String
+    go Empty = "I"
+    go (Label _ s) = symbolVal s
+    go (Neg _ a) = go a ++ "^"
+    go (Pair a b) = "(" ++ go a ++ " * " ++ go b ++ ")"
 
 inputs :: forall x. (KnownShape x) => Ports x Int
 inputs = fst (number (layout (shape @x S)) 0)
@@ -352,8 +364,8 @@ sameForms f = syntax f == Just (direct f)
 data Side = Forward | Turned
 
 assemble :: Side -> Command x -> Free x F
-assemble side (Send @a @r shuffle v) =
-  plug @r @a @(Dual a) side v (applyDual @Syntax @a . swap) . swap . routing shuffle
+assemble side (MuTilde @_ @_ @a @r Bound shuffle v) =
+  plug @r @a @(Dual a) side v (applyDual @Syntax @a . swap) . swap . routing (dropRight shuffle)
 
 -- Fill the left block of a command, keeping the right block as spectators.
 plug :: forall x a b. (Ob x, Ob a, Ob b) => Side -> Value x a -> Free (a ** b) F -> Free (x ** b) F
@@ -363,10 +375,10 @@ plug side (Together @l @r @p @q route u v) k =
   let left = plug @l @p @(q ** b) side u (k . associatorInv)
       right = plug @r @q @(b ** l) side v (left . swap . associatorInv)
   in right . associator . swap . associator . (routing route ** id)
-plug side (MuTilde @_ @t _ body) k =
+plug side v@(MuTilde @_ @t _ _ _) k =
   let opposite Forward = Turned
       opposite Turned = Forward
-      h = assemble (opposite side) body
+      h = assemble (opposite side) (expose v)
   in case side of
        Forward ->
          let f = Pairing (curryDual @Syntax @x @(t ** Unit) (h . (id ** rightUnitor)))
@@ -384,10 +396,10 @@ type Pos (a :: Syntax) = P a :: Polar
 type NegPort (b :: Syntax) = N (OP b) :: Polar
 
 mu :: forall x a. (Ob x, Ob a) => Command (x ** Dual a) -> Duploid (Pos x) (Pos a)
-mu body = Duploid (Pole (execute body))
+mu body = Duploid (Pole (denote body))
 
 context :: forall a b. (Ob a, Ob b) => Command (a ** b) -> Duploid (Pos a) (NegPort b)
-context body = Duploid (Pole (execute body))
+context body = Duploid (Pole (denote body))
 
 -- The two substitutions for a cut. Each keeps the other command's
 -- spectator port and substitutes only at the bound occurrence.
@@ -395,13 +407,13 @@ positiveCut
   :: forall x a b
    . (Ob x, Ob a, Ob b)
   => Command (x ** Dual a) -> Command (a ** b) -> Free (x ** b) (Dual Unit)
-positiveCut f g = execute f . (id ** curryDual @Syntax @b @a (execute g . swap @Syntax @b @a))
+positiveCut f g = denote f . (id ** curryDual @Syntax @b @a (denote g . swap @Syntax @b @a))
 
 negativeCut
   :: forall x a b
    . (Ob x, Ob a, Ob b)
   => Command (x ** a) -> Command (Dual a ** b) -> Free (x ** b) (Dual Unit)
-negativeCut f g = execute g . (curryDual @Syntax @x @a (execute f) ** id)
+negativeCut f g = denote g . (curryDual @Syntax @x @a (denote f) ** id)
 
 focus
   :: forall a b
@@ -429,7 +441,7 @@ focus (Wiring answers)
       case partitionInputs (== n) (Pair x bound) of
         Partition (Neg _ args) rest shuffle -> do
           f <- build rest args
-          pure (MuTilde (layout bound) (Send shuffle f))
+          pure (MuTilde Bound shuffle f)
         _ -> Nothing
     -- All remaining ports must supply the requested atom or unit.
     build x y = case (partitionInputs (const True) x, y) of
@@ -472,9 +484,7 @@ bodyOf
   :: forall x a
    . (KnownShape x, KnownShape a)
   => Free x (Dual a) -> Maybe (Command (x ** a))
-bodyOf f = case focus @x @(Dual a) (normalForm f) of
-  Just (MuTilde _ body) -> Just body
-  _ -> Nothing
+bodyOf f = expose <$> focus @x @(Dual a) (normalForm f)
 
 type Two = FA ** FA
 
@@ -507,7 +517,7 @@ cutChecks :: Bool
 cutChecks = case (bodyOf @Two @(Dual Two) sendSwap, bodyOf @(Dual Two) @Two receiveSwap) of
   (Just f, Just g) ->
     let pos = mu @Two @Two f
-        neg = Duploid (Pole (execute g)) :: Duploid (NegPort Two) (NegPort Two)
+        neg = Duploid (Pole (denote g)) :: Duploid (NegPort Two) (NegPort Two)
         positive = positiveCut @Two @Two @(Dual Two) f f
         negative = negativeCut @(Dual Two) @Two @Two g g
     in case (context @Two @(Dual Two) f • pos, neg ◦ context @(Dual Two) @Two g) of
@@ -535,7 +545,7 @@ pendingCut = case (bodyOf @Pending @(Dual Two) id, bodyOf @Two @(Dual Two) (doub
       sameForms p
         && normalForm p == normalForm (positiveCut @Pending @Two @(Dual Two) f g)
         && normalForm (curryDual @Syntax @Pending @(Dual Two) p) == normalForm (dual (dual exchange))
-        && normalForm p /= normalForm (execute f)
+        && normalForm p /= normalForm (denote f)
   _ -> False
   where
     exchange = swap @Syntax @FA @FA
@@ -580,15 +590,15 @@ composites a b targets = case (reify a, reify b) of
 
 positiveChecks :: forall x a b. (KnownShape x, KnownShape a, KnownShape b) => [Bool]
 positiveChecks =
-  [ case (terms f, terms g, syntax (curryDual @Syntax @x @b (positiveCut @x @a @b p q))) of
-      (u, v, Just expected) -> case typed @b @(Dual a) (curryDual @Syntax @b @a (execute q . swap)) of
+  [ case (terms f, terms g, syntax (curryDual @Syntax @x @b (positiveCut @x @a @b (expose f) (expose g)))) of
+      (u, v, Just expected) -> case typed @b @(Dual a) (curryDual @Syntax @b @a (denote (expose g) . swap)) of
         Just k ->
           H.positive arity u v == Just expected
-            && terms (MuTilde (layout (shape @b S)) (Sub.send f k)) == expected
+            && terms (abstract (Sub.send f k)) == expected
         Nothing -> False
       _ -> False
-  | f@(MuTilde _ p) <- inhabitants @x @(Dual (Dual a))
-  , g@(MuTilde _ q) <- inhabitants @a @(Dual b)
+  | f <- inhabitants @x @(Dual (Dual a))
+  , g <- inhabitants @a @(Dual b)
   ]
   where
     arity = length (rootsOf (shape @a S))
@@ -623,10 +633,10 @@ schedules n = [foldr step finish order | order <- permutations indices]
 -- Alternate the polarity at each binder, trying both starting choices.
 -- Compare the resulting FREE arrows with the game and the scoped syntax.
 cutRoundTrip :: forall x. (KnownShape x) => Value x F -> Bool
-cutRoundTrip v@(MuTilde _ body) = all agreesWith [Forward, Turned]
+cutRoundTrip v = all agreesWith [Forward, Turned]
   where
     agreesWith side =
-      let rebuilt = assemble side body . rightUnitorInv
+      let rebuilt = assemble side v
       in direct rebuilt == terms v && normalForm rebuilt == normalForm (denote v)
 
 cutCases :: [Bool]
@@ -705,8 +715,8 @@ test =
               Just pairs -> terms (interchange pairs) == direct (swapInner . v)
               Nothing -> False
           )
-        let relay = MuTilde (AtomPort ()) (Send (Branch L R SkipR SkipL) (Variable L)) :: Value (Dual FA) (Dual FA)
-            empty = MuTilde None (Send (Branch L Zero SkipR SkipL) (Trivial Zero)) :: Value F F
+        let relay = MuTilde Bound (Branch L R SkipR SkipL) (Variable L) :: Value (Dual FA) (Dual FA)
+            empty = MuTilde Bound (Branch L Zero SkipR SkipL) (Trivial Zero) :: Value F F
         check "pick a consumer and keep its bound argument" (terms relay == direct (id :: Free (Dual FA) (Dual FA)))
         check "no choice at an empty binder" (terms empty == direct (id :: Free F F))
     , testProperty "the shift probe detects returned values" $ do
@@ -798,12 +808,12 @@ test =
         let producer = H.Bind 1 (H.Call (Left 0) [H.Use (Right "x")])
             consumer = H.Bind 1 (H.Call (Right "h") [H.Use (Left 0)])
             relay = H.Bind 1 (H.Call (Right 0) [H.Use (Left 0)])
-        let produce = MuTilde (Consumer ()) (Send (Branch R L SkipL SkipR) (Variable L)) :: Value FA (Dual (Dual FA))
-            consume = MuTilde (AtomPort ()) (Send (Branch L R SkipR SkipL) (Variable L)) :: Value (Dual FA) (Dual FA)
+        let produce = MuTilde Bound (Branch R L SkipL SkipR) (Variable L) :: Value FA (Dual (Dual FA))
+            consume = MuTilde Bound (Branch L R SkipR SkipL) (Variable L) :: Value (Dual FA) (Dual FA)
         check
           "typed cascade"
           ( case Sub.send produce consume of
-              Send (Branch R L SkipL SkipR) (Variable L) -> True
+              MuTilde Bound (Branch (Branch R L SkipL SkipR) Zero SkipR SkipR) (Variable L) -> True
           )
         check "cascade" (H.send producer [consumer] == Just (H.Call "h" [H.Use "x"]))
         check "free head stays free under a binder" (H.compose [consumer] [relay] == Just [consumer])

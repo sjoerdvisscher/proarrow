@@ -1,5 +1,5 @@
 -- | Hereditary substitution on typed normal forms.
-module Examples.Duploid.Substitution (compose, send, Sub (Same, Symbol), closedLeft, subst) where
+module Examples.Duploid.Substitution (compose, send, Sub (Same, Symbol), closedLeft, subst, Packed (..), pack, flipSplit, clean, Adjacent (..), beside) where
 
 import Data.Kind (Type)
 import Data.Type.Equality ((:~:) (Refl))
@@ -58,6 +58,18 @@ trim (Branch f g h k) = case (trim f, trim g) of
     ((a, _), (b, _)) -> case joinBlocks a b of
       Joined z m -> withSize z (Trim (Branch i j m SkipL) (combine m p q h k))
 
+-- Tensor premises must have pruned inputs. Only the outer split
+-- changes, even for a closure, where the bound block stays intact.
+data Packed sig x a where
+  Packed :: (Ob z) => Split x z Unit -> Term sig z a -> Packed sig x a
+
+pack :: Term sig x a -> Packed sig x a
+pack (Variable f) = case trim f of Trim i p -> Packed i (Variable p)
+pack (Trivial f) = Packed f (Trivial Zero)
+pack (Together f l r) = case trim f of Trim i p -> Packed i (Together p l r)
+pack (MuTilde hd (Branch f g h k) v) = case trim f of
+  Trim i p -> Packed i (MuTilde hd (Branch p g h k) v)
+
 -- A pair of substitutions may have interleaved sources (a cut), or
 -- adjacent ones (going under a binder). Only their split action differs.
 type Divide x y z = forall a b c d. Split y a b -> Split z c d -> Regroup x a b c d
@@ -65,15 +77,15 @@ type Divide x y z = forall a b c d. Split y a b -> Split z c d -> Regroup x a b 
 data Sub (sig :: Syntax -> Type) (x :: Syntax) (a :: Syntax) where
   Same :: Sub sig x x
   Nil :: Split x Unit Unit -> Sub sig x Unit
-  Atom :: (Ob (EMB s :: Syntax)) => Pick (EMB s) x Unit -> Sub sig x (EMB s)
+  Atom :: (Ob (EMB s :: Syntax)) => Split x (EMB s) Unit -> Sub sig x (EMB s)
   Symbol :: sig a -> Sub sig Unit (Dual a)
-  Closure :: Body sig (x ** a) -> Sub sig x (Dual a)
+  Closure :: Term sig x (Dual a) -> Sub sig x (Dual a)
   Pair :: Divide x y z -> Sub sig y a -> Sub sig z b -> Sub sig x (a ** b)
 
 supply :: Term sig x a -> Sub sig x a
 supply (Trivial f) = Nil f
 supply (Variable f) = Atom f
-supply (MuTilde _ body) = Closure body
+supply t@MuTilde{} = Closure t
 supply (Together f l r) = Pair (regroup f) (supply l) (supply r)
 
 -- Put each side of the partition back together in the same order.
@@ -131,10 +143,8 @@ pull (Symbol e) L = Divided Zero (Symbol e) Same
 pull (Symbol e) R = Divided Zero Same (Symbol e)
 pull (Closure body) R = case pull (Closure body) L of
   Divided i c r -> Divided (flipSplit i) r c
-pull (Closure (Invoke e (Branch f g h k) args)) L = case trim f of
-  Trim i p -> Divided i (Closure (Invoke e (Branch p g h k) args)) Same
-pull (Closure (Send (Branch f g h k) args)) L = case trim f of
-  Trim i p -> Divided i (Closure (Send (Branch p g h k) args)) Same
+pull (Closure t) L = case pack t of
+  Packed i v -> Divided i (Closure v) Same
 pull (Pair divide l r) (Branch f g h k) = case (pull l f, pull r g) of
   (Divided i a b, Divided j c d) -> case divide i j of
     Regroup outer left right -> case clean outer of
@@ -152,26 +162,30 @@ subst env (Trivial f) = case pull env f of
     (a, b) -> case (unit a l, unit b r) of (Refl, Refl) -> Trivial p
 subst env (Together f a b) = case pull env f of
   Divided p l r -> Together p (subst l a) (subst r b)
-subst env (MuTilde ports body) = MuTilde ports (cut (parallel env Same) body)
+subst env t@MuTilde{} = cut (\p -> p) (parallel env Same) t
 
--- Variables and opaque symbols remain heads. A closure consumes the argument
--- block and disappears. Its captured ports and the argument's ports
--- are interleaved according to p, not concatenated.
-cut :: Sub sig x y -> Body sig y -> Body sig x
-cut env (Invoke e f args) = case pull env f of
-  Divided p l r -> case clean p of
-    (a, _) -> case unit a l of Refl -> Invoke e p (subst r args)
-cut env (Send f args) = case pull env f of
-  Divided p h r -> case h of
-    Symbol e -> Invoke e p (subst r args)
-    Same -> Send p (subst r args)
-    Closure body -> cut (Pair (regroup p) Same (supply (subst r args))) body
+-- Under a binder the final split is already in place. A standalone
+-- send instead adds a trailing unit once, after all head reductions.
+cut
+  :: (Ob z, Ob a)
+  => (forall l r. Split x l r -> Split (z ** a) l r)
+  -> Sub sig x (y ** b)
+  -> Term sig y (Dual b)
+  -> Term sig z (Dual a)
+cut finish env (MuTilde hd f args) = case pull env f of
+  Divided p l r -> case hd of
+    Named e -> case clean p of
+      (s, _) -> case unit s l of Refl -> MuTilde (Named e) (finish p) (subst r args)
+    Bound -> case l of
+      Symbol e -> MuTilde (Named e) (finish p) (subst r args)
+      Same -> MuTilde Bound (finish p) (subst r args)
+      Closure t -> cut finish (Pair (regroup p) Same (supply (subst r args))) t
 
 compose :: (Ob x) => Term sig x y -> Term sig y a -> Term sig x a
 compose v = subst (supply v)
 
-send :: Term sig x (Dual a) -> Term sig y a -> Body sig (x ** y)
-send (MuTilde _ c) v = cut (parallel Same (supply v)) c
+send :: (Ob x, Ob y) => Term sig x (Dual a) -> Term sig y a -> Body sig (x ** y)
+send t v = cut addRight (parallel Same (supply v)) t
 
 parallel :: Sub sig x a -> Sub sig y b -> Sub sig (x ** y) (a ** b)
 parallel = Pair adjacent
