@@ -16,6 +16,104 @@ start with [dialogue games](#the-free-dialogue-category-on-objects),
 [proof that both decide the same equations](#correctness-of-the-focused-normal-form).
 The [translation of polarised edges](#from-polarised-edges-to-one-sided-commands)
 connects the two fragments.
+For finite coproducts, see [Additives at the command boundary](Duploid/Additives.md).
+For the effect of identifying the two multiplicative units, see
+[Multiplicative IsoMix](#multiplicative-isomix).
+
+For the two sides of the normalizer, see [Polarised normal forms](#polarised-normal-forms).
+
+## Structural normal forms and FREE
+
+[Norm.hs](Duploid/Norm.hs) is the common interface experiment. It
+keeps the original FREE object at each endpoint and interprets the
+arrow in one of two typed categories.
+
+    type Syntax cs = FREE cs (InitialProfunctor :: CAT Symbol)
+    type data NORM cs = N (Syntax cs)
+
+| Signature | Normal arrows | Extra structure |
+| --- | --- | --- |
+| `Plain` | [Dialogue rows](Duploid/Rows.hs) | |
+| `Mix` | [IsoMix rows](Duploid/TypedMix.hs) | D I ≅ I |
+| `Sums` | Dialogue rows | finite coproducts and distributivity |
+| `MixSums` | IsoMix rows | both |
+
+These are four particular structure lists, all including symmetric
+monoidal Dialogue. The two additive signatures also derive a
+terminal object D 0. The order of the classes in a signature matters
+to the Haskell type. The aliases choose that order. The scope is
+object generators labelled by symbols, with no generating arrows.
+
+### Using the wrapper
+
+For example, the following equality holds in the free Dialogue
+category. A polymorphic categorical program can be instantiated
+directly at the wrapper.
+
+    type A = N (EMB "a") :: NORM Plain
+
+    section :: Bool
+    section = tripleNeg @A . doubleNegInv @_ @(Dual A) == id
+
+For an existing FREE program, let `a` and `b` range over `Syntax cs`
+and `x` and `y` over `NORM cs`.
+
+    normalize   :: Theory cs => Free a b -> Norm (Into cs a) (Into cs b)
+    denormalize :: Norm x y -> Free (UN N x) (UN N y)
+    equivalent  :: Theory cs => Free a b -> Free a b -> Bool
+
+`normalize` uses `retract`, the generator-free specialization of
+`fold`, with `NORM cs` as its target. The corresponding object fold
+`Into cs a` reduces to `N a` for concrete formulae. For an abstract
+`a`, GHC needs `Ob (N a)` to identify those two types. For example,
+to keep the original indices visible through both folds one can write
+
+    rebuild :: (Theory cs, Ob (N a), Ob (N b)) => Free (a :: Syntax cs) b -> Free a b
+    rebuild f = denormalize (normalize f)
+
+Composition, tensor, currying and copairing combine the underlying
+arrows directly. For equality alone, `equivalent` folds straight
+into the row category, skipping the wrapper. IsoMix equality uses
+[ordinary factoring and the reduced search](Duploid/AdditiveIsoMix.md#searching-only-at-empty-boxes).
+
+### Reading a representative back
+
+The desired round trip is `normalize (denormalize f) == f`. In the
+other direction readback can change the expression while preserving
+every lawful interpretation. For example, the inverse left unitor
+followed by the left unitor on an atom reads back as Nil. Readback
+does not promise shortest syntax or identical syntax for equal arrows.
+
+Each `Norm` arrow carries the evidence relating its endpoint indices
+to their internal row indices and back. The private `Object` class
+supplies this evidence as part of the ordinary `Ob` constraint.
+Pattern matching on the arrow recovers both shapes, so readback
+needs no constraints from the caller. Only the witnesses for sums
+and zero require distributivity, so a multiplicative arrow returns
+to its original signature.
+
+The algorithm routes a partition by symmetry and unitors, then
+rebuilds values by tensor, injections and currying. It glues the
+entries of a consumer with the captured block as a spectator.
+At an exposed sum it distributes the spectator and copairs.
+At zero it uses absorption followed by the initial arrow. A shape
+with no exposed choices is already its own row. One call becomes
+evaluation. In IsoMix, each pending call is converted to the tensor
+unit and combined with the rest of the result. All of this runs on
+the typed representatives, without recovering types from the
+equality search.
+
+### Changing theories
+
+`interpret @ds` reads back and folds into `NORM ds` when the target
+supports all source operations. For example,
+
+    s = swap @(NORM Plain) @(Dual Unit) @(Dual Unit)
+
+is distinct from identity in Plain. Its image under `interpret @Mix`
+equals identity. The tests also compare the two paths from Plain to
+MixSums on this example, check round trips in all four signatures,
+and compare original and reconstructed arrows in finite relations.
 
 ## The free pre-duploid
 
@@ -574,6 +672,198 @@ This constructs a model from Dialogue. An arbitrary free adjunction
 does not supply an equivalence Vᵒᵖ ≃ C. Even the choice C = Vᵒᵖ
 does not by itself supply linDist. The model does not interpret all four
 judgement forms or establish completeness for System L.
+
+as separate wires on the other side would require extra structure.
+
+This representation works because Later has one recursive successor.
+It does not provide a general interpretation of recursive codata.
+
+### Polarised normal forms
+
+[PolarisedNorm.hs](Duploid/PolarisedNorm.hs) instantiates this model with
+V = `NORM cs`, C = `OPPOSITE (NORM cs)` and the uncurried profunctor
+`Pole (NORM cs)`. Write D for `Dual`. A command with endpoints A in V
+and Bᵒᵖ in C has three equivalent presentations.
+
+    V(A ⊗ B, D I)  ≅  V(A, D B)  ≅  C((D A)ᵒᵖ, Bᵒᵖ)
+        Pole             index             coindex
+
+The same normalizer therefore handles all four combinations of
+duploid endpoints. For an arrow X → Y, shift a negative source down
+and a positive target up. The table gives the two inputs to the
+uncurried command, whose answer is always D I.
+
+| Source / target | P B | N Bᵒᵖ |
+| --- | --- | --- |
+| P A | A ⊗ D B | A ⊗ B |
+| N Aᵒᵖ | D A ⊗ D B | D A ⊗ B |
+
+Here `Neg` in the Haskell duploid implementation means the negative
+endpoint after any necessary shift. It is different from the logical
+negation ¬ that just changes sides.
+
+For Sums and MixSums the positive and negative connectives line up
+as follows.
+
+| V | C |
+| --- | --- |
+| A ⊗ B | Aᵒᵖ ⅋ Bᵒᵖ = (A ⊗ B)ᵒᵖ |
+| I | ⊥ = Iᵒᵖ |
+| A + B | Aᵒᵖ & Bᵒᵖ = (A + B)ᵒᵖ |
+| 0 | ⊤ = 0ᵒᵖ |
+
+For instance, a command offering a choice between two negative
+outputs is a pair of commands with the same positive input.
+Use `coindex` to pair their arrows in C, then `cotabulate` to return
+to commands. In V, applying `index` to this result gives exactly
+[the consumer pairing](Duploid/Additives.md) into D(A + B).
+This is why the negative product requires no extra row constructor.
+The existing duploid instances also allow mixed endpoints. For example
+the product of P A and N Bᵒᵖ is N (D A + B)ᵒᵖ, while their coproduct is
+P (A + D B).
+
+### A mixed cut using only shifts
+
+Even shifts alone witness the failure of unrestricted reassociation.
+Take X = P A and the following three consecutive arrows.
+
+    f = unup ◦ undown  : ↓↑X → X
+    g = up             : X → ↑X
+    h = up • down      : ↑X → ↑↓↑X
+
+The middle objects have opposite polarities. Write η for
+`doubleNegInv`. Applying `index` to each composite gives arrows
+D D A → D D D D A. In continuation notation they are
+
+    (h ◦ g) • f    D D (η_A)    λx y. x (λa. y (λk. k a))
+    h ◦ (g • f)    η_(D D A)    λx y. y x
+
+The first command calls x first, the second calls y first. The tests
+verify both identifications and their inequality at a generating atom
+in all four signatures. IsoMix identifies the units but leaves this
+choice intact.
+
+### A mixed cut using only products and coproducts
+
+One positive atom X = P A suffices. Form the negative product
+B = X & X and the positive sum S = B + X. Consider
+
+    f = fst       : B → X
+    g = id &&& id : X → B
+    h = lft       : B → S
+
+There are no explicit shifts, generating arrows or units here.
+The diagonal law still gives g • f = f &&& f. Nevertheless
+
+    (h ◦ g) • f  ≠  h ◦ (g • f).
+
+To see why, put U = D A + D A. Then B = N Uᵒᵖ and S = P (D U + A).
+The command inputs are x : D U and y : D (D U + A). Write L and R
+for the two tags. In continuation notation the three commands are
+
+    f x k = x (L k)
+    g a u = case u of { L k → k a | R k → k a }
+    h b y = y (L b)
+
+A positive cut passes a continuation to its left operand. A negative
+cut passes a consumer to its right operand. Substitution gives
+
+    ((h ◦ g) • f) x y = x (L (λa. y (L (λu. g a u))))
+    (h ◦ (g • f)) x y = y (L (λu. case u of
+                                     L k → x (L k)
+                                     R k → x (L k)))
+
+In the first command x chooses whether to supply an a before y
+receives the left tag. In the second y receives that tag before
+either branch asks x for an a. For example, with Boolean answers
+in sets, let x always answer True and y always answer False.
+This separates the two commands in Dialogue.
+
+The distinction also survives IsoMix. In the first command the
+call to y captures a through the two branches of g. In the second
+the call to x uses the local k of each branch. Neither call can
+factor out of its binder. There are no empty tables. Thus the
+[ordinary factoring rules](Duploid/AdditiveIsoMix.md#the-common-factor-law)
+leave different outer calls.
+
+[PolarisedNorm.hs](Duploid/PolarisedNorm.hs) checks this inequality,
+its dual with a codiagonal, and variants with the unique map to
+the terminal object or from the initial object, in both additive
+signatures. The unit tests also check the corresponding uniqueness
+equations before comparing the bracketings.
+
+The obstruction is precisely a PN rotation. The first arrow is a
+linear projection, while the last is a thunkable injection. The
+sufficient conditions for the missing rotation run the other way
+round, requiring a thunkable first arrow or a linear last arrow.
+The NN, NP and PP rotations remain valid.
+
+Consequently interpreting the ordinary bicartesian generators by
+these duploid operations does not descend to bicartesian arrows.
+Even before saturation, forgetting the bracketing would identify
+two distinct commands. This argument concerns the mixed duploid.
+Products in C and coproducts in V still obey their ordinary laws.
+
+### The Blass problem and polarised strategies
+
+There is a published version of this very example. See Clairambault,
+[A Tale of Additives and Concurrency in Game Semantics, §2.2, Figure 2](https://pageperso.lis-lab.fr/pierre.clairambault/papers/mall.pdf#page=6).
+Read the sequents as arrows by dualising the left formula. The two
+cut trees use the same path
+
+    ⊥ & 1  —snd→  1  —diag→  1 & 1  —rgt→  1 + (1 & 1).
+
+Here 1 is the tensor unit and ⊥ its negative counterpart. The paper
+compares sequential Blass strategies. Our test `figure2Commutes`
+interprets the path in the induced duploid with implicit shifts.
+These are different constructions with the same competition between
+a visible action on the left and one on the right. Composition in
+the underlying dialogue category remains associative.
+
+The following are results of [our tests](Duploid/PolarisedNorm.hs).
+The last three rows use the left projection and injection above.
+
+| Do the bracketings agree? | Dialogue | IsoMix |
+| --- | --- | --- |
+| Figure 2 | no | yes |
+| A = I | no | yes |
+| A = I + I | no | no |
+| A a generating atom | no | no |
+
+For A = I in IsoMix, both the payload A and its consumer D A
+are units. The call to y can move out past the binder for a.
+Conversely the call to x is the same in both alternatives and
+uses no non-unit local port. Both orders factor to the same two
+independent calls. With A = I + I the received tag affects what
+the continuation is given, so that factoring step fails. This
+gives an atom-free test that still distinguishes order in IsoMix.
+
+#### What the literature supplies
+
+* Laurent and Tortora de Falco's
+  [Slicing polarized additive normalization](https://perso.ens-lyon.fr/olivier.laurent/slice.pdf)
+  gives polarised sliced proof nets. Its injectivity theorem concerns
+  the fragment corresponding to simply typed lambda calculus with
+  pairing. It does not settle equality for our two signatures.
+* [Clairambault, §§4.2–4.4 and Appendix B](https://pageperso.lis-lab.fr/pierre.clairambault/papers/mall.pdf#page=23)
+  gives a more direct comparison. Moving negative formulas across the
+  turnstile presents MALLP as multiplicative additive tensorial logic,
+  with D A = ↓(A⊥). This is exactly where the distinction between
+  changing sides and applying D matters. In his arenas, sums take
+  disjoint alternatives, tensor pairs initial choices and 0 has none.
+  Compare the input rows of [Rows.hs](Duploid/Rows.hs).
+  Theorem 27 omits additive units. Figure 9 explains why ordinary
+  exhaustivity fails under decomposition with units, and Theorem 41
+  uses local exhaustivity to obtain full completeness with units.
+
+Full completeness gives definability of strategies. A correspondence
+with our equality would also require proving that the translation
+reflects equality. The displayed MALLP grammar has no generating atoms,
+and no IsoMix equation is assumed. The first comparison to make is
+therefore on atom-free Dialogue, retaining shifts and additive units.
+In particular, test what happens to the captured context of an empty
+table when passing to strategies. The subsequent relational collapse
+in the paper forgets shifts and is a different target.
 
 ## Deriving the double-negation comparisons
 
@@ -1529,8 +1819,10 @@ application directly on the intrinsic syntax.
     compose :: Ob x => Term sig x y -> Term sig y a -> Term sig x a
     send    :: (Ob x, Ob y) => Term sig x (Dual a) -> Term sig y a -> Body sig (x ** y)
 
-Sub sig x y supplies ports of y using exactly the context x. Same leaves
-a whole block untouched. Nil and Atom carry their usage witnesses.
+Sub t x y supplies ports of y using exactly the context x. Here t is
+`Term sig`. The additive forms use the same machinery with `Val sig`.
+Same leaves a whole block untouched. Nil and Atom carry their usage
+witnesses.
 Closure holds the consumer term including its binder.
 Pair combines two substitutions with a polymorphic operation Divide.
 Given a split requested from each child, Divide regroups the four
@@ -1543,7 +1835,7 @@ pieces into the two requested results. Two implementations suffice.
 
 The central operation is
 
-    pull :: Sub sig x y -> Split y a b -> Divided sig x a b
+    pull :: Sub t x y -> Split y a b -> Divided t x a b
 
 The result contains a split of x and two substitutions with targets
 a and b. A closure goes entirely to the side requesting it. To prune
@@ -2014,6 +2306,260 @@ Consequently `syntax f = Just (direct f)` at fixed endpoints, and
 equality of wirings, equality of focused tuples and equality in the
 structural quotient coincide. This last argument only needs the
 history-independent strategies constructed here.
+
+## Multiplicative IsoMix
+
+This section describes the single-row fragment. The same evaluator
+handles [binary sums](Duploid/AdditiveIsoMix.md#application-and-factoring-for-binary-sums)
+by factoring the calls common to all alternatives. With zero, [a separate finite quotient](Duploid/AdditiveIsoMix.md#a-finite-decision-procedure-with-zero)
+accounts for commands hidden by empty tables. Both fragments now use
+the same [intrinsic representation](Duploid/AdditiveIsoMix.md#intrinsic-isomix-arrows)
+in the typed experiment.
+
+[IsoMix.hs](Duploid/IsoMix.hs) experiments with the free symmetric
+monoidal dialogue category on objects with a chosen isomorphism
+ε : D I → I. It leaves the plain dialogue normaliser unchanged.
+We can now use ε after evaluation and ε⁻¹ before currying. Thus we
+work directly with the bijection
+
+    K(X ⊗ A, I) ≅ K(X, D A).
+
+Write C for this currying operation. We need neither a general
+internal hom nor an inverse to double-negation introduction.
+
+### What disappears
+
+Remove I from tensors recursively. Whenever a block A reduces to
+the empty block, D A reduces to the empty block too, by applying D
+to the block isomorphism and using ε. This includes D (D I).
+In particular there is no special port for the answer type.
+
+A computation X → I still has to account for X. Its **output tuple**
+is empty. It can have any number of independent calls. For example,
+tensor two evaluations D A ⊗ A → I and compose with the unitor.
+Swapping the two complete input blocks preserves this arrow by
+naturality of symmetry and coherence at I. Each evaluation survives.
+More generally tensoring calls and contracting the units gives
+an unordered family after transporting along the input shuffle.
+Repeated scalar generators I → I retain multiplicity.
+
+### Where a call belongs
+
+For p : X → I and q : Y ⊗ A → I we have, up to associators,
+
+    C(λ_I ∘ (p ⊗ q)) = λ_{D A} ∘ (p ⊗ C(q)).
+
+Here λ is the left unitor. Both sides are C(q) precomposed with
+λ_Y ∘ (p ⊗ id_Y), by naturality of currying in the context. So a
+call independent of a binder can always move outside it. Similarly
+a call beside an argument moves outside the enclosing evaluation by
+interchange and naturality of the unitor.
+
+This suggests the following candidate normal form at fixed endpoints.
+
+    result   = ordered tuple of values, multiset of calls
+    value    = atomic wire | λblock. multiset of calls
+    call     = head applied to an ordered tuple of values
+
+Each port occurs exactly once. A binder introduces a nonempty block.
+Every call immediately inside it uses at least one of its ports,
+possibly deep in a nested argument. Opening a binder over several
+ports can therefore expose several independent calls. Commands are
+the empty-tuple case of results. An individual call still has a head.
+
+### Two orders that really differ
+
+Take h : D³ A and k : D² A. Both expressions below are structural
+arrows D³ A ⊗ D² A → I.
+
+    h(k)
+    k(λx. h(λy. y(x)))
+
+The second restricts h along A → D² A before applying k. In the
+first expression, η-expanding k gives h(λy. k(λx. y(x))).
+Both expressions link the same atomic occurrences. The dependency
+through the inner argument prevents either inner call from escaping.
+
+Here is a finite separating interpretation. Take modules over
+R = 𝔽₂[u,v]/(u²,uv,v²) with tensor over R, unit R and D M = Hom_R(M,R).
+Currying a bilinear pairing gives the required dialogue bijection,
+and evaluating a linear map R → R at 1 gives ε, with inverse sending
+r to multiplication by r.
+
+Let V = (u,v) and A = R/V. The elements annihilated by V are exactly
+V, since multiplying by u detects the constant coefficient. Thus a
+linear map A → R is determined by the image of 1 in V. More generally
+for any module killed by V the maps to R are precisely the 𝔽₂-linear
+maps to V. Consequently
+
+    D A   = V
+    D² A  = End(V)
+    D³ A  = Hom(End(V), V)
+
+where the last two spaces are over 𝔽₂. Double-negation introduction
+sends 1 to the identity matrix. In the basis (u,v), take k to swap
+the basis vectors and h to send a matrix M to M₁₁ u. Then
+
+    h(k)       = 0
+    k(h(id_V)) = k(u) = v.
+
+So identifying the units alone cannot identify these two orders.
+An atomic matching alone loses information even without generators.
+
+### Implementation and limits
+
+`direct` folds structural FREE arrows into a typed evaluator.
+Reflection supplies fresh wires and consumers. Quotation applies a
+consumer to a fresh argument block, partitions its calls by dependence
+on that block, then abstracts the local slots. For a block of width
+zero it runs the computation and emits no binder. Conversely a
+reflected consumer of such a block must still run the argument's
+computations. Sorting takes place after local names become bound
+indices, so the order depends only on the final syntax.
+
+The standard law tests also use opaque commands to generate examples.
+The evaluator is typed, while the quoted syntax erases types and
+linearity witnesses. The finite model separates a particular pair.
+[Composition of structural IsoMix arrows](Duploid/IsoMixComposition.md)
+gives the normalisation and readback argument for the structural
+fragment. The opaque test operations are outside its scope.
+
+### Games, scopes and canonical proof nets
+
+Which part of an interaction survives as an observable dependency?
+The answer depends on what counts as an event.
+
+* [Melliès, Game semantics in string diagrams](https://www.irif.fr/~mellies/tensorial-logic/1-game-semantics-in-string-diagrams.pdf)
+  gives the free dialogue category. Its opening move for D I distinguishes
+  two objects that IsoMix makes isomorphic.
+* [Castellan, Clairambault, Rideau and Winskel, Games and Strategies as Event Structures](https://arxiv.org/abs/1604.04390)
+  gives a compact closed category. Taking its compact dual as D
+  would make double negation invertible and lose our two orders.
+  This objection concerns that choice of dual. Event structures
+  themselves are a more general technique.
+* [Murawski and Ong, Exhausting strategies, joker games and full completeness for IMLL with Unit](https://doi.org/10.1016/S0304-3975(01)00244-4)
+  study the free symmetric monoidal closed category, treating the
+  unit as a special move. There is a reason to look at precisely
+  this logic, even though we only have negation.
+
+#### Why intuitionistic multiplicative linear logic with unit applies
+
+Translate D A to A ⊸ I. This preserves the IsoMix operations by
+currying, evaluation and the canonical isomorphism (I ⊸ I) ≅ I.
+Here is an argument that the translation reflects equality on our
+structural arrows. Take K to be the small free IsoMix dialogue
+category. In presheaves on K with
+[Day convolution](https://ncatlab.org/nlab/show/Day%2Bconvolution),
+Yoneda is fully faithful and strong symmetric monoidal. At each X,
+
+    [y A, y I](X) ≅ Nat(y X ⊗ y A, y I)
+                  ≅ K(X ⊗ A, I)
+                  ≅ K(X, D A) = y(D A)(X).
+
+The last bijection uses the chosen ε, so the comparison intertwines
+evaluation and the choice of unit isomorphism. The representation
+also fixes currying. Thus we can interpret the whole closed calculus
+in presheaves and recover the Yoneda image on our fragment, up to
+these object isomorphisms. An equality proved there in the free
+closed calculus must already hold in K. Conversely every IsoMix
+equation holds in the closed calculus under this translation.
+This argument imposes no extra closed structure on K.
+
+For objects in the translated grammar, cut elimination also gives
+a route back on arrows. In a cut-free sequent proof all implications
+are subformulas of the boundary, hence have codomain I. Right
+introduction is our currying. Left introduction evaluates a consumer
+on the argument supplied by the first premise and passes the resulting
+unit to the second premise. Tensor, exchange and unit need only the
+monoidal structure. This argument is specific to the structural
+signature. It does not yet account for equations on generators.
+
+#### What the jumps record
+
+[Acclavio, Heijltjes and Hughes, Canonical Proof Nets for Intuitionistic Multiplicative Linear Logic](https://arxiv.org/pdf/2611.24235)
+give a directed test (Definitions 3.6 and 3.8), unique maximal
+extension of a correct linking (Theorem 4.6) and canonicity for
+independent rule permutations (Theorem 4.9). Their §6 discusses
+the same triple-negation distinction as above. The following
+specialisation to our syntax is our argument.
+
+First normalise the object boundary up to unitors and D I ≅ I.
+Use the empty antecedent for an empty source. Retain the I on
+the right of every remaining A ⊸ I. Give the conclusion positive
+sign and the assumptions negative sign. A domain flips sign.
+
+| Occurrence | Reading in the evaluator |
+| --- | --- |
+| Negative atom linked to a positive atom | Wire from a slot to its use |
+| Negative A ⊸ I | Call head with an ordered argument block |
+| Its negative I | One jump specifying where the call belongs |
+| Positive A ⊸ I | Binder introducing its domain ports |
+| Its positive I | Scope of the binder's body |
+| Root of the conclusion | Scope of the outer calls |
+
+The graph follows a wire from its source to its use. Positive tensor
+joins paths and negative tensor branches. A call routes its argument
+to its result unit, then follows the jump. A binder routes its body
+unit out through the implication. Its domain starts a separate path
+for each bound port. Correctness requires acyclicity, reachability of
+the conclusion and, for each binder, passage through its body unit
+on **every** maximal path from its domain.
+
+A jump can slide along an outgoing graph edge when correctness
+survives. At a maximal linking it cannot end at a negative node
+(Remark 4.4). A positive node other than the conclusion or a body
+unit has one outgoing edge and no scope check requires visiting
+that node, so a jump can slide past it. Thus only the scopes in
+the table remain. In particular multiple jumps can land on the
+same unit. There is no ordering among them.
+
+A jump to a body unit can move one step further exactly when no
+port of that binder reaches the jump's source. Moving it skips
+only that unit, which is exactly the required checkpoint for this
+binder. In the reduced grammar a port's path follows its unique
+use and then the enclosing calls and binders. This explains why
+the code tests for a free occurrence *anywhere* in a call, even
+inside a callback. It also suggests the inverse. Start at the
+conclusion, recover ordered values from the formula, and at each
+scope collect the calls whose jumps end there. Recursively read
+their argument formulas. The path condition puts each use in scope,
+and maximality keeps a call inside only if it uses that binder.
+
+#### Why hiding alone can give too much order
+
+Suppose a single event represents the invocation of a consumer w
+of two blocks. Write the blocks as u and v, each of type D A ⊗ A,
+and let e evaluate such a pair.
+
+    w = λ(u,v). (e(u) ∥ e(v))
+    f = λu. w(u,v)                    -- v supplied from outside
+      = λu. (e(u) ∥ e(v))
+      = (λu. e(u)) ∥ e(v).
+
+If the opening of u precedes the invocation of w, and that invocation
+precedes both calls, restricting the transitive order to the visible
+events still orders the opening of u before e(v). The last equality
+shows why this dependency is spurious. For the restriction operation
+compare [A Tale of Additives and Concurrency, §3.2.1](https://pageperso.lis-lab.fr/pierre.clairambault/papers/mall.pdf).
+This rules out that particular assignment of events and hiding.
+It leaves open a finer-grained game presentation. In net terms the
+cut removes a shared binder and we have to maximise jumps again.
+
+#### Checks and composition
+
+[IsoMixNets.hs](Duploid/IsoMixNets.hs) enumerates atomic bijections
+and every possible jump target, checks correctness, and discards
+any net admitting a correct one-edge extension. Independently it
+tries only scope targets, reads the syntax, and checks scoping,
+coverage and dependence. The two sets of linkings agree for all
+2,055 pairs of reduced ordered forests with one atom label and up
+to seven atom and negation nodes in total. The oracle also compares
+whole sets of readbacks with explicit FREE terms for the three
+examples in the tests. This is a bounded check of the representation.
+[The composition proof](Duploid/IsoMixComposition.md) relates direct
+evaluation to substitution, then to cut elimination and maximal
+extension. It explains why we may delay extension to the end and
+how the graph comparison checks actual composites of FREE arrows.
 
 ## From polarised edges to one-sided commands
 

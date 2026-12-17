@@ -2,7 +2,7 @@
 
 -- | The structural dialogue fragment interpreted directly in eta-long
 -- focused terms. Only the smart constructors below produce arrows.
-module Examples.Duploid.Focused (Syntax, direct) where
+module Examples.Duploid.Focused (Syntax, NoArrows, direct) where
 
 import Examples.Duploid.Hereditary (Call (..), Term (..), compose)
 import GHC.TypeLits (Symbol)

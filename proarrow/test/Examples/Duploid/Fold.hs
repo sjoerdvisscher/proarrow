@@ -22,7 +22,7 @@ type Assignment (f :: Symbol +-> k) sig =
 -- Interpret the stable partition in the target. Each branch groups
 -- the two left outputs together and the two right outputs together.
 route
-  :: forall {k} (f :: Symbol +-> k) x l r
+  :: forall {k} (f :: Symbol +-> k) (x :: Syntax) l r
    . (Dialogue k, Representable f)
   => Split x l r -> Lower f x ~> (Lower f l ** Lower f r)
 route Zero = leftUnitorInv

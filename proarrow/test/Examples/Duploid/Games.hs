@@ -12,17 +12,16 @@ import Examples.Duploid.CutEquations qualified as Cuts
 import Examples.Duploid.Dialogue (H (Pairing))
 import Examples.Duploid.Focused (Syntax, direct)
 import Examples.Duploid.Hereditary qualified as H
+import Examples.Duploid.Layout (Layout (..), Partition (..), partitionInputs)
 import Examples.Duploid.Multiplicative qualified as Multi
 import Examples.Duploid.Normal (Form)
 import Examples.Duploid.Substitution qualified as Sub
 import Examples.Duploid.Typed
   ( Command
   , Head (..)
-  , Joined (..)
   , Merge (..)
   , Ports (..)
   , Regroup (..)
-  , Size (..)
   , Split (..)
   , Term (..)
   , Value
@@ -32,7 +31,6 @@ import Examples.Duploid.Typed
   , erase
   , expose
   , interchange
-  , joinBlocks
   , number
   , regroup
   , routing
@@ -259,11 +257,7 @@ agrees arena = all verify (permutations ps)
     rounds _ = error "odd play"
 
 -- Keep the original occurrence names when an input changes context.
-data Shape (a :: Syntax) where
-  Empty :: Shape Unit
-  Label :: (KnownSymbol s) => Move -> Proxy s -> Shape (EMB s)
-  Neg :: (Ob a) => Move -> Shape a -> Shape (Dual a)
-  Pair :: (Ob a, Ob b) => Shape a -> Shape b -> Shape (a ** b)
+type Shape (a :: Syntax) = Layout Move a
 
 class (Form a, Arena (Lower (Rep AsGame) a)) => KnownShape (a :: Syntax) where
   shape :: (Int -> [Int] -> Move) -> Shape a
@@ -297,35 +291,6 @@ rootsOf Empty = []
 rootsOf (Pair a b) = rootsOf a ++ rootsOf b
 rootsOf (Label m _) = [m]
 rootsOf (Neg m _) = [m]
-
--- Each input occurrence contributes one choice. Packing results only
--- records whether either child has become empty.
-data Partition a where
-  Partition :: (Ob x, Ob y) => Shape x -> Shape y -> Split a x y -> Partition a
-
-data Packed a b where
-  Packed :: (Ob x) => Shape x -> Merge a b x -> Packed a b
-
-size :: (Ob x) => Shape x -> Size x
-size Empty = EmptyBlock
-size Label{} = Nonempty
-size Neg{} = Nonempty
-size Pair{} = Nonempty
-
-pack :: (Ob a, Ob b) => Shape a -> Shape b -> Packed a b
-pack a b = case joinBlocks (size a) (size b) of
-  Joined _ SkipL -> Packed b SkipL
-  Joined _ SkipR -> Packed a SkipR
-  Joined _ Keep -> Packed (Pair a b) Keep
-
-partitionInputs :: forall a. (Ob a) => (Move -> Bool) -> Shape a -> Partition a
-partitionInputs choose (Pair a b) =
-  case (partitionInputs choose a, partitionInputs choose b) of
-    (Partition x y f, Partition z w g) -> case (pack x z, pack y w) of
-      (Packed l h, Packed r k) -> Partition l r (Branch f g h k)
-partitionInputs _ Empty = Partition Empty Empty Zero
-partitionInputs choose a@(Label m _) = if choose m then Partition a Empty L else Partition Empty a R
-partitionInputs choose a@(Neg m _) = if choose m then Partition a Empty L else Partition Empty a R
 
 -- Forget game addresses at readback. The routing proofs determine every
 -- free and bound occurrence, including repeated ports of the same type.

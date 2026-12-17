@@ -7,32 +7,36 @@ module Examples.Duploid.Typed where
 
 import Data.Kind (Type)
 import Data.Type.Equality ((:~:) (Refl))
-import Examples.Duploid.Focused (Syntax)
+import Examples.Duploid.Focused (NoArrows, Syntax)
 import Examples.Duploid.Hereditary qualified as H
 import Proarrow.Category.Instance.Free (FREE (..), Free)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), UnitF, swapInner)
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, UnitF, swapInner)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), DualF)
 import Proarrow.Core (CategoryOf (..), Promonad (..))
 import Prelude hiding (id, (**), (.))
 
+-- Allow object formers beyond the multiplicative dialogue fragment.
+-- The rows presented to Split still contain only units, pairs and ports.
+type Tree cs = FREE (Monoidal ': SymMonoidal ': Dialogue ': cs) NoArrows
+
 -- A stable split on a tensor tree. Unit has no choice and every port
 -- has exactly one choice. The two outputs inherit the input bracketing
 -- after pruning empty branches, including the case of two empty inputs.
-type family IsUnit (x :: Syntax) :: Bool where
+type family IsUnit (x :: Tree cs) :: Bool where
   IsUnit UnitF = True
   IsUnit x = False
 
-type family IsPort (x :: Syntax) :: Bool where
+type family IsPort (x :: Tree cs) :: Bool where
   IsPort (EMB s) = True
   IsPort (DualF a) = True
   IsPort x = False
 
-data Merge (a :: Syntax) (b :: Syntax) (c :: Syntax) where
+data Merge (a :: Tree cs) (b :: Tree cs) (c :: Tree cs) where
   SkipL :: Merge Unit b b
   SkipR :: (IsUnit a ~ False) => Merge a Unit a
   Keep :: (IsUnit a ~ False, IsUnit b ~ False) => Merge a b (a ** b)
 
-data Split (x :: Syntax) (l :: Syntax) (r :: Syntax) where
+data Split (x :: Tree cs) (l :: Tree cs) (r :: Tree cs) where
   Zero :: Split Unit Unit Unit
   L :: (Ob a, IsUnit a ~ False, IsPort a ~ True) => Split a a Unit
   R :: (Ob a, IsUnit a ~ False, IsPort a ~ True) => Split a Unit a
@@ -55,7 +59,7 @@ data Term (sig :: Syntax -> Type) (x :: Syntax) (a :: Syntax) where
 
 -- A bound head consumes a port. A named head takes no input
 -- from the context, leaving every port for the argument.
-data Head (sig :: Syntax -> Type) (h :: Syntax) (b :: Syntax) where
+data Head (sig :: Tree cs -> Type) (h :: Tree cs) (b :: Tree cs) where
   Bound :: Head sig (Dual b) b
   Named :: sig b -> Head sig Unit b
 
@@ -67,7 +71,7 @@ structural (MuTilde Bound f args) = MuTilde Bound f (structural args)
 
 -- An environment has exactly the leaves of its context. Dual introduces
 -- one consumer regardless of the size of its argument block.
-data Ports (x :: Syntax) v where
+data Ports (x :: Tree cs) v where
   None :: Ports Unit v
   Port :: (IsPort x ~ True) => v -> Ports x v
   Fork :: Ports a v -> Ports b v -> Ports (a ** b) v
@@ -120,12 +124,12 @@ layout L = Port ()
 layout R = Port ()
 layout (Branch p q _ _) = Fork (layout p) (layout q)
 
-joining :: (Ob a, Ob b) => Merge a b c -> Free (a ** b) c
+joining :: (Ob (a :: Tree cs), Ob b) => Merge a b c -> Free (a ** b) c
 joining SkipL = leftUnitor
 joining SkipR = rightUnitor
 joining Keep = id
 
-routing :: Split x l r -> Free x (l ** r)
+routing :: Split (x :: Tree cs) l r -> Free x (l ** r)
 routing Zero = leftUnitorInv
 routing L = rightUnitorInv
 routing R = leftUnitorInv
@@ -158,7 +162,7 @@ abstract (MuTilde h p v) = MuTilde h (dropRight p) v
 
 -- Evidence for pruning. Every output of a split is either the empty
 -- block or a block with at least one leaf.
-data Size (x :: Syntax) where
+data Size (x :: Tree cs) where
   EmptyBlock :: Size Unit
   Nonempty :: (Ob a, IsUnit a ~ False) => Size a
 
@@ -256,7 +260,7 @@ sameSplit (Branch f g h k) (Branch p q m n) = do
   pure (sameMerge h m, sameMerge k n)
 sameSplit _ _ = Nothing
 
-type Match (sig :: Syntax -> Type) = forall a b. sig a -> sig b -> Maybe (a :~: b)
+type Match (sig :: Tree cs -> Type) = forall a b. sig a -> sig b -> Maybe (a :~: b)
 
 equal :: Match sig -> Term sig x a -> Term sig x a -> Bool
 equal _ Variable{} Variable{} = True

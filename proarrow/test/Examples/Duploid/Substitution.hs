@@ -1,9 +1,28 @@
 -- | Hereditary substitution on typed normal forms.
-module Examples.Duploid.Substitution (compose, send, Sub (Same, Symbol), closedLeft, subst, Packed (..), pack, flipSplit, clean, Adjacent (..), beside) where
+module Examples.Duploid.Substitution
+  ( compose
+  , send
+  , Sub (..)
+  , Divided (..)
+  , pull
+  , parallel
+  , unit
+  , whole
+  , everything
+  , Trim (..)
+  , trim
+  , closedLeft
+  , subst
+  , Packed (..)
+  , Pack (..)
+  , flipSplit
+  , clean
+  , Adjacent (..)
+  , beside
+  ) where
 
 import Data.Kind (Type)
 import Data.Type.Equality ((:~:) (Refl))
-import Examples.Duploid.Focused (Syntax)
 import Examples.Duploid.Typed
 import Proarrow.Category.Instance.Free (FREE (..))
 import Proarrow.Category.Monoidal (Monoidal (..))
@@ -13,7 +32,7 @@ import Prelude (Bool (..), ($), type (~))
 
 -- Splits prune empty factors. On an already pruned tree, putting
 -- everything on one side leaves that side literally unchanged.
-data Clean (x :: Syntax) where
+data Clean (x :: Tree cs) where
   Empty :: Clean Unit
   Leaf :: (IsPort x ~ 'True, IsUnit x ~ 'False, Ob x) => Clean x
   Node :: (IsUnit a ~ 'False, IsUnit b ~ 'False, Ob a, Ob b) => Clean a -> Clean b -> Clean (a ** b)
@@ -60,29 +79,34 @@ trim (Branch f g h k) = case (trim f, trim g) of
 
 -- Tensor premises must have pruned inputs. Only the outer split
 -- changes, even for a closure, where the bound block stays intact.
-data Packed sig x a where
-  Packed :: (Ob z) => Split x z Unit -> Term sig z a -> Packed sig x a
+data Packed (t :: Tree cs -> Tree cs -> Type) x a where
+  Packed :: (Ob z) => Split x z Unit -> t z a -> Packed t x a
 
-pack :: Term sig x a -> Packed sig x a
-pack (Variable f) = case trim f of Trim i p -> Packed i (Variable p)
-pack (Trivial f) = Packed f (Trivial Zero)
-pack (Together f l r) = case trim f of Trim i p -> Packed i (Together p l r)
-pack (MuTilde hd (Branch f g h k) v) = case trim f of
-  Trim i p -> Packed i (MuTilde hd (Branch p g h k) v)
+class Pack (t :: Tree cs -> Tree cs -> Type) where
+  type Symbols t :: Tree cs -> Type
+  pack :: t x a -> Packed t x a
+
+instance Pack (Term sig) where
+  type Symbols (Term sig) = sig
+  pack (Variable f) = case trim f of Trim i p -> Packed i (Variable p)
+  pack (Trivial f) = Packed f (Trivial Zero)
+  pack (Together f l r) = case trim f of Trim i p -> Packed i (Together p l r)
+  pack (MuTilde hd (Branch f g h k) v) = case trim f of
+    Trim i p -> Packed i (MuTilde hd (Branch p g h k) v)
 
 -- A pair of substitutions may have interleaved sources (a cut), or
 -- adjacent ones (going under a binder). Only their split action differs.
 type Divide x y z = forall a b c d. Split y a b -> Split z c d -> Regroup x a b c d
 
-data Sub (sig :: Syntax -> Type) (x :: Syntax) (a :: Syntax) where
-  Same :: Sub sig x x
-  Nil :: Split x Unit Unit -> Sub sig x Unit
-  Atom :: (Ob (EMB s :: Syntax)) => Split x (EMB s) Unit -> Sub sig x (EMB s)
-  Symbol :: sig a -> Sub sig Unit (Dual a)
-  Closure :: Term sig x (Dual a) -> Sub sig x (Dual a)
-  Pair :: Divide x y z -> Sub sig y a -> Sub sig z b -> Sub sig x (a ** b)
+data Sub (t :: Tree cs -> Tree cs -> Type) (x :: Tree cs) (a :: Tree cs) where
+  Same :: Sub t x x
+  Nil :: Split x Unit Unit -> Sub t x Unit
+  Atom :: (Ob (EMB s :: Tree cs)) => Split x (EMB s) Unit -> Sub (t :: Tree cs -> Tree cs -> Type) x (EMB s)
+  Symbol :: Symbols t a -> Sub t Unit (Dual a)
+  Closure :: (Pack t) => t x (Dual a) -> Sub t x (Dual a)
+  Pair :: Divide x y z -> Sub t y a -> Sub t z b -> Sub t x (a ** b)
 
-supply :: Term sig x a -> Sub sig x a
+supply :: Term sig x a -> Sub (Term sig) x a
 supply (Trivial f) = Nil f
 supply (Variable f) = Atom f
 supply t@MuTilde{} = Closure t
@@ -150,7 +174,7 @@ pull (Pair divide l r) (Branch f g h k) = case (pull l f, pull r g) of
     Regroup outer left right -> case clean outer of
       (u, v) -> Divided outer (joinSub u h left a c) (joinSub v k right b d)
 
-subst :: (Ob x) => Sub sig x y -> Term sig y a -> Term sig x a
+subst :: (Ob x) => Sub (Term sig) x y -> Term sig y a -> Term sig x a
 subst env (Variable f) = case pull env f of
   Divided p l r -> case clean p of
     (a, b) -> case unit b r of
@@ -169,7 +193,7 @@ subst env t@MuTilde{} = cut (\p -> p) (parallel env Same) t
 cut
   :: (Ob z, Ob a)
   => (forall l r. Split x l r -> Split (z ** a) l r)
-  -> Sub sig x (y ** b)
+  -> Sub (Term sig) x (y ** b)
   -> Term sig y (Dual b)
   -> Term sig z (Dual a)
 cut finish env (MuTilde hd f args) = case pull env f of

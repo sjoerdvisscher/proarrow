@@ -4,17 +4,27 @@ module Examples.Duploid (test) where
 
 import Data.Proxy (Proxy (..))
 import Data.Set qualified as Set
+import Examples.Duploid.AdditiveCuts qualified as AdditiveCuts
+import Examples.Duploid.AdditiveIsoMix qualified as AdditiveIsoMix
+import Examples.Duploid.Additives qualified as Additives
 import Examples.Duploid.Adjunction
 import Examples.Duploid.Binding qualified as L
 import Examples.Duploid.Comparison qualified as Comparison
 import Examples.Duploid.Dialogue qualified as Dialogue
 import Examples.Duploid.Games qualified as Games
 import Examples.Duploid.Generated qualified as Generated
+import Examples.Duploid.IsoMix qualified as IsoMix
+import Examples.Duploid.IsoMixNets qualified as IsoMixNets
 import Examples.Duploid.Mixed qualified as Mixed
 import Examples.Duploid.Multiplicative qualified as Multi
 import Examples.Duploid.Negation qualified as Neg
+import Examples.Duploid.Norm qualified as Norm
 import Examples.Duploid.Polarised qualified as Polar
+import Examples.Duploid.PolarisedNorm qualified as PolarisedNorm
 import Examples.Duploid.Pole qualified as Pole
+import Examples.Duploid.RowLaws qualified as RowLaws
+import Examples.Duploid.TypedMix qualified as TypedMix
+import Examples.Duploid.ZeroMix qualified as ZeroMix
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude
@@ -326,7 +336,17 @@ test :: TestTree
 test =
   testGroup
     "Duploid"
-    [ Generated.test
+    [ Additives.test
+    , AdditiveCuts.test
+    , AdditiveIsoMix.test
+    , ZeroMix.test
+    , TypedMix.test
+    , Norm.test
+    , PolarisedNorm.test
+    , RowLaws.test
+    , IsoMix.test
+    , IsoMixNets.test
+    , Generated.test
     , Games.test
     , testProperty "double negation comparisons" $ do
         let both f = all f [Neg.Expression, Neg.Pattern]

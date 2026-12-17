@@ -134,7 +134,7 @@ normal (Open slots body) = do
   v <- Games.typed body
   pure (NF (Sub.subst (Sub.closedLeft (symbols slots) Sub.Same) (T.structural v)))
   where
-    symbols :: Slots s x -> Sub.Sub (Operation s) Unit x
+    symbols :: Slots s x -> Sub.Sub (T.Term (Operation s)) Unit x
     symbols Empty = Sub.Same
     symbols (Single e) = Sub.Symbol (Operation e)
     symbols (Both l r) = Sub.closedLeft (symbols l) (symbols r)
