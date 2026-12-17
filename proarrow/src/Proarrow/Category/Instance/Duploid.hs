@@ -12,6 +12,7 @@ import Data.Kind (Constraint)
 import Proarrow.Adjunction (AdjMonad, Adjunction)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), StrongMonoidalCorep, SymMonoidal (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
+import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core
   ( CAT
   , CategoryOf (..)
@@ -27,6 +28,7 @@ import Proarrow.Core
   , type (+->)
   )
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepUniv, withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Representable (CorepStar (..), Representable (..), repUniv, withObRep)
@@ -166,6 +168,16 @@ instance (StrongSymMonAdj adj) => SymMonoidal (DUPLOID adj) where
         withOb2 @_ @(Pos a) @(Pos b) $
           withOb2 @_ @(Pos b) @(Pos a) $
             fromThunkable (swap @_ @(Pos a) @(Pos b))
+
+-- The two representations turn the empty copairing and pairing into
+-- arrows at arbitrary endpoints, just as for the binary operations.
+instance (HasInitialObject p, Adjunction adj) => HasInitialObject (DUPLOID (adj :: n +-> p)) where
+  type InitialObject = P InitialObject
+  initiate @a = withNegOb @a $ withObRep @adj @(Neg a) $ Duploid (tabulate initiate)
+
+instance (HasTerminalObject n, Adjunction adj) => HasTerminalObject (DUPLOID (adj :: n +-> p)) where
+  type TerminalObject = N TerminalObject
+  terminate @a = withPosOb @a $ withObCorep @adj @(Pos a) $ Duploid (cotabulate terminate)
 
 instance (HasBinaryCoproducts p, Adjunction adj) => HasBinaryCoproducts (DUPLOID (adj :: n +-> p)) where
   type a || b = P (Pos a || Pos b)
