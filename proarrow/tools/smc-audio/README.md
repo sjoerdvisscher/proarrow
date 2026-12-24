@@ -13,8 +13,10 @@ The program is the feedback connection itself:
 
 ```haskell
 echoWith mix delay = proc @(F a) @(F a) \input -> SMC.do
-  rec output <- mix -< (input, delay -< output)
-  returnA -< output
+  rec output <- SMC.do
+        wet <- delay -< output
+        mix -< (input, wet)
+  output
 ```
 
 `mix` adds the input to half of the delayed output. `delay` stores 0.3 seconds of audio,

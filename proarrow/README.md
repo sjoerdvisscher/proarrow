@@ -14,7 +14,7 @@ and string diagrams. Choose a starting point:
   string diagrams, and tensor networks, and why contraction order matters.
 - [Programming with monoidal categories](https://github.com/sjoerdvisscher/proarrow/wiki/Programming-with-monoidal-categories):
   build quantum circuits and audio feedback with `Proarrow.Tools.SMC`, then explore traces,
-  functions, copying, and duals.
+  functions, copying, and duals. See also [SMC on one page](SMC.md).
 - [A clocked digital circuit](https://github.com/sjoerdvisscher/proarrow/wiki/A-clocked-digital-circuit):
   follow a four-bit counter from named wires to gates, simulated waveforms, and Verilog.
 - [From a build pipeline to a parallel schedule](https://github.com/sjoerdvisscher/proarrow/wiki/From-a-build-pipeline-to-a-parallel-schedule):

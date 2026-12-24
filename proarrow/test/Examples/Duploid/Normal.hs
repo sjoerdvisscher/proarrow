@@ -89,7 +89,7 @@ command e = case pack (eta @a) of
 
 -- The two endpoints determine the single input block of a command.
 -- A negative source or a positive target contributes a consumer.
-type Polar sig = DUPLOID (Pole (Forms sig))
+type Polar sig = DUPLOID (Pole @(Forms sig))
 type Positive sig a = P (Fm a) :: Polar sig
 type Negative sig a = N (OP (Fm a)) :: Polar sig
 type Boundary (x :: Polar sig) (y :: Polar sig) = UN Fm (Pos x) ** UN Fm (UN OP (Neg y))

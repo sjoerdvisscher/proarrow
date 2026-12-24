@@ -10,8 +10,9 @@ import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Tensor)
 import Proarrow.Category.Monoidal.Closed (Closed (..), curry, uncurry)
 import Proarrow.Category.Monoidal.Coclosed (Coclosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..), firstViaSwap)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), Coprod (..), HasBinaryCoproducts (..), HasCoproducts)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..))
 import Proarrow.Profunctor.Representable (Representable (..))
@@ -36,6 +37,11 @@ instance Representable (Cont (r :: Type)) where
   index (Cont f) a k = f k a
   tabulate g = Cont \k a -> g a k
   repMap f c k = c (k . f)
+
+instance Freyd (Cont (r :: Type))
+
+instance Strong RightTensor (Cont (r :: Type)) where
+  act @(R x) = firstViaSwap @x
 
 instance Strong Tensor (Cont (r :: Type)) where
   act (Cont yrxy) = Cont \byr -> uncurry (yrxy . curry byr)

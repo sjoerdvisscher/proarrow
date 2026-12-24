@@ -16,7 +16,6 @@ import Proarrow.Category.Monoidal
   , leftUnitorInvWith
   , leftUnitorWith
   , second
-  , swap'
   , swapInner
   , unitObj
   )
@@ -24,8 +23,9 @@ import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), combineDual
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Distributive (Traversable (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), expSA)
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, tgt, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
@@ -89,6 +89,13 @@ instance (Comonoid (w :: k), Monoidal k) => Procomonad (Writer w :: k +-> k) whe
   proextract (Writer f) = leftUnitorWith (counit @w) . f
   produplicate (Writer @b f) = Writer (associator @k @w @w @b . first @b (comult @w) . f) :.: Writer id \\ f
 
+instance (Monoid (w :: k), SymMonoidal k) => Freyd (Writer w :: k +-> k)
+
+instance (Ob (w :: k), Monoidal k) => Strong RightTensor (Writer w :: k +-> k) where
+  act @(R a) @_ @y (Writer g) =
+    withOb2 @k @y @a $
+      Writer (associator @k @w @y @a . (g ** obj @a))
+
 instance (Ob (w :: k), SymMonoidal k) => Strong Tensor (Writer w :: k +-> k) where
   act @b @_ @y (Writer g) =
     withOb2 @k @b @y $
@@ -97,17 +104,9 @@ instance (Ob (w :: k), SymMonoidal k) => Strong Tensor (Writer w :: k +-> k) whe
 -- | This is only premonoidal, not monoidal, unless the monoid is commutative.
 instance (Monoid (w :: k), SymMonoidal k) => MonoidalProfunctor (Writer w :: k +-> k) where
   one = id \\ unitObj @k
-  Writer @x2 @x1 f ** Writer @y2 @y1 g =
-    f //
-      g //
-        withOb2 @_ @x1 @y1 $
-          withOb2 @_ @x2 @y2 $
-            Writer
-              ( associator @k @w @x2 @y2
-                  . first @y2 (first @x2 (mappend @w) . associatorInv @k @w @w @x2 . swap' f (obj @w))
-                  . associatorInv @k @x1 @w @y2
-                  . second @x1 g
-              )
+  Writer @b f ** Writer @d g =
+    withOb2 @k @b @d $
+      Writer (first @(b ** d) (mappend @w) . swapInner @w @b @w @d . (f ** g))
 
 -- | A version of traverse specialized to `Writer`, with fewer requirements on @p@.
 traverseWriter :: forall {k} p (w :: k). (Strong Tensor p, Ob w) => Writer w :.: p :~> p :.: Writer w
@@ -148,8 +147,14 @@ deriving newtype instance (Corepresentable p, Ob (w :: k), CompactClosed k) => C
 deriving newtype instance (MonoidalProfunctor p, Monoid (w :: k), SymMonoidal k) => MonoidalProfunctor (WriterT w p)
 deriving newtype instance (Traversable p, Monoid (w :: k)) => Traversable (WriterT w p)
 
+instance (Monoid (w :: k), SymMonoidal k, Freyd (p :: k +-> k)) => PremonoidalProfunctor (WriterT w p)
+instance (Monoid (w :: k), SymMonoidal k, Freyd (p :: k +-> k)) => Freyd (WriterT w p)
+
 instance (Strong Tensor p, Ob (w :: k), SymMonoidal k) => Strong Tensor (WriterT w p) where
   act @a (WriterT p) = WriterT (act @Tensor @_ @a p)
+
+instance (Strong RightTensor p, Ob (w :: k), Monoidal k) => Strong RightTensor (WriterT w p) where
+  act @(R a) (WriterT p) = WriterT (act @RightTensor @_ @(R a) p)
 
 instance (Monoidal k, Ob w) => Functor (WriterT w :: k +-> k -> k +-> k) where
   map n@Prof{} = Prof \(WriterT p) -> WriterT (unProf (unNat (map n)) p)
@@ -157,7 +162,7 @@ instance (Monoidal k, Ob w) => Functor (WriterT w :: k +-> k -> k +-> k) where
 instance (Monoidal k) => Functor (WriterT :: k -> k +-> k -> k +-> k) where
   map f = f // Nat $ Prof \(WriterT p) -> WriterT (unProf (map (map f)) p)
 
-instance (Monoid (w :: k), Strong Tensor p, Promonad p) => Promonad (WriterT w p) where
+instance (Monoid (w :: k), Freyd p) => Promonad (WriterT w p) where
   id = WriterT (id :.: id)
   WriterT l . WriterT r = WriterT (compComp traverseWriter l r)
 

@@ -21,7 +21,7 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), tripleNeg)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Core (Ob, Promonad (..))
 import Proarrow.Testing (check)
-import Proarrow.Tools.SMC (SYN (F, Not, (:**)), cont, toSMC, (|>))
+import Proarrow.Tools.SMC (Receiver, SYN ((:**)), cont, toSMC, (|>), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Proarrow.Tools.SMC.Examples (combineDualT)
 import Test.Tasty (TestTree, testGroup)
@@ -162,7 +162,7 @@ readNet a b ns links = do
     calls ctx scope =
       sort
         <$> sequence
-          [ Call <$> (Port <$> lookup p ctx) <*> values ctx (False : p) arg
+          [ Call . Port <$> lookup p ctx <*> values ctx (False : p) arg
           | (p, Neg, D arg) <- ns
           , lookup (True : p) links == Just scope
           ]
@@ -379,10 +379,12 @@ test =
                 (applyDual @Syntax @(Block ** Block) . associator)
             hidden = invoke . (w ** id) . leftUnitorInv
             separated = curryDual @Syntax @Unit @Block (dualUnitInv . e . leftUnitor) . e
-            crossed = toSMC @(Not (F X) :** F X) @(Not (Not (F X) :** F X)) \(k, x) ->
-              cont \(h, y) -> SMC.do
-                x |> h
-                y |> k
+            crossed = toSMC @(Receiver (F X) :** F X) @(Receiver (Receiver (F X) :** F X)) \(k, x) ->
+              SMC.thunk
+                ( cont \(h, y) -> SMC.do
+                    x |> SMC.force h
+                    y |> SMC.force k
+                )
             block = T (D A) A
         check "extrusion" (direct hidden == direct separated)
         check "one crossed and one independent" (forms block (D block) == Just (sort [direct hidden, direct crossed]))

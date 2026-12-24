@@ -69,7 +69,7 @@ arrow
   => Assignment f sig -> NF (Fm x :: Forms sig) (Fm a) -> Lower f x ~> Lower f a
 arrow assign (NF v) = term @f assign v
 
-type family At (f :: Symbol +-> k) (x :: Polar sig) :: DUPLOID (Pole k) where
+type family At (f :: Symbol +-> k) (x :: Polar sig) :: DUPLOID (Pole @k) where
   At f (P (Fm a)) = P (Lower f a)
   At f (N (OP (Fm a))) = N (OP (Lower f a))
 

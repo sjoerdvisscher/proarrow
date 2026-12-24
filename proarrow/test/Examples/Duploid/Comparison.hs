@@ -105,7 +105,7 @@ distinct =
     && observe (phase . inverse) == observe id
     && observe (inverse . phase) == observe id
 
-type Commands = DUPLOID (Pole Syntax)
+type Commands = DUPLOID (Pole @Syntax)
 type Probe = Duploid (P Answer :: Commands) (N (OP Unit))
 
 asCommand :: (Answer ~> Answer) -> Probe

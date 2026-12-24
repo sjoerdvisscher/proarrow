@@ -1,5 +1,17 @@
 # What should a free duploid remember?
 
+> The SMC design notes below record intermediate experiments. The current
+> [SMC guide](../../SMC.md) uses one `Expr` representation. The old `WireP`
+> cases are now positive `Expr @(Plain Pole)` terms, `TermP p` actions and
+> `Expr @p` terms at an embedded `G` result.
+> The formula kind `SYN p s` determines the interpretation of `Expr d g a`.
+> Here `p :: Model c v` fixes both promonads and their object kinds.
+> The earlier examples below use the notation of their respective experiments.
+> Dialogue examples now use `runExpr @(Plain Pole)` and explicit computation binds.
+
+For the experiment that interprets both cuts over the current SMC
+representation, see [Direct-style terms and CBPV](Duploid/Direct.md).
+
 Start from a directed graph with positive and negative vertices. Give each
 edge a source and target, with no equations on edges. In Proarrow terms
 this is a polarised quiver. The distinction between a pre-duploid and a
@@ -670,19 +682,1074 @@ cut. The test uses the existing Duploid composition for this example.
 
 This constructs a model from Dialogue. An arbitrary free adjunction
 does not supply an equivalence Vᵒᵖ ≃ C. Even the choice C = Vᵒᵖ
-does not by itself supply linDist. The model does not interpret all four
-judgement forms or establish completeness for System L.
+does not by itself supply linDist.
 
-as separate wires on the other side would require extra structure.
+### Polarised syntax at the SMC boundary
+
+[SMC syntax](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs) now
+separates the two sorts before interpretation. Given A of kind `POS k`,
+both `Neg A` and `Up A` have kind `NEG k`. Given B of kind
+`NEG k`, both `CoNeg B` and `Dn B` have kind `POS k`.
+The kinds rule out `Up (Up A)`. Even `CoNeg (Neg A)`
+remains a distinct syntax tree until interpretation.
+
+Use `V a` for positive formulas and `C b` for negative ones.
+The shifts use the object maps of the adjunction of `Pole`.
+The Boolean tests in [Dialogue.hs](Duploid/Dialogue.hs) check cancellation
+of both logical negations and exhibit extra computations under both
+double shifts.
+
+An `SMC.do` bind executes a term of type `Up A`. Binding a term of
+type `Dn (Up A)` keeps it stored. Both interpret as D D A at the
+term level. [Cbpv.hs](Cbpv.hs) tests the evaluation order.
+
+Pass positive values directly. To store a negative computation at B,
+use `thunk`. Its formula becomes `Dn B`.
+Use `Receiver A` for a stored consumer and `CoNeg (Up A)` for the
+covalue of a computation returning A. Both denote the tensorial dual
+of A at the pole.
+
+### One formula, several adjunctions
+
+SMC uses
+[one grammar](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs).
+`POS k` is `SYN (Plain (Pole @k)) P` and `NEG k` is `SYN (Plain (Pole @k)) N`.
+`Interp` selects `V` or `C` according to the polarity of the formula.
+Both categories stay fixed as a shift changes the
+side. This avoids forming the opposite of the opposite. The side
+index is essential even when v and c coincide, as in the state example.
+
+[Cbpv.hs](Cbpv.hs) interprets the same positive formula
+`Dn (Up (F a))` under different adjunctions. Its interpretation
+`V adj (Dn (Up (F a)))` reduces to `adj % (adj %% a)`. The program
+`\x -> thunkC (give x)` implements the unit of the adjunction.
+
+| Adjunction | Positive object | Image of a value x under the unit |
+| --- | --- | --- |
+| Identity on Hask | `a` | `x` |
+| Boolean state | `Bool -> (Bool, a)` | `\s -> (s, x)` |
+| Free command adjunction | `Thunk (Return a)` | The formal unit at a |
+| Dialogue pole | `Dual (Dual a)` | Double negation introduction |
+
+Logical negation needs a way to turn an object around. In this experiment
+`Neg` and `CoNeg` are available when c is `OPPOSITE v`. They wrap and
+unwrap `OP`. In particular the Boolean state adjunction supplies both
+shifts without supplying this negation.
+
+The structural connectives have the same meaning on either side.
+`I` and `:**` use the monoidal structure, `Zero` and `:||` use coproducts,
+`Top` and `:&&` use products, and `:->` uses the internal hom.
+`Bottom` and `:##` specialise `I` and `:**` to the negative side.
+
+For the dialogue pole, a negative product is a coproduct in v and
+a negative coproduct is a product in v. In particular,
+`CoNeg (Neg a :|| Neg b)` and `a :&& b` have the same interpretation.
+For Boolean state, negative products are ordinary pairs and negative
+coproducts are ordinary sums. The syntax can name these connectives even if an interpretation
+lacks the corresponding structure. The object equations alone do not
+provide introduction rules, elimination rules or laws for cuts.
+
+### Terms over an adjunction
+
+The [SMC examples](../../src/Proarrow/Tools/SMC/Examples.hs) keep the
+variable context Γ in v.
+For `adj :: c +-> v`, a formula's side determines the judgement.
+
+| Result | Denotation | Underlying SMC type |
+| --- | --- | --- |
+| Positive A | Γ → V A in v | `Wire d (Wires adj g) (F (V adj a))` |
+| Negative B | adj Γ (C B) | `WireP adj d (Wires adj g) (F (C adj b))` |
+
+[Internal.Term](../../src/Proarrow/Tools/SMC/Internal/Term.hs) uses one
+newtype for ordinary wires and polarised terms. The closed type family
+`Denote` determines the type of the stored arrow.
+
+    newtype TermAt sem d g a = MkTerm (Denote sem g a)
+
+    type WireTerm p = TermAt (Direct p)
+    type WireP p d g a = WireTerm p d g (WireForm a)
+    type CBPV adj = TermAt adj
+
+The shared `BuildTerm` class takes the same interpretation, `Direct p` or
+`adj`. This lets the tuple binder select the conversion from its
+first non-unit component and leave the tensor and unit to that interpretation.
+
+`Env g` interprets the tensor of the variables in g.
+At P, `Arrow` selects the hom of v and `Result` selects V. At N they
+select adj and C. When two terms have the same arrow type, `reindexTerm`
+can change the indices while keeping the arrow. This implements `recast` and
+`value`. A wire bind with a polarised continuation uses the same operation
+internally to expose the body as a wire and restore its result formula.
+The wire index lets GHC distinguish a tensor from an embedded object
+with the same interpretation.
+
+### What determines a context?
+
+    type Context p = [(Nat, SYN p P)]
+    type Ctx k = Context (Plain (Pole @k))
+    type Term d g (a :: POS k) = Expr d g a
+    type TermP p d g a = Expr @(ViaForget p) d g (Up a)
+
+The formula at a bound variable stays in its context. For example, the
+context containing a suspended bit at slot zero is
+
+    type Input = '[ '(0, Dn (Up (F Bool)))]
+
+The categories alone do not determine the object of inputs. Both
+identity and Boolean state use Hask for v and c. With identity the
+input is a Bool. With state it is a function Bool → (Bool, Bool).
+[Contexts.hs](Duploid/Contexts.hs) checks both equalities at compile
+time. It also checks that `CoNeg (Neg (F a))` denotes a at the pole.
+
+The formulas in a context determine the interpretation. `Env g` tensors
+their interpretations together. `Merge g h` splits the interpreted union
+into two inputs, copying the value of a shared variable. `Thin` and
+`BindVar` use the same interpretation for discarding and binding.
+
+`toSMC` checks the result formula directly. In `proc`, an action of type
+`TermP p d g a` returns a value at `a` in the Kleisli interpretation.
+`procId` selects `Id` for this promonad, as in the `throughFeedback` example.
+The two interpretations give different meanings to `Up`. At the dialogue
+pole a computation receives a continuation, while in `ViaForget Id` it
+returns an ordinary value.
+
+[The state experiment](Cbpv.hs) runs the same `stateTrace` under
+`BitState` and `KleisliForget (Induced BitState)`. The first uses
+`F a = (Bool, a)` and `U b = Bool -> b`. In either interpretation a
+computation returning a value has the behaviour of a state transition.
+The program suspends a read, flips the bit, forces the read and returns
+the input, the old bit twice and the new bit. For every input and initial
+state the read observes the updated bit and the flip runs once.
+
+Pairing two flips directly under `BitState` supplies both with the same
+input state. Under `KleisliForget (Induced BitState)`, pairing threads
+state through the two flips using strength. This works even though
+`Induced BitState` has no `MonoidalProfunctor` instance.
+For `KleisliForget (State Bool)`, pairing a flip on the left with a read
+on the right likewise agrees with flipping first.
+Reversing the binds while keeping the result positions fixed changes
+the bit observed by the read.
+
+The public `proc` compiles the body with `cbpv @(KleisliForget p)`
+and unwraps the resulting arrow. A pure result enters through `give`.
+[Contexts.hs](Duploid/Contexts.hs) compares wire application with
+`(-<)` applying promonad arrows through `KleisliForget p`.
+Both examples use the same `proc`. A suspended input can also be
+forced directly or passed to a wire as its underlying reader function.
+
+    native = S.proc @Bit @(Bit :** Bit) \x -> S.do
+      y <- readBit -< ()
+      z <- Reader snd -< x
+      (y, z)
+
+The example tests both this route and a mixed block against the ordinary
+Reader program. The Writer example uses explicit binds to determine the
+order of effects before constructing a tuple.
+
+    nativeOrder = S.proc @Bit @(F Inputs) \x -> S.do
+      r <- right -< ()
+      l <- tick "left" -< x
+      finish -< ((l, x), ((), r))
+
+The log is `["right", "left", "finish"]`. Swapping the two binds changes
+the log without changing the order of the values passed to `finish`.
+Pairing the two computations with `(**)` runs the left one first.
+
+    program = S.proc @Bit @(Bit :** Bit) \x -> S.do
+      (y, z) <- (tick "left" -< x) S.** (right -< ())
+      w <- tick "after" -< y
+      (z, w)
+
+The log is `["left", "right", "after"]`. In either program binding a computation
+once and using its result twice produces just one log entry.
+
+In [Transform.hs](Duploid/Transform.hs), `swapped` stays in the
+cross-category interpretation `SearchLog` throughout.
+
+Ordinary `lift` accepts a positive term at its interpreted object.
+For example, `invert` uses an ordinary SMC arrow on a bound bit
+while retaining its context and binding depth.
+
+    invert = S.do
+      x <- flipBit
+      S.value (S.liftWire @Bit @Bit not x)
+
+Keeping a as an index lets GHC infer a formula before
+interpreting it. For instance, under the identity adjunction, A and
+↓↑A can have identical interpretations. Replacing the newtype with
+a type family returning the corresponding SMC term loses that distinction
+and makes even the first bind of `twice` ambiguous.
+
+The families `V` and `C` compute the objects of v and c separately.
+The side index of `SYN` determines which family to use even when the
+outermost connective is unknown.
+
+Write L for the left adjoint and R for the right adjoint.
+`give` embeds a value A into ↑A using `corepUniv`.
+`thunkC` and `forceC` are the two directions of representability
+between adj Γ B and Γ → R B. For m in adj Γ (L A) and a continuation
+k in adj A B, `coindex k` is a morphism L A → B in c. Binding is
+
+    thenClosed m k = rmap (coindex k) m
+
+The result B can be any negative formula. For instance, `alternatives`
+ends in a product of two computations. It pairs the transposes of its
+branches in c and transposes back. Under identity this agrees with
+ordinary SMC's `with (inl x) (inr x)`. With Boolean state each alternative
+carries the state after the first operation. With Op-Op the caller
+supplies a left or right continuation to select the branch.
+
+If k also uses variables Δ, its source is Δ ⊗ A. Both SMC binders
+use the same sequencing operation.
+
+    thenOpen :: adj Γ (L A) → adj (Δ ⊗ A) B → adj (Δ ⊗ Γ) B
+
+It first carries Δ through the computation by strength, then uses
+`thenClosed`. The strength acts on arrows as follows.
+
+    adj Γ (L A) → adj (Δ ⊗ Γ) (L (Δ ⊗ A))
+
+The key is that Δ acts **under L**. In the negative category this reads
+
+    (L Γ → L A) → (L (Δ ⊗ Γ) → L (Δ ⊗ A))
+
+Only arrows between free computations need this action. The promonad
+[Induced](../../src/Proarrow/Profunctor/Instance/Induced.hs) stores
+`adj Γ (L A)` directly. Its identity is `corepUniv` and its composition
+is `thenClosed`. Eliminating the intermediate object of `AdjMonad adj`
+by co-Yoneda gives the same representation.
+
+Binding a polarised `Up` in `SMC.do` uses `Strong Tensor (Induced adj)`.
+The strength must preserve identity and composition. We check these
+laws alongside the strength laws in `Props.FinRel` for three models.
+
+* `KleisliForget p` uses the strength of p, even without a right adjoint.
+* `Pole` uses `linDistInv` to feed Δ to a continuation, transforms
+  that continuation, and uses `linDist` to abstract Δ again.
+* `PairingP p r` does the same by currying with answer object `p % r`.
+
+When the right adjoint exists, the corresponding functorial strength
+is Δ ⊗ R L A → R L (Δ ⊗ A). In Hask, `actHask` maps the function
+pairing a value with the captured environment over R L.
+
+    twice choose = S.cbpv @adj @S.I \() -> S.do
+      x <- choose
+      y <- choose
+      (x, y)
+
+The first result is captured across the second operation. The bind at
+`Up Bit` needs a negative continuation. SMC infers the tuple's positive
+formula first and applies `give` to the whole tuple. A continuation
+already returning a negative formula needs no shift. Giving True
+twice returns (True, True). Reading and flipping a bit twice from False
+returns (False, True) and restores False. A CPS operation invoking its
+continuation on both booleans returns all four ordered pairs.
+
+### Ordinary dialogue binds
+
+In ordinary SMC a computation m and its body k are stored as wires.
+
+    m :: Γ → Dual (Dual A)
+    k :: Δ ⊗ A → Dual Y
+
+At `Pole`, tabulating these wires gives exactly the two arguments of
+`thenOpen`, with B = OP Y. Indexing the result and swapping its inputs
+puts Γ before Δ again. The comparison with the direct dialogue formula
+is
+
+    bindPole m k = bindDual k . (m ** id)
+
+[LinearLogic.hs](LinearLogic.hs) checks this equation on finite relations
+and in CPS with a continuation that can be skipped or called twice.
+The `Answer` instances identify the result wire. At the IsoMix unit
+they use the isomorphism between I and Dual I on either side of the
+bind. Both forms use the same `S.do` notation. A polarised value binds by
+substitution, `Up a` sequences a computation, and an ordinary term
+uses wire patterns. When a wire bind ends in a polarised term, it
+binds against the underlying wire and retains the result formula.
+The `mixed` example uses all three in one block under the identity
+adjunction. The two interpretations share a pattern matcher. Ordinary
+SMC can also run a computation nested in a tensor pattern.
+
+### Indexed dialogue terms
+
+[Dialogue.hs](Duploid/Dialogue.hs) checks the correspondence on open
+terms. For any negative dialogue formula B the target of an ordinary
+wire is definitionally the representing object of the pole.
+
+    V (Dn B)         = Pole % C @(Plain Pole) B
+    CBPV @Pole d g B ≅ CBPV @Pole d g (Dn B)
+
+The first line holds by reduction. The second uses the representation
+isomorphism. Both inputs are definitionally `V @Pole (Mul g)`, so
+the conversions retain the original context without inspecting it.
+For the inverse, tabulation needs object evidence for `C @Pole B`.
+
+The forward conversion uses `thunk`, and `force` resumes the
+computation. Both conversions concern the arrow at a specified formula. Its
+interpretation alone cannot recover the syntax.
+
+The test carries y past an effect on x and compares both binders
+against `f x (\z -> k (z, y))`. It enumerates 256 Boolean CPS effects,
+four input pairs and sixteen continuations. For external effects the
+[composition with the pole](#effects-on-both-sides-of-the-pole) gives
+the corresponding description of `WireP`.
+
+### Patterns and polarity
+
+A pattern has one job. Given the context H used by its body, it
+introduces the variables and constructs the wiring
+
+    Δ ⊗ V A → H
+
+where Δ is what remains after removing the pattern variables from H.
+A variable uses SMC's `BindVar`, the unit pattern uses the right
+unitor, and a pair composes the two wirings using the associator.
+Only leaves that bind a variable need a fresh id. Nested pairs work
+directly and tuples through arity six associate to the left.
+
+    swapChoices choose = S.do
+      (x, y) <- S.operation @adj @(Up (Bit :** Bit)) (twice choose)
+      ((), (z, w)) <- ((), (x, y))
+      (w, z)
+
+The first bind runs an `Up` computation. Its continuation can be
+entered repeatedly, as in the search example. The second bind
+substitutes a positive value into the body. It needs no strength.
+In particular, a component of type `Dn b` remains a thunk until
+`forceC` is used. A pure body can itself return a positive result.
+
+Polarity selects these two rules before any matching takes place.
+The choice of variable or tuple pattern still uses an incoherent
+default for a single variable, as in ordinary SMC. The polarised
+binder works on explicit `I` and `:**` formulas. Both interpretations
+can match embedded units and tensors when the component objects can be
+inferred.
+
+### Ordinary actions as Kleisli computations
+
+Ordinary `proc` uses the same computation binder as CBPV.
+
+    type TermP p d g a = Monadic @(ViaForget p) d g a
+    type ViaForget p = Values (KleisliForget p)
+
+A command at this interpretation wraps a single arrow of `p`. When
+the continuation needs a captured input `x`, `thenOpen` uses the
+strength of `Induced (KleisliForget p)`. For an action `m :: p g a`,
+this amounts to applying `act @Tensor @p @x m` to obtain
+`p (x ** g) (x ** a)`. The binder then merges the captured inputs
+with the inputs of the action. Feedback uses the same sequencing rule
+after tracing the recursive variables.
+
+[The state test](Cbpv.hs) exercises `proc` with `Induced BitState`,
+which has strength but no tensor instance. [The writer tests](Duploid/Transform.hs)
+check that even a statement such as `() <- u` runs in program order.
+Pairing computations with `(**)` additionally requires `Freyd p`.
+
+### A promonad in the negative category
+
+[Transform.hs](Duploid/Transform.hs) starts with a corepresentable
+`adj :: n +-> k` and a promonad `p :: CAT n`. Write L for `adj %%`.
+The free functor into the Kleisli category maps b to `KL b`. Its
+heteromorphisms are `KleisliForget p a (KL b)`, which contain a
+single `p a b`. This is corepresentable because exactly those arrows
+go from `KL a` to `KL b`. If p is representable, its representing
+object also gives the right adjoint at `KL b`.
+
+    type Effect adj p = adj :.: KleisliForget p
+    type Transform adj p = AdjMonad (Effect adj p)
+
+The composite has left object map A ↦ KL (L A). Thus
+
+    Effect adj p Γ (KL B)     ≅ p (L Γ) B
+    Transform adj p A B       ≅ p (L A) (L B)
+
+The first isomorphism is `coindex` followed by unwrapping the Kleisli
+arrow. The second follows by composing with the final Kleisli arrow
+in `CorepStar`. Going back inserts the universal arrow. The inverse
+equations use the coend identifications of profunctor composition.
+Identity and composition on the right are those of p, so neither
+a right adjoint nor a distributive law is required for sequencing.
+
+* The Kleisli embedding uses `KleisliForget p`. At ↑A, `toCBPV`
+  wraps the original action p Γ A. At the boundary, `proc`
+  unwraps the action. An open bind uses `act` to carry Δ through the action.
+  The two logged steps in the test use the non-representable promonad
+  `HaskValue [String]` and agree with `SMC.proc`.
+* For Boolean state, L A is (Bool, A). The transformed arrow agrees
+  with `runStateT`. Taking p to be `Kleisli IO` gives a program from
+  (Bool, A) to IO (Bool, B). The same `twice` program records both
+  states in an IORef and returns the two observations in order.
+
+This placement of effects matters. If adj also has right adjoint R
+and p represents a monad M, the resulting monad is R M L. It need
+not be a composition of M with R L. In particular, IO on Hask
+does not directly supply a promonad on the opposite side of Op-Op.
+
+The right adjoint is still needed for general thunking. Negative with
+requires products in the new negative category, now the Kleisli
+category of p. Neither operation follows from a bare promonad.
+The open bind needs no monoidal structure on the transformed promonad.
+
+`SMC.with` pairs values at the positive formula `a :&& b` and offers
+a product of computations at the negative formula `a :&& b`.
+For a corepresentable promonad, two arrows out of Γ transpose to
+maps out of `p %% Γ`. Pairing those maps gives the Kleisli product
+even when the tensor in the base category is not cartesian.
+
+[LinearLogic.hs](LinearLogic.hs) interprets `ways` using both
+`KleisliForget (Reader (OP F2))` and `Pole @FINREL`. The same negative
+formula offers the original pair or its swap. The reader receives
+an extra environment and the pole receives a choice of continuations.
+Both interpretations agree with `bothWaysT` after accounting for
+the reader's extra input.
+
+### A promonad in the positive category
+
+Dually, take `adj :: n +-> k` representable by R and a promonad
+`p :: CAT k`. The same Kleisli category serves as the co-Kleisli
+category when p is corepresentable. Its arrows from `KL a` to `KL b`
+are p a b, or equivalently arrows from `p %% a` to b in k.
+Hence `KleisliFree p` has right object map b ↦ KL b for any promonad,
+and left object map KL a ↦ p %% a for a comonad.
+
+    type Coeffect adj p = KleisliFree p :.: adj
+    type CoTransform adj p = AdjComonad (Coeffect adj p)
+
+    Coeffect adj p (KL A) B  ≅ p A (R B)
+    CoTransform adj p A B    ≅ p (R A) (R B)
+
+Both sides of the second isomorphism are promonads. With a full
+adjunction L ⊣ R and a corepresentable p, the object comonad is L W R,
+where W is the comonad of p. Its co-Kleisli composition corresponds
+to composition in p. This uses a corepresentable promonad, distinct
+from the `Procomonad` class.
+
+Take L A = (Bool, A) and R B = Bool → B again. Putting a monad M on
+the negative side gave Bool → M (Bool, A). Putting a comonad W on
+the positive side gives (Bool, W (Bool → B)), the store transformer.
+The test uses W X = (Int, X). Extraction looks up the current position.
+Extension keeps the environment and the current position, and computes
+a new lookup function by running the observer at each possible focus.
+
+### Ports for explicit sequents
+
+In [Sessions.hs](Sessions.hs), `C @Pole` interprets the seller's
+formula `Neg Details :## Up Result`. Its two components are
+`OP (V Details)` and `OP (Dual (V Result))`.
+
+For the open cuts in the retired sequent prototype, let A denote a
+positive atom interpreted by a. The two formulas give four ports.
+
+| Formula | Input syntax | Output syntax |
+| --- | --- | --- |
+| Positive A | `F a` | `F (OP (Dual a))` |
+| Negative ¬A | `F (Dual a)` | `F (OP a)` |
+
+The rows use the existing duploid endpoint maps. Each row describes
+the matching ends of one logical cut. The SMC expressions in a column
+alone cannot recover polarity. For example, a negative input of
+`Neg A` and a positive input of `Dn (Neg A)` both give `F (Dual a)`.
+A cut selected by polarity must therefore retain the logical formula
+until that choice has been made. The prototype made this choice explicitly.
+
+### A broker with two ports
+
+The [broker](Sessions.hs) connects a buyer to a seller. Write A for
+the order formula and R for the receipt.
+
+    A = Name ⊗ Credit ⊗ ↓(¬R)
+    Ports = ↓(↑A) ⊗ ↓(¬A)
+
+In SMC this gives `type Ports = Thunk Buy :** Receiver Buy`.
+The buyer supplies a suspended computation of an order. The seller
+supplies a stored consumer of orders. At the pole the two ports
+therefore denote D D A and D A, as in the original par encoding.
+
+    (name, credit, toBuyer) <- force fromBuyer
+
+This bind runs the buyer's computation and splits the order. The broker
+keeps the name and credit and builds a new return address. When the
+seller sends the receipt, this address annotates it and forwards it to
+the buyer's original address.
+
+In `brokeredDeal` the buyer supplies `thunk (give (tea, card, reply))`.
+Here the first port receives η applied to the order, so running it
+simply hands the order to the broker. This uses the evaluation law for
+η and does not assume D D A ≅ A.
+
+The direct-style comparison `brokerDirect` takes the seller and reply
+as parameters. It receives the receipt through a computation bind.
+The tests compare its result at both `Pole` and `KleisliForget Id`
+with the session above.
+
+### Four focused judgements and two cuts
+
+Here is a proposed interpretation of the structural core of
+[figures 7–9 of Mihejevs and Hedges](https://arxiv.org/html/2512.07511v1#S7).
+The paper specifies typing rules. The following choice of semantics
+uses the symmetric dialogue model above. Work linearly, with equality
+for subtyping. Write R = D I and suppress associators and symmetries.
+
+**Free ports.** Interpret each input by `Pos` and each output by
+`Neg` from the duploid construction. Strip the outer OP on outputs
+when forming the argument of the uncurried pole.
+
+| Logical port | Object in V passed to the command | Paper's block |
+| --- | --- | --- |
+| positive input A | A | Σ |
+| negative input Bᵒᵖ | D B | X |
+| positive output A | D A | X |
+| negative output Bᵒᵖ | B | Σ |
+
+Let G and H be the tensors of the input and output rows respectively.
+A command is `Pole G (OP H)`, equivalently G ⊗ H → R. Write W = G ⊗ H.
+Exchange can instead group W by X and Σ. Keep track of each port's
+logical side and polarity even when two interpretations coincide.
+In particular, apply D to each X port separately. No monoidal
+comparison for D is assumed.
+
+**Focus.** For a port contributing U, the body of a binder is
+W ⊗ U → R. Currying gives W → D U. This yields all four rows.
+
+| Judgement | Binder | Port removed | Arrow in V |
+| --- | --- | --- | --- |
+| positive term (expression) | μ⁺ | positive output A | W → D D A |
+| positive coterm (pattern) | μ̃⁺ | positive input A | W → D A |
+| negative term (copattern) | μ⁻ | negative output Bᵒᵖ | W → D B |
+| negative coterm (coexpression) | μ̃⁻ | negative input Bᵒᵖ | W → D D B |
+
+In the prototype, `abstractOutput` implemented either μ and
+`abstractInput` either μ̃. The focused result after currying is
+`Sequent (Pairing (Dual u)) d g h`. The two existing focused views
+of `Pole` give the same four rows *before* currying. For example, a
+positive term focuses an output of kind C with object OP (D A),
+while its pattern focuses an input of kind V with object A.
+The two foci match at logical A. Their physical ports are dual.
+
+**Variables.** At positive A, the variable denotes η_A : A → D D A
+and the covariable denotes id on D A. At negative Bᵒᵖ the variable
+denotes id on D B and the covariable denotes η_B. Uncurrying gives
+the evaluation wire in each case. Thus an ordinary SMC variable id
+at A enters the positive expression judgement via η_A.
+
+**Cuts.** In both cases `cutOpen` takes the checkable premise first.
+After splitting the free ports, it evaluates at D A or D B.
+
+    cut⁺ e p = ev_{D A} ∘ (e ⊗ p)      e a term,    p a coterm
+    cut⁻ t k = ev_{D B} ∘ (k ⊗ t)      t a term,    k a coterm
+
+In CPS these are e(p) and k(t), respectively. The opposite order of
+the logical premises matters. The prototype tested both cuts with
+free inputs and outputs on both sides. The negative case also bound
+another port of the resulting command.
+
+For the unary case let f be the term and g the coterm. At A the
+pattern is the underlying V arrow of `coindex g`. Plugging it into
+the output of f is `rmap (coindex g) f`, exactly (•). At Bᵒᵖ the
+copattern is `index f`. Plugging it into the input of g is
+`lmap (index f) g`, exactly (◦). These equalities follow by uncurrying.
+Neither requires composing two arbitrary profunctor elements.
+
+**Mixed rules.** Logical negation exchanges sides with the same
+underlying object. The introduction and cointroduction rules preserve
+the D D arrow, and match and comatch curry a Σ port to a D arrow.
+For shifts, ↓Bᵒᵖ = D B and ↑A = (D A)ᵒᵖ. Thus down-introduction takes
+W → D B to W → D D D B by η_{D B}. Up-cointroduction uses η_{D A}
+dually. Their matching rules curry an X port to a D D arrow. No step
+cancels double negation.
+
+This checks the judgement shapes, binders and cuts. It does not fix a
+sequencing policy for tensor introduction with two effectful expressions,
+interpret arbitrary subtyping or prove a full operational semantics.
+
+### System L on ordinary SMC terms
+
+The [relay](Duploid/Dialogue.hs), [broker](Sessions.hs) and
+[Jermaine](Duploid/Jermaine.hs) examples express the four judgements
+directly in SMC. Each logical variable or covariable
+is a Haskell binder. Both allocate from one depth counter. Thus the
+one SMC context contains all the free ports, with distinct ids by
+construction. This works when building a program from binders. It
+does not give a procedure for merging independently numbered open
+sequents.
+
+All judgements use `CBPV`. The result formula determines the role.
+
+| Judgement | Positive formula a | Negative formula b |
+| --- | --- | --- |
+| Value or covalue | `a` | `CoNeg b` |
+| Term | `Up a` | `b` |
+| Coterm | `Neg a` | `Up (CoNeg b)` |
+
+`give` introduces a computation returning a value. A `Consumer d g a`
+is a computation at `Neg a`. The binder `cont` abstracts its input.
+Supply that input with `cut k x` or `x |> k`. For a negative formula
+`b`, `mu` binds a stack and `k <| m` connects it to a computation.
+The relay captures the continuation inside a consumer, so it needs the
+continuation as a value of formula `CoNeg b`. It binds this value with
+`doubleNegC (cont body)` and supplies it with `cutN`. Both `cut` and
+`cutN` yield a command at `Bottom`. The relay checks every Boolean
+continuation.
+
+Ordinary `(**)` and pair patterns handle tensors. For `a :## b`, the operator
+`(##)` pairs the two covalues and a pair pattern separates them.
+Pairing the underlying wires does not run either computation.
+A caller can sequence computations explicitly with binds.
+The logical shifts package a pattern as a covalue or a copattern as
+a value. This accounts for the D already present in the pattern.
+Logical negation of a value changes only its formula and side.
+
+The [broker](Sessions.hs) uses `cont` to bind the buyer and seller
+ports together. Its nested `cont` captures the buyer's reply channel
+and binds the receipt that the seller will supply. In [Jermaine](Duploid/Jermaine.hs), the
+stream starts at three. The request advances twice and passes five to
+the continuation. In `demo`, `liftCoexpr` turns each destructor into a
+constructor for requests.
+
+Use `thunk` to store a consumer as a value at `Receiver a` and
+`force` to resume it. At `Pole` this value has the same interpretation
+as `CoNeg (Up a)`, the covalue of `Up a`. The formulas remain distinct.
+
+### Jermaine and finite stream observations
+
+[Jermaine.hs](Duploid/Jermaine.hs) reconstructs the
+[Nat and Stream demo](https://bsky.app/profile/zanzi.bsky.social/post/3msgae4mbxs2g)
+using the opposite category for negative types. Choosing the CPS pole
+with answer R is our interpretation. The demo leaves that choice open.
+
+A stream of A offers Now returning ↑A and Later returning a stream.
+An observation is a finite sequence of Later steps ending in Now
+with a continuation k. In the CPS model we can store it as (k,n),
+where n counts the steps. The stream object on the negative side is
+
+    Stream A = OP ((A → R) × Nat).
+
+The construction uses the parametrized natural numbers object in V.
+For any parameter B, reverse the following arrows in V to obtain
+the two destructors in Vᵒᵖ.
+
+    B       → B ⊗ Nat      id ⊗ zero after inserting the unit
+    B ⊗ Nat → B ⊗ Nat      id ⊗ succ
+
+Given a negative state Sᵒᵖ with an observation Sᵒᵖ → Bᵒᵖ and a
+transition Sᵒᵖ → Sᵒᵖ, the underlying arrows are o : B → S and
+s : S → S. Their mediator is
+
+    Op (nnoUniv o s) : Sᵒᵖ → (B ⊗ Nat)ᵒᵖ.
+
+Its two destructor equations are the zero and successor equations
+of the recursor in reverse. Uniqueness follows from uniqueness of
+parametrized recursion. When V has coproducts this gives the final
+coalgebra for Bᵒᵖ & (−). The construction itself needs no product
+instance. For Haskell this argument concerns finite observations and
+total maps.
+
+The mediator above is `stream`. In the demo B and S are both Nat → R.
+For `fromS = stream id (Op (dual succ))`, Now leaves the continuation
+alone and Later precomposes it with successor.
+
+The negative arrow `fromS` takes a returned number to a stream.
+`give` returns the seed and `liftExpr` maps that result through `fromS`.
+In `demo`, `mu` binds the output continuation as `j`.
+
+    demo = runClosed @(Plain Pole) @(Up Number) $ mu \j ->
+      later (later (now j)) <| from three
+      where
+        now = liftCoexpr @(G _) nowS
+        later = liftCoexpr @(G _) laterS
+        from seed = liftExpr @(G _) fromS (give seed)
+
+The request is a coexpression with input formula `G (Stream Nat Nat)`.
+`liftCoexpr @(G _)` embeds the new input with `G` so consecutive requests agree on
+the intermediate formula.
+The two destructors act in reverse on requests. `now j` pairs the
+continuation with zero, and each `later` increments the count.
+Here `request <| producer` composes the command with the stack.
+The producer sends five to `j`.
 
 This representation works because Later has one recursive successor.
 It does not provide a general interpretation of recursive codata.
+
+### Sequents and whole-context abstraction
+
+These research notes describe the retired open-sequent prototype.
+The names and code fragments below record its design. The current
+SMC API uses a single context. [Props.SMC](../Props/SMC.hs) tests
+the effect order of the underlying tensor pairing.
+
+In the prototype, `Sequent p d g h` keeps the variable ids in both
+contexts. Write X = V (Mul g) and Y = V (Mul h). When p
+has both representations, a sequent has three equivalent views.
+
+    X → p % Y      ≅      p X Y      ≅      p %% X → Y
+    sequentToTerm          Sequent           sequentToCoterm
+
+`sequentToTerm` packages all outputs and keeps each input variable in scope.
+`sequentToCoterm` packages all inputs and keeps each covariable in scope.
+The result types of `termToSequent` and `cotermToSequent` supply the original
+contexts, since the tensor alone cannot recover their ids.
+
+A singleton context contributes just its object. With one output,
+the sequent carries the same arrow as an SMC term. The experiment
+uses its own `Sequent` wrapper so SMC can represent the result of a
+term directly. A coterm has one anonymous input. In the stream example
+the output category is Vᵒᵖ, so a coterm is an ordinary arrow of V
+going the other way.
+
+The prototype reserved `Consumer` and `Command` for the dialogue interpretation.
+With input tensor X and output tensor OP Y, a sequent over `Pole`
+amounts to X ⊗ Y → ⊥. Currying gives X → ¬Y, a consumer of Y.
+For an empty output context this is X → ¬I, a command.
+
+For the pairing X ⊗ Y → ⊥, `sequentToTerm` uses `curryDual`. The coterm
+returned by `sequentToCoterm` is the opposite of Y → ¬X, obtained by first
+exchanging X and Y and then using the same currying operation.
+This is the connection with μ and μ̃ when the side being abstracted
+consists of the bound port alone.
+
+The System L binders can also leave other ports on the bound side
+free. The original dialogue `cont` starts with all free ports in
+one context. Its pattern binder isolates the selected port Y and
+leaves the others in X. Only then does `curryDual` abstract Y. A
+general adjunction supplies the two transposes above. Moving extra
+ports across the sequent would require additional structure.
+
+The structural rules operate on the output context in the opposite
+category. This lets `letOut` reuse `BindVar` and `coTensor` reuse
+`Merge`. An unused output needs a monoid and sharing an output needs
+a commutative monoid. For the pole, these requirements become a
+comonoid and a cocommutative comonoid in V, respectively.
+
+### Abstracting one port of an open sequent
+
+The prototype separates focusing from abstraction.
+`focusOutput` and `focusInput` select
+an occurrence by id on one side and put it last. For example, given
+outputs Δ containing port n of type B, let D be the tensor of Δ with
+n removed. Then `focusOutput @n` gives a `FocusedTerm` with the other
+outputs still in scope. Its output tensor is D ⊗ B, or just B when
+there are no other outputs. In that case `Q.asTerm` wraps the arrow
+as an ordinary `TermP`. Dually, `focusInput @n` gives a
+`FocusedCoterm`. The test helpers `isolateOutput` and `isolateInput`
+restore the explicit unit for the pairing calculation.
+
+The focus uses the first id above the remaining context, or zero when
+empty. This keeps the context sorted even when focusing an older port.
+The slot is anonymous. Its id may coincide with the next binder, so
+only the residual contexts are merged in a cut. The synonyms express
+the shape of the judgement without enforcing a focusing discipline.
+
+`Minus` computes the remaining context. Requiring its union with the
+singleton to recover the original context rules out a missing id.
+`Unmerge` keeps the two parts disjoint. Since the input is contravariant
+and the output covariant, we use `lmap unmerge` and `rmap merge`.
+This needs only profunctoriality and the structural permutations.
+
+Now suppose we want to abstract B alone. Applying `index` gives
+X → U(D ⊗ B). To keep D free as an ordinary input we would need
+
+    p X (D ⊗ B) ≅ p (X ⊗ T D) B
+
+for some way T of moving outputs to inputs. Even the identity adjunction
+on Set with cartesian product fails this test. Take X = B = 1 and
+D = Bool. There are two functions on the left and exactly one on the
+right for any choice of T Bool.
+
+For `Pole` the outputs live in the opposite category. Writing D and Y
+for their underlying tensors in k, we get both abstractions directly.
+
+    abstractOutput    X → ¬(D ⊗ B)    ≅    X ⊗ D → ¬B
+    abstractInput     Y → ¬(G ⊗ A)    ≅    Y ⊗ G → ¬A
+
+One derivation starts with `index` or `unOp . coindex` and uses
+`linDistInv` to move the remaining ports across. The prototype instead
+opens the `Pole` to expose the command. After isolating an output we
+already have X ⊗ (D ⊗ B) → ⊥. After isolating an input we exchange
+the two sides to get Y ⊗ (G ⊗ A) → ⊥. Both now use the same operation.
+
+    abstractCommand : (X ⊗ (R ⊗ A) → ⊥) → (X ⊗ R → ¬A)
+    abstractCommand f = curryDual (f . associator)
+
+As in `cont`, the binder arranges the free ports and `curryDual` abstracts
+the last port. The choice between μ and μ̃ determines which occurrence
+to isolate and how to order the blocks. This is the movement supplied more generally by a
+[dialogue chirality, Definition 1.2](https://arxiv.org/pdf/2502.13033#page=9).
+`Dialogue` suffices here without IsoMix or involutive negation.
+
+To retain both named contexts, generalise the result of the pairing.
+
+    Pairing R X (OP Y)  ≅  X ⊗ Y → R
+    Pole X (OP Y)     ≅  Pairing ⊥ X (OP Y)
+
+The prototype returns `Sequent (Pairing (Dual a)) d g h`, with just
+the bound occurrence removed. For input abstraction we swap the free
+blocks back after currying so that inputs always come first. The same
+id can occur on both sides because we never union the two contexts.
+The binding depth stays unchanged.
+
+Since `Pairing R` is a profunctor, `letOut` still substitutes for a
+free covariable. One test abstracted an input and rewired a remaining
+output. Another abstracted an output and supplied the last free output
+with `letOut`. With the output context empty, `asInputTerm` supplies
+the right tensor unit to recover an ordinary SMC consumer with the
+original input ids. We can then use `cut` directly.
+
+### Consumers as coterms with effects
+
+[PairingP](../../src/Proarrow/Profunctor/Instance/Pairing.hs) generalises
+both the result and the arrow of a pairing. For this comparison,
+fix a dialogue category k, a profunctor p on k, and write
+Y for the tensor of the free variables.
+
+    PairingP p R A (OP Y)  ≅  p (A ⊗ Y) R
+    Pairing R              =  PairingP (~>) R
+    ConsumerP p d g a      ≅  p Y (Dual A)
+
+At R = ⊥, `fromPole` and `toPole` convert between `Pole` and
+`Pairing R`. The pole uses `Dual` to curry either input even when k
+lacks arbitrary internal homs. Currying and exchange then identify
+the pure pairing with a consumer. This can fail for other profunctors.
+Take `Writer` in `CPS Bool` and let A, Y and the log all be Bool.
+Ignoring bottoms and the final unit argument, we have
+
+    consumer    Bool -> (Bool, Bool -> Bool)
+    pairing     (Bool, Bool) -> (Bool, Bool)
+
+The consumer can log Y before receiving A. The pairing can log A
+itself. There are 64 total consumers and 256 total pairings.
+Tensor strength gives a map from consumers to pairings by carrying
+A alongside the effect and then evaluating. It cannot reach the
+pairing that logs A.
+
+### Pairings as an adjunction
+
+The pairing itself has two transposes when k is symmetric closed and
+p is representable. Only the input category needs the tensor, so the
+answer R can live in another category.
+
+    p (A ⊗ Y) R  ≅  A → (Y ⊸ p % R)
+                 ≅  Y → (A ⊸ p % R)
+
+In Hask, take `PairingP (KleisliForget p) (KL r)` for a promonad p
+representing m. Each transpose sends its argument a to `a -> m r`,
+with one landing in the opposite category. Composing them gives
+`(a -> m r) -> m r`, the type of `ContT r m a`.
+
+In [Transform](Duploid/Transform.hs), `chooseBoth` calls its continuation
+once with False and once with True. Running `twice chooseBoth` visits
+all four pairs. The continuation logs the pair each time it runs,
+so the log records the order of the four calls.
+
+### Recovering the original consumer
+
+There is an exact coterm representation using profunctor composition.
+
+    type CotermP q d h a = Sequent q d '[ '(0, a)] h
+
+    ConsumerP p d g a
+      ≅ CotermP (Pole :.: Op p) d (OppCtx g) a
+
+Indeed, corepresentability of the pole and the co-Yoneda lemma give
+
+    (Pole :.: Op p) A (OP Y)
+      ≅ Op p (OP (Dual A)) (OP Y)
+      ≅ p Y (Dual A)
+
+`consumerToCoterm` pairs `corepUniv` with the original effect.
+`cotermToConsumer` uses `coindex` and the profunctor action to absorb
+the intermediate arrow. The reverse round trip is up to the coend
+equations for profunctor composition. The `(:.:)` constructor can hide
+different intermediate objects. Neither direction needs strength.
+
+This identifies the representations while leaving two operations
+to distinguish. `(|-)` postcomposes a term with a pure target arrow.
+`(|>)` combines two effectful computations, running the consumer
+first and merging their contexts.
+
+### Effects on both sides of the pole
+
+The dual calculation uses representability.
+
+    (p :.: Pole) X (OP B)  ≅  p X (Dual B)
+
+Take B = D A. A term of type `Up a` is represented by D D A, so it
+can expose a port for a continuation of A. In the prototype,
+`toPoleTerm` appends `repUniv` and `fromPoleTerm` absorbs the pole
+with `index` and `rmap`. No identification of D D A with A is needed.
+
+[Dialogue.hs](Duploid/Dialogue.hs) checks these maps for any negative
+formula B, taking the output of the composite to be `C Pole B`. Only
+the right factor needs to be representable. The inverse laws use
+coend equality: `m :.: k` and `rmap (index k) m :.: repUniv` can have
+different intermediate objects. The logging example compares their
+observable results after applying `fromPoleTerm`.
+
+This is the consumer side of the [pairing comparison](#consumers-as-coterms-with-effects).
+With `p :.: Pole`, p produces the indexed result before it receives the
+other input. With `PairingP p`, p receives both inputs together.
+
+The common operation behind the two cuts is profunctor composition.
+
+    composePorts :: TermP p dx g a -> CotermP q d h a -> Sequent (p :.: q) d g h
+    composePorts (MkTerm t) (MkTerm k) = MkTerm (t :.: k)
+
+The implementation also accepts different syntax for the same wire.
+With a pure coterm, `postcompose` reduces the composite by `rmap`,
+recovering `t |- k`. With a consumer, we can build a sequent with
+effects on both sides.
+
+    type Interaction (p :: CAT k) (q :: CAT k) = p :.: (Pole :.: Op q)
+
+    composePorts t (consumerToCoterm k)
+
+Here t produces A and k consumes A. Alternatively, if t is a
+computation of type `Up a` and k a continuation of A, we can put the
+pole on the left and reassociate.
+
+    reassociate (composePorts (toPoleTerm t) (opTerm k))
+
+These are different typings of the two ends. Reassociation only
+changes the parentheses. It does not choose an evaluation order.
+
+In general an interaction contains, for some A and B,
+
+    t : p X A       f : A ⊗ B → ⊥       c : q Y B
+
+When both effects live in the same monoidal profunctor, we can
+interpret this as a command in either order. The two interpretations
+use the following tensors before merging the contexts.
+
+    consumerFirst    c ** t    followed by f . swap
+    producerFirst    t ** c    followed by f
+
+For the first construction, `consumerFirst` recovers `t |> k` by
+the definition of `corepUniv` for the pole. For the second,
+`producerFirst` recovers `k |> t` by the definition of `repUniv`.
+The computation t is itself the consumer of the continuation k.
+
+The prototype paired CPS arrows with a list of events. On a single
+interaction both orders computed (x + 1) − y, with opposite logs.
+For distinct p and q, composing the ports still works. Interpreting
+both effects together needs a choice of how to combine them. One test
+took q to be the hom profunctor and eliminated it by postcomposition,
+leaving the producer's log intact.
+
+### Cut when the pole carries the effects
+
+When both outer profunctors are hom, the whole interaction reduces to
+one `Pole`. Compiling `give` with `cbpv` gives the universal
+element of the pole. In an open sequent the experimental cut uses
+that element while keeping the output scope separate. The ordinary
+SMC cut combines two input scopes.
+
+    x Q.|> k = lmapT corepUniv x |- k
+
+If we have a consumer c instead, the test helper `opTerm` presents its
+arrow Y → ¬A as a coterm OP (¬A) → OP Y. The result keeps the two
+contexts separate.
+
+    cutPole :: Wire d g a -> Consumer d h a -> Sequent Pole d g (OppCtx h)
+    cutPole x c = x Q.|> opTerm c
+
+The pairing on X ⊗ Y first applies the two arrows, then exchanges
+their results and evaluates the consumer. There is no existential
+intermediate object. The two sides can both use id 0, even for
+different types.
+
+If the contexts name variables in the same scope and admit `Merge h g`,
+`mergePole` splits the combined context into Y ⊗ X and swaps the two
+blocks before applying the pairing. Naturality of symmetry cancels
+the two swaps, giving the original cut.
+
+    mergePole (cutPole x c) = x |> c
+    mergePole (cutPole k t) = k |> t
+
+In the second line k is a continuation of A and t is a computation
+of type ¬¬A. The cut is at ¬A. The prototype tested independent variables,
+a shared variable, and the negative cut.
+
+### Cut with free variables and covariables
+
+Both premises can also stay open.
+
+    cutOpen
+      :: (Dialogue k, Ob a, Merge g i, CoMerge h j)
+      => Sequent (Pairing (Dual a)) d g h
+      -> Sequent (Pairing a) d i j
+      -> Sequent Pole d (Union g i) (Union h j)
+
+For a consumer f and a producer t, the command before context merging is
+
+    (G ⊗ I) ⊗ (H ⊗ J)  →  (G ⊗ H) ⊗ (I ⊗ J)  →  ¬A ⊗ A  →  ⊥
+                       swapInner              f ⊗ t     applyDual
+
+Here G, I, H and J denote the four context tensors. `dimap` applies
+the same input and output merging maps used by term and coterm
+tensor. Sharing is checked separately on each side. Equal ids across
+the two sides do not connect wires.
+
+In the CPS example, abstracting an output of type OP A gives a consumer
+of A. A second command uses an input of type ¬A as a continuation.
+Abstracting that input gives a consumer of ¬A. We can cut at ¬A,
+then abstract another output of the resulting command. This uses
+¬¬A directly, without identifying it with A. Abstracting two ports
+of the same underlying type A would give two consumers of A and
+would not by itself supply a cut.
+
+### Sequencing and recovery with two exits
+
+The example below takes a character and an upper
+limit. Its two exits receive an integer and an error string. In plain
+CPS, the two compositions amount to
+
+    boundedDigit c limit ok bad =
+      readDigit c (\n -> checkLimit limit n ok bad) bad
+
+    digitOrZero c limit ok =
+      boundedDigit c limit ok (\_ -> ok 0)
+
+Here is the actual wiring in the prototype.
+
+    boundedDigit = cutOpen (abstractOutput @2 readDigit) (abstractInput @2 checkLimit)
+    digitOrZero  = cutOpen (abstractOutput @1 boundedDigit) (abstractInput @2 useZero)
+
+The first cut connects the local success exit to the input of
+`checkLimit`. Both stages share failure exit 1. The second cut
+connects that failure exit to the error input of `useZero`. Both
+paths now share success exit 0. Sharing uses the CPS model's copying
+structure on continuations. The program takes only one exit per run.
+
+The ids on the two ends of a cut need not match. They also determine
+the tuple order within each premise. In `readDigit` the exits arrive
+as `(bad, ok)`, in `checkLimit` as `(ok, bad)`. This is a concrete
+place where naming the ports in the source would help.
+
+The second version uses explicit variables for the character and limit
+and identity coterms for the two exits. `connect` names both ends of a
+local cut with Haskell lambdas.
+
+    boundedNamed :: Q.Sequent Pole 2 Args Exits
+    boundedNamed =
+      connect
+        (\next -> SMC.lmapT parse (var @0 @(Input Char)) Q.|- Q.coTensor next failureExit)
+        (\n -> SMC.lmapT validate (n SMC.** var @1 @(Input Int)) Q.|- Q.coTensor successExit failureExit)
+
+`connect` gives the first callback a coterm for OP (¬A) and the
+second a term for A. Each callback builds a command one level deeper.
+The binder abstracts both local ports and cuts at ¬A.
+
+Both primitives see success first and failure second. The order of
+arguments to `coTensor` fixes that interface independently of the
+context order. In `recoverNamed` the local cut redirects failure to
+`fallback`, which returns zero through the shared success exit.
+The prototype compared both versions at both exits and after recovery.
 
 ### Polarised normal forms
 
 [PolarisedNorm.hs](Duploid/PolarisedNorm.hs) instantiates this model with
 V = `NORM cs`, C = `OPPOSITE (NORM cs)` and the uncurried profunctor
-`Pole (NORM cs)`. Write D for `Dual`. A command with endpoints A in V
+`Pole @(NORM cs)`. Write D for `Dual`. A command with endpoints A in V
 and Bᵒᵖ in C has three equivalent presentations.
 
     V(A ⊗ B, D I)  ≅  V(A, D B)  ≅  C((D A)ᵒᵖ, Bᵒᵖ)
@@ -859,11 +1926,10 @@ gives an atom-free test that still distinguishes order in IsoMix.
 Full completeness gives definability of strategies. A correspondence
 with our equality would also require proving that the translation
 reflects equality. The displayed MALLP grammar has no generating atoms,
-and no IsoMix equation is assumed. The first comparison to make is
-therefore on atom-free Dialogue, retaining shifts and additive units.
-In particular, test what happens to the captured context of an empty
-table when passing to strategies. The subsequent relational collapse
-in the paper forgets shifts and is a different target.
+and no IsoMix equation is assumed. The [atom-free comparison with
+empty tables](Duploid/Additives.md#empty-tables-and-local-exhaustivity)
+already shows a loss of information in LocExAr, before the subsequent
+relational collapse.
 
 ## Deriving the double-negation comparisons
 
@@ -1222,6 +2288,40 @@ two elements and the right side has one. The adjunction and De Morgan
 par alone cannot give χ. In the Dialogue model χ and its inverse are
 precisely linDist and linDistInv.
 
+### A computation function in CBPV
+
+The counterexample above even has a natural involutive turn, by swapping
+the two arguments of a Boolean pairing. Turning the whole command
+therefore does not suffice to move an individual port.
+
+For Pole, write B = OP Y. A command with a distinguished input A
+has an underlying pairing
+
+    ((X ⊗ A) ⊗ Y) → Dual Unit.
+
+Precompose with the inverse associator. The same pairing now accepts
+X ⊗ (A ⊗ Y), so its type is Pole X (Neg A ⅋ B). Indexing this change
+gives linDist. In particular the computation function from a value A
+to a computation B can be written as `Neg a :## b`. Its argument is
+the first component of the output covalue. This works without Closed.
+
+In SMC, `lamC` uses `boundExpr` to isolate the argument while retaining
+X. Application with `applyC` uses the forward associator,
+then supplies the argument using `merge` on the two input contexts.
+For a fresh variable the two transformations cancel by the associator
+laws. Supplying an arbitrary value precomposes the body with that value.
+For example, with p taking two bits and returning a bit, these terms
+abstract and reapply the second argument.
+
+    fun = cbpv @Pole @A @(Neg A :## Up A) \x ->
+      lamC @A @(Up A) \a -> liftExpr @(Up A) p (x,a)
+    app = cbpv @Pole @(A :** A) @(Up A) \(x,a) ->
+      applyC (liftExpr @(Neg A :## Up A) fun x) a
+
+The negative result already represents the residual outputs as a par.
+This handles a distinguished port at the boundary. Selecting an arbitrary
+named output still requires routing it to that position.
+
 ### Two multiport cuts
 
 In `Examples.Duploid.Multiplicative`, expose the two cut ports first.
@@ -1269,14 +2369,14 @@ The library uses the symmetric case of
 Choose the answer object D I, where D is the existing Dual family.
 There is no second associated object to choose or transport in FREE.
 
-    Pole k a (OP b) = K(a ⊗ b, D I)
-    Pole k % OP b   = D b
-    Pole k %% a     = OP (D a)
+    Pole a (OP b) = K(a ⊗ b, D I)
+    Pole % OP b   = D b
+    Pole %% a     = OP (D a)
 
 The profunctor action precomposes with a tensor of arrows. The index
 of the representation is curryDual and its universal element is
 applyDual. Symmetry gives Corepresentable by swapping the inputs
-before indexing. Together these give Adjunction (Pole k) using
+before indexing. Together these give Adjunction Pole using
 Proarrow's existing instance. The left adjoint sends a to OP (Dual a)
 and the right adjoint sends OP b to Dual b. The unit is doubleNegInv
 and unwrapping rightAdjunct gives transpose. Without symmetry the other
@@ -1330,7 +2430,7 @@ and the test in Props.Free checks curried evaluation in FINREL.
 ## Do the two free constructions coincide?
 
 The comparison is between a category of *commands* obtained from
-`DUPLOID (Pole K)`, where K is free for Dialogue modulo its equations,
+`DUPLOID (Pole @K)`, where K is free for Dialogue modulo its equations,
 and a syntax of polarised commands modulo specified reductions and
 expansions. Raw FREE trees are not themselves that quotient. There are
 two gaps to close even before proving a correspondence.
@@ -1905,7 +3005,7 @@ a nested pair of calls with normalisation through Open.
 ### The induced duploid on typed bodies
 
 In [Normal.hs](Duploid/Normal.hs), `Polar sig` abbreviates
-`DUPLOID (Pole (Forms sig))`. The two endpoints determine the
+`DUPLOID (Pole @(Forms sig))`. The two endpoints determine the
 context of one command. Writing D for Dual, the four cases are
 
 | Source | Target | Boundary |

@@ -551,7 +551,7 @@ empty table. This lets the shared substitution machinery move a
 consumer as a whole without looking up a first branch.
 
 The positive category K has finite coproducts and terminal object D 0.
-For `DUPLOID (Pole K)`, the positive side supplies finite coproducts
+For `DUPLOID (Pole @K)`, the positive side supplies finite coproducts
 and the negative side (K opposite) supplies finite products. In
 particular the duploid's initial and terminal objects are P 0 and
 N (op 0). [RowLaws.hs](RowLaws.hs) checks the four universal

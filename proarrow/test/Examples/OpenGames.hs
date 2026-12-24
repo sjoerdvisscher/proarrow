@@ -29,7 +29,7 @@ import Proarrow.Optic.Lens (lens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Promonad.Pure (WithPure (Pure))
 import Proarrow.Testing (check, expect, testEq)
-import Proarrow.Tools.SMC (SYN (..), toSMC, (-<))
+import Proarrow.Tools.SMC (SYN (I), toSMC, (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.OpenGame ()
 
@@ -38,31 +38,31 @@ data Action = Cooperate | Defect deriving (Eq, Ord, Show)
 -- Two independent choices, coupled through a common continuation.
 prisonersDilemma
   :: Game (G () ()) (G (Action, Action) ())
-prisonersDilemma = toSMC @I \() -> SMC.do
-  a <- choose "Alice" [Cooperate, Defect]
-  b <- choose "Bob" [Cooperate, Defect]
+prisonersDilemma = toSMC @I @(F _) \() -> SMC.do
+  a <- choose "Alice" [Cooperate, Defect] -< SMC.unit
+  b <- choose "Bob" [Cooperate, Defect] -< SMC.unit
   payoffs pdPayoff -< (a, b)
 
 -- The same empty boundary as the upstream [opengame| ... |] example.
 prisonersDilemmaClosed :: Game (G () ()) (G () ())
-prisonersDilemmaClosed = toSMC @I \() -> SMC.do
-  a <- choose "Alice" [Cooperate, Defect]
-  b <- choose "Bob" [Cooperate, Defect]
+prisonersDilemmaClosed = toSMC @I @(F _) \() -> SMC.do
+  a <- choose "Alice" [Cooperate, Defect] -< SMC.unit
+  b <- choose "Bob" [Cooperate, Defect] -< SMC.unit
   finish pdPayoff -< (a, b)
 
 -- Replacing just the ordinary payoff function changes the strategic game.
 simultaneous :: ((Bool, Bool) -> (Payoff, Payoff)) -> Game (G () ()) (G () ())
-simultaneous returns = toSMC @I \() -> SMC.do
-  a <- choose "Alice" [False, True]
-  b <- choose "Bob" [False, True]
+simultaneous returns = toSMC @I @(F _) \() -> SMC.do
+  a <- choose "Alice" [False, True] -< SMC.unit
+  b <- choose "Bob" [False, True] -< SMC.unit
   finish returns -< (a, b)
 
 -- Observe an older variable after another decision has introduced a binder.
 -- This exercises SMC's depth adaptation as well as independent payoff wires.
 delayedObservation :: Game (G () ()) (G ((Bool, Bool), Bool) ())
-delayedObservation = toSMC @I \() -> SMC.do
-  a <- choose "Leader" [False, True]
-  b <- choose "Independent" [False, True]
+delayedObservation = toSMC @I @(F _) \() -> SMC.do
+  a <- choose "Leader" [False, True] -< SMC.unit
+  b <- choose "Independent" [False, True] -< SMC.unit
   (retained, seen) <- observe a
   c <- decide "Follower" [False, True] [False, True] -< seen
   payoffs delayedReturns -< (retained, b, c)
@@ -89,8 +89,8 @@ pdPayoff (Defect, Defect) = (1, 1)
 -- for a counterfactual leader action, not frozen at the actual observation.
 sequentialGame
   :: Game (G () ()) (G (Bool, Bool) Payoff)
-sequentialGame = toSMC @I \() -> SMC.do
-  a <- choose "Leader" [False, True]
+sequentialGame = toSMC @I @(F _) \() -> SMC.do
+  a <- choose "Leader" [False, True] -< SMC.unit
   (retained, seen) <- observe a
   b <- decide "Follower" [False, True] [False, True] -< seen
   sharedPayoff -< (retained, b)
@@ -273,16 +273,16 @@ coin = uniform [False, True]
 
 -- Both the fair mixture and its pure deviations are explicit candidates.
 matchingPennies :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-matchingPennies = toSMC @I \() -> SMC.do
-  a <- B.chooseMixed "Alice" [False, True] [pure False, pure True, coin]
-  b <- B.chooseMixed "Bob" [False, True] [pure False, pure True, coin]
+matchingPennies = toSMC @I @(F _) \() -> SMC.do
+  a <- B.chooseMixed "Alice" [False, True] [pure False, pure True, coin] -< SMC.unit
+  b <- B.chooseMixed "Bob" [False, True] [pure False, pure True, coin] -< SMC.unit
   B.payoffs (\(alice, bob) -> if alice == bob then (1, 0) else (0, 1)) -< (a, b)
 
 -- A chance variable is retained for settlement, while the player sees only
 -- a noisy signal. Correct inference earns 3/4, rather than clairvoyant B.payoff 1.
 privateSignal :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-privateSignal = toSMC @I \() -> SMC.do
-  truth <- B.nature coin
+privateSignal = toSMC @I @(F _) \() -> SMC.do
+  truth <- B.nature coin -< SMC.unit
   (retained, unseen) <- B.observe truth
   signal <- B.liftStochastic noisy -< unseen
   guess <- B.decide "Guesser" [False, True] [False, True] -< signal
@@ -294,22 +294,22 @@ sharedReturn :: (Bool, Bool) -> B.Payoff
 sharedReturn (a, b) = if a == b then (if a then 2 else 1) else 0
 
 sequentialResponses :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-sequentialResponses = toSMC @I \() -> SMC.do
-  a <- B.choose "Leader" [False, True]
+sequentialResponses = toSMC @I @(F _) \() -> SMC.do
+  a <- B.choose "Leader" [False, True] -< SMC.unit
   (retained, seen) <- B.observe a
   b <- B.decideMixed "Follower" [False, True] [False, True] [pure False, pure True, coin] -< seen
   B.payoffs (\ab -> (sharedReturn ab, sharedReturn ab)) -< (retained, b)
 
 purePD :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-purePD = toSMC @I \() -> SMC.do
-  a <- B.choose "Alice" [False, True]
-  b <- B.choose "Bob" [False, True]
+purePD = toSMC @I @(F _) \() -> SMC.do
+  a <- B.choose "Alice" [False, True] -< SMC.unit
+  b <- B.choose "Bob" [False, True] -< SMC.unit
   B.payoffs pdReturns -< (a, b)
 
 deterministicPD :: Game (G () ()) (G (Bool, Bool) ())
-deterministicPD = toSMC @I \() -> SMC.do
-  a <- choose "Alice" [False, True]
-  b <- choose "Bob" [False, True]
+deterministicPD = toSMC @I @(F _) \() -> SMC.do
+  a <- choose "Alice" [False, True] -< SMC.unit
+  b <- choose "Bob" [False, True] -< SMC.unit
   payoffs pdReturns -< (a, b)
 
 pdReturns :: (Bool, Bool) -> (B.Payoff, B.Payoff)
@@ -483,8 +483,8 @@ bayesianTest =
         check "suboptimal custom mixture accepted" (not (B.isEquilibrium reports))
     , testProperty "finish closes a mixed game and preserves diagnostics" $ do
         let g :: B.Game (B.G () ()) (B.G () ())
-            g = toSMC @I \() -> SMC.do
-              a <- B.chooseMixed "Player" [False, True] [coin]
+            g = toSMC @I @(F _) \() -> SMC.do
+              a <- B.chooseMixed "Player" [False, True] [coin] -< SMC.unit
               B.finish (const 4) -< a
             c = B.context () (const ())
         expect "closed payoff" [[4]] [map B.payoff (B.evaluateStrategy s c) | s <- B.equilibria g c]

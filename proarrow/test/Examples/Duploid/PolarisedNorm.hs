@@ -35,7 +35,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (fst, id, snd, (**), (.), (||))
 
-type D cs = DUPLOID (Pole (NORM cs))
+type D cs = DUPLOID (Pole @(NORM cs))
 type A cs = V.N (EMB "a") :: NORM cs
 type X cs = P (A cs) :: D cs
 type Y cs = N (OP (A cs)) :: D cs

@@ -42,8 +42,8 @@ import Proarrow.Testing
   )
 import Proarrow.Testing.Laws
 import Proarrow.Tools.Einsum (einsum)
+import Props.Einsum (name)
 import Props.Mat ()
-import Props.SMC (name)
 
 type T2 :: TNET Int
 type T2 = TN '[2]

@@ -4,13 +4,17 @@
 -- the public module keeps hidden.
 module Proarrow.Tools.SMC.Internal.Closed where
 
-import Data.Kind (Constraint, Type)
-import Prelude (type (~))
+import Prelude (($), type (~))
 
+import Proarrow.Category.Instance.Kleisli (KLEISLI (KL))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed (Closed (..))
-import Proarrow.Category.Monoidal.Strength (Costrong, trace)
-import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..))
+import Proarrow.Category.Monoidal.Strength (Costrong, PremonoidalProfunctor, trace)
+import Proarrow.Core (CAT, Promonad (..), type (+->))
+import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
+import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Induced (Induced (..))
+import Proarrow.Profunctor.Instance.Restricted (OnV (..), Restricted (..))
 
 import Proarrow.Tools.SMC.Internal.Context
 import Proarrow.Tools.SMC.Internal.Pattern
@@ -19,70 +23,91 @@ import Proarrow.Tools.SMC.Internal.Term
 
 infixl 8 !
 
--- | A function: the body receives the argument through a pattern (see /Patterns/). This needs the
--- category to be closed.
+-- | Abstract a value pattern in the closed value category of 'runExpr',
+-- 'proc' or 'toSMC'. For example, @lam \@(F Bool) (x,)@ captures @x@.
+-- To return a suspended computation, use 'thunk' in the body and
+-- 'force' on the result of '(!)'.
 {-# INLINE lam #-}
 lam
-  :: forall {k} d r (a :: SYN k) b t cont
-   . (Closed k, Binds (~>) d r a b t cont)
-  => (t -> cont)
-  -> Term d r (a :-> b)
-lam k = withCtxOb @r (withSynOb @a (MkTerm (curry @k @(Interp (Mul r)) @(Interp a) (bound @(~>) @d @r @a @b k))))
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b d r t body h
+   . (Closed v, vv ~ Id, KnownCtx r, KnownObj a, Match d a t h r, ToExpr body (Next d t) h b)
+  => (t -> body) -> Expr d r (a :-> b)
+lam k =
+  withCtxOb @p @r $
+    withSynOb @p @a $
+      Sequent (Id (curry @v @(Env r) @(V a) (unId (boundExpr @p @d @r @a @b @t @h k))))
 
--- | Trace: the body receives the value fed back through a pattern (see /Patterns/), and returns
--- it again next to the result. This needs the category to be traced.
+-- | Trace a computation in the induced promonad. The body receives the feedback value
+-- through a pattern and returns it alongside the result.
 {-# INLINE loop #-}
 loop
-  :: forall {k} {p} (u :: SYN k) b d r t cont
-   . (Costrong M.Tensor p, M.SymMonoidal k, KnownObj b, Binds p d r u (b :** u) t cont)
+  :: forall {k} {j} {cc :: CAT j} {q :: KLEISLI cc +-> k} {p :: Model cc (Id :: CAT k)} u b d r t cont h result neg
+   . ( p ~ OnV q
+     , Promonad cc
+     , Corepresentable q
+     , Costrong M.Tensor (Induced q)
+     , M.SymMonoidal k
+     , KnownObj u
+     , KnownObj b
+     , KnownCtx r
+     , Match d u t h r
+     , ToExpr cont (Next d t) h result
+     , AsComputation result neg
+     , KL (C neg) ~ q %% (V b M.** V u)
+     )
   => (t -> cont)
-  -> TermP p d r b
+  -> Monadic @p d r b
 loop k =
-  withCtxOb @r
-    ( withSynOb @u
-        (withSynOb @b (MkTerm (trace @p @(Interp u) @(Interp (Mul r)) @(Interp b) (bound @p @d @r @u @(b :** u) k))))
-    )
+  withCtxOb @p @r $
+    withSynOb @p @u $
+      withSynOb @p @b $
+        case boundExpr @p @d @r @u @neg (\x -> toComputation @p (k x)) of
+          Restricted (OnV f) ->
+            M.withOb2 @k @(V b) @(V u) $
+              withObCorep @q @(V b) $
+                case trace @(Induced q) @(V u) @(Env r) @(V b) (Induced f) of
+                  Induced g -> Sequent (Restricted (OnV g))
 
 -- | Function application. A variable both the function and its argument use is copied.
 -- Explicit exponentials determine their result syntax. Embedded function objects, such as
--- results of '(-<)', take their result syntax from the surrounding term.
-type Apply :: forall {k}. CAT k -> Type -> Type -> Type -> Constraint
-class Apply (p :: CAT k) f x r | f -> p where
-  (!)
-    :: (Closed k, M.MonoidalProfunctor p)
-    => f -> x -> r
+-- functions bound after '(-<)', take their result syntax from the surrounding term.
+class Apply p f x r | f -> p where
+  (!) :: f -> x -> r
+
+type Application (p :: Model @c @v cc vv) a b g h x e =
+  ( Closed v
+  , PremonoidalProfunctor vv
+  , KnownObj a
+  , KnownObj b
+  , Merge g h
+  , ToExpr @p x e h a
+  )
 
 instance
-  (KnownObj a, KnownObj b, Merge g1 g2, ToTerm p x d g2 a, r ~ TermP p d (Union g1 g2) b)
-  => Apply p (TermP p d g1 (a :-> b :: SYN k)) x r
+  (Application (p :: Model @c @v cc vv) a b g h x e, r ~ Expr d (Union g h) b)
+  => Apply p (Expr d (g :: Context (p :: Model @c @v cc vv)) (a :-> b :: SYN (p :: Model @c @v cc vv) P)) x r
   where
   {-# INLINE (!) #-}
-  (!) = applyTerm @a @b
+  (!) = applyTerm @a @b @e
 
 instance
-  (KnownObj a, KnownObj b, Merge g1 g2, f ~ (Interp a ~~> Interp b), ToTerm p x d g2 a, r ~ TermP p d (Union g1 g2) b)
-  => Apply p (TermP p d g1 (F f :: SYN k)) x r
+  ( Application (p :: Model @c @v cc vv) a b g h x e
+  , r ~ Expr d (Union g h) b
+  , f ~ (V a ~~> V b)
+  )
+  => Apply p (Expr d (g :: Context (p :: Model @c @v cc vv)) (F f :: SYN (p :: Model @c @v cc vv) P)) x r
   where
   {-# INLINE (!) #-}
-  (!) = applyTerm @a @b
+  (!) = applyTerm @a @b @e
 
 {-# INLINE applyTerm #-}
 applyTerm
-  :: forall {k} (a :: SYN k) b p d g1 g2 f x
-   . ( Closed k
-     , M.MonoidalProfunctor p
-     , KnownObj a
-     , KnownObj b
-     , Merge g1 g2
-     , Interp f ~ (Interp a ~~> Interp b)
-     , ToTerm p x d g2 a
-     )
-  => TermP p d g1 f
-  -> x
-  -> TermP p d (Union g1 g2) b
-applyTerm (MkTerm f) x = case toTerm @p @x @d @g2 @a x of
-  MkTerm arg ->
-    withSynOb @a
-      ( withSynOb @b
-          (MkTerm (dimap (merge @g1 @g2) (apply @k @(Interp a) @(Interp b)) (f M.** arg)))
-      )
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b e d g h f x
+   . (Application p a b g h x e, V f ~ (V a ~~> V b))
+  => Expr d g f -> x -> Expr d (Union g h) b
+applyTerm f x =
+  withSynOb @p @a $
+    withSynOb @p @b $
+      let arg :: Expr d h a
+          arg = reindexTerm (toExpr @p @x @e @h @a x)
+      in liftExpr @b (apply @v @(V a) @(V b)) (f ** arg)

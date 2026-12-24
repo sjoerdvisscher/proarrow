@@ -12,6 +12,7 @@ import Proarrow.Category.Monoidal
   ( Monoidal (..)
   , MonoidalProfunctor (..)
   , SymMonoidal (..)
+  , Tensor
   , swap
   , swapInner'
   , unitObj
@@ -19,7 +20,8 @@ import Proarrow.Category.Monoidal
 import Proarrow.Category.Monoidal.Closed (Closed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
-import Proarrow.Category.Monoidal.Strength (MonStrong, first', second')
+import Proarrow.Category.Monoidal.Rev (RightTensor)
+import Proarrow.Category.Monoidal.Strength (Strong, first', second')
 import Proarrow.Core
   ( CAT
   , CategoryOf (..)
@@ -174,5 +176,5 @@ multDayExp = Prof \(Day @c @d @e @f g (DayExp pq) (DayExp pq') h) ->
 -- 1. Either p or q is strong, and we have: Act a (b ** c) ~ (Act a b) ** c.
 -- 2. Or p and q are both strong, and we have: Act a (b ** c) ~ (Act a b) ** (Act a c)
 
-day2comp :: (MonStrong (p :: k +-> k), MonStrong q, Monoidal k) => Day p q ~> p :.: q
+day2comp :: (Strong RightTensor (p :: k +-> k), Strong Tensor q) => Day p q ~> p :.: q
 day2comp = Prof \(Day @_ @d @e f p q g) -> lmap f (first' @e p) :.: rmap g (second' @d q) \\ p \\ q

@@ -43,10 +43,12 @@ import Proarrow.Category.Monoidal.Cartesian qualified as Cartesian
 import Proarrow.Category.Monoidal.Closed qualified as Exponential
 import Proarrow.Category.Monoidal.CompactClosed qualified as CC
 import Proarrow.Category.Monoidal.CopyDiscard qualified as CopyDiscard
+import Proarrow.Category.Monoidal.Cut qualified as Cut
 import Proarrow.Category.Monoidal.Dialogue qualified as SA
 import Proarrow.Category.Monoidal.Distributive qualified as Distributive
 import Proarrow.Category.Monoidal.Hypergraph qualified as Hypergraph
 import Proarrow.Category.Monoidal.IsoMix qualified as IsoMix
+import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous qualified as SA
 import Proarrow.Category.Monoidal.Strength qualified as Strength
 import Proarrow.Category.Sheaf qualified as Sheaf
@@ -338,6 +340,26 @@ testMonStrong withTestOb2 =
 testMonStrong_
   :: forall {k} (p :: k +-> k). (Strength.Strong M.Tensor p, M.Monoidal k, TestableProfunctor p, TestObIsOb k) => TestTree
 testMonStrong_ = testMonStrong @p (\ @a @b -> withTestOb2Def @a @b)
+
+-- | Check that strength preserves identity and composition and that
+-- 'Strength.premon' agrees with left-to-right sequencing.
+-- Use alongside 'testPromonad' and 'testMonStrong' for the superclass laws.
+testFreyd
+  :: forall {k} (p :: k +-> k)
+   . (Strength.Freyd p, TestableProfunctor p, TestOb (M.Unit :: k))
+  => WithTestOb2 k -> TestTree
+testFreyd tensor =
+  testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal] @Strength.Freyd @p
+    defaultTestOptions
+    genSome
+    "Freyd"
+    ws
+    ws
+  where
+    ws = CategoryW :& MonoidalW (\ @a @b r -> tensor @a @b r) :& WNil
+
+testFreyd_ :: forall {k} (p :: k +-> k). (Strength.Freyd p, TestableProfunctor p, TestObIsOb k) => TestTree
+testFreyd_ = testFreyd @p (\ @a @b -> withTestOb2Def @a @b)
 
 -- | The laws of costrength of @p@ for the tensor acting on its own category, stated as code
 -- ('Laws.ProLaws' @('Strength.Costrong' 'M.Tensor')@). The witness says how 'TestOb' is closed
@@ -1662,3 +1684,39 @@ testPlusFixes =
                  (sort [ix (FinSheaf.unitPlus @t x) | x <- Finitary.elements @q @a @b])
              ]
       )
+
+-- | Check both identities, closed composition, external naturality and associativity of 'Cut.cutWithP'.
+testPositiveCut
+  :: forall {c} {v} (p :: c +-> v)
+   . (Cut.PositiveAction M.Tensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+  => WithTestOb2 c -> WithTestOb2 v -> WithTestObCorep v p -> TestTree
+testPositiveCut tensorC tensorV shift =
+  testProLaws @'[CategoryOf, M.Monoidal, CorepresentedBy '[CategoryOf, M.Monoidal] p] @'[CategoryOf, M.Monoidal]
+    @(Cut.PositiveAction M.Tensor)
+    @p
+    defaultTestOptions
+    genSome
+    "PositiveCut"
+    wc
+    wv
+  where
+    wv = CategoryW :& MonoidalW (\ @a @b r -> tensorV @a @b r) :& WNil
+    wc = CategoryW :& MonoidalW (\ @a @b r -> tensorC @a @b r) :& CorepresentedW wv (\ @a r -> shift @a r) :& WNil
+
+-- | Check both identities, closed composition, external naturality and associativity of 'Cut.cutWithN'.
+testNegativeCut
+  :: forall {c} {v} (p :: c +-> v)
+   . (Cut.NegativeAction RightTensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+  => WithTestOb2 c -> WithTestOb2 v -> WithTestObRep c p -> TestTree
+testNegativeCut tensorC tensorV shift =
+  testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal, RepresentedBy '[CategoryOf, M.Monoidal] p]
+    @(Cut.NegativeAction RightTensor)
+    @p
+    defaultTestOptions
+    genSome
+    "NegativeCut"
+    wc
+    wv
+  where
+    wc = CategoryW :& MonoidalW (\ @a @b r -> tensorC @a @b r) :& WNil
+    wv = CategoryW :& MonoidalW (\ @a @b r -> tensorV @a @b r) :& RepresentedW wc (\ @a r -> shift @a r) :& WNil

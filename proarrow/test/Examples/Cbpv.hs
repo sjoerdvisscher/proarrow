@@ -8,101 +8,114 @@
 module Examples.Cbpv (test) where
 
 import Data.Kind (Type)
+import Proarrow.Profunctor.Instance.Identity (unId)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding ((**))
 
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
-import Proarrow.Category.Monoidal (Monoidal (..))
-import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
-import Proarrow.Core (CategoryOf (..))
+import Proarrow.Category.Instance.Kleisli (KLEISLI, KleisliForget, KleisliFree (..))
+import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
+import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole (..))
+import Proarrow.Category.Monoidal.Strength (Strong)
+import Proarrow.Core (CategoryOf (..), type (+->))
+import Proarrow.Core qualified as P
+import Proarrow.Profunctor.Corepresentable (Corepresentable)
+import Proarrow.Profunctor.Instance.Costar (pattern Costar)
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..))
+import Proarrow.Profunctor.Instance.Restricted (Plain)
+import Proarrow.Profunctor.Representable (Representable (index))
+import Proarrow.Promonad.Reader (Reader (..))
+import Proarrow.Promonad.State (State, pattern State)
 import Proarrow.Testing (check, expect)
-import Proarrow.Tools.SMC (SYN (F, I, (:**)), Up, dup, force, lam, lift, ret, thunk, toSMC, unit, (!), (**), (-<))
+import Proarrow.Tools.SMC
+  ( Expr
+  , POS
+  , SYN (I, (:&&), (:**))
+  , Up
+  , force
+  , give
+  , liftExpr
+  , runExpr
+  , thunk
+  , (!)
+  , (**)
+  , (-<)
+  , type F
+  )
 import Proarrow.Tools.SMC qualified as SMC
-import Proarrow.Tools.SMC.Examples (bindT)
+import Proarrow.Tools.SMC.Examples (Bit, BitState, Choose, alternatives, bindT, both, delayed, flipBit, twice)
 
 -- | The category: functions, with the actions @m ()@ as the answer object.
 type K m = CPS (m () :: Type)
 
 -- | A value type.
-type V m a = F (C a :: K m)
+type V m a = F (C a) :: POS (K m)
 
 -- | A computation that produces an @a@: a term of it is @(a -> m ()) -> m ()@.
 type Comp m a = Up (V m a)
 
 -- | A computation for its effect alone.
-type Eff m = Up (I :: SYN (K m))
+type Eff m = Up (I :: POS (K m))
 
--- | An action as a computation. The action runs when the computation is bound.
-act :: forall m a d. (Monad m) => m a -> SMC.Term d '[] (Comp m a)
-act m = lift @I @(Comp m a) (Cps \() k -> m >>= k) unit
+-- | Suspend an action until its continuation is supplied.
+action :: forall m a. (Monad m) => m a -> Pole (C () :: K m) (OP (C (a -> m ())))
+action m = Pole (Cps \((), k) () -> m >>= k)
 
--- | An action for its effect alone.
-act_ :: forall m d. (Monad m) => m () -> SMC.Term d '[] (Eff m)
-act_ m = lift @I @(Eff m) (Cps \() k -> m >>= k) unit
+act :: forall m a d. (Monad m) => m a -> Expr @(Plain Pole) d '[] (Comp m a)
+act = SMC.operation . SMC.plain . action
 
--- | A function from a value to an action, as a function from the value to its effect.
-effect :: forall m a d g. (Monad m) => (a -> m ()) -> SMC.Term d g (V m a) -> SMC.Term d g (Eff m)
-effect f = lift @(V m a) @(Eff m) (Cps \a k -> f a >>= k)
+act_ :: forall m d. (Monad m) => m () -> Expr @(Plain Pole) d '[] (Eff m)
+act_ = SMC.operation . SMC.plain . action
 
--- | A constant.
+effect :: forall m a d g e. (Monad m) => (a -> m ()) -> Expr @(Plain Pole) d g (V m a) -> Expr @(Plain Pole) e g (Eff m)
+effect f = liftExpr @(Eff m) (SMC.plain (Pole (Cps \(a, k) () -> f a >>= k)))
+
 val :: forall m a. a -> Unit ~> (C a :: K m)
 val a = Cps (const a)
 
--- | Run a closed computation: give its result to a final continuation.
+-- | Run a closed computation with a final continuation.
 run :: (Unit ~> Dual (Dual (C a :: K m))) -> (a -> m ()) -> m ()
 run (Cps p) k = p () k
 
 -- * Programs
 
--- | Read two numbers, tell their sum, and return it. The reads happen in the order of the binds,
--- and the sum is a value, copied with 'dup' to be both told and returned.
+-- | Read in order, then share the pure sum between the message and the result.
 addT :: forall m. (Monad m) => m Int -> m Int -> (String -> m ()) -> Unit ~> Dual (Dual (C Int :: K m))
-addT readX readY say = toSMC @I @(Comp m Int) \() -> SMC.do
+addT readX readY say = SMC.runClosed @(Plain Pole) @(Comp m Int) $ SMC.do
   x <- act readX
   y <- act readY
-  (s, s') <- dup (plus (x ** y))
+  s <- liftExpr @(V m Int) (Cps (uncurry (+))) (x, y)
   effect (say . ("sum " ++) . show) s
-  ret s'
+  give s
 
-plus :: forall m d g. SMC.Term d g (V m Int :** V m Int) -> SMC.Term d g (V m Int)
-plus p = Cps (uncurry (+)) -< p
-
--- | Two computations made in one order and run in the other. A computation is a value until it is
--- bound, so the effects happen in the order of the binds, not in the order the actions were
--- written.
+-- | Pair two thunks, then force them in reverse order.
 reversedT :: forall m. (Monad m) => m () -> m () -> Unit ~> Dual (Dual (C () :: K m))
-reversedT a b = toSMC @I @(Eff m) \() -> SMC.do
-  (first, second) <- (act_ a, act_ b)
-  second
-  first
-  ret unit
+reversedT a b = SMC.runClosed @(Plain Pole) @(Eff m) $ SMC.do
+  (first, second) <- (thunk (act_ a), thunk (act_ b))
+  force second
+  force first
 
--- | A computation that is made and dropped. Its effect never happens: dropping it is dropping a
--- value, which needs nothing but a comonoid.
+-- | Discarding a thunk leaves its effect suspended.
 droppedT :: forall m. (Monad m) => m () -> Unit ~> Dual (Dual (C () :: K m))
-droppedT a = toSMC @I @(Eff m) \() -> SMC.do
-  SMC.drop (act_ a)
-  ret unit
+droppedT a = SMC.runClosed @(Plain Pole) @(Eff m) $ SMC.do
+  _unused <- thunk (act_ a)
+  give ()
 
--- | A computation stored with 'thunk', so that binding it does not run it, copied as the value it
--- then is, and run twice with 'force'.
+-- | A stored computation runs at each force.
 storedT :: forall m. (Monad m) => m () -> Unit ~> Dual (Dual (C () :: K m))
-storedT a = toSMC @I @(Eff m) \() -> SMC.do
+storedT a = SMC.runClosed @(Plain Pole) @(Eff m) $ SMC.do
   t <- thunk (act_ a)
-  (t1, t2) <- dup t
-  force t1
-  force t2
-  ret unit
+  force t
+  force t
 
--- | A function from a value to a computation, made once and applied twice. Its effect happens at
--- each application, not when the function is made.
+-- | Store a computation function and supply two different arguments.
 twiceT :: forall m. (Monad m) => (Int -> m ()) -> Unit ~> Dual (Dual (C () :: K m))
-twiceT say = toSMC @I @(Eff m) \() -> SMC.do
-  (f, f') <- dup (lam (effect say))
-  f ! val 1
-  f' ! val 2
-  ret unit
+twiceT say = SMC.runClosed @(Plain Pole) @(Eff m) $ SMC.do
+  f <- thunk (SMC.lamC @(V m Int) (effect say))
+  SMC.applyC (force f) (val @m 1)
+  SMC.applyC (force f) (val @m 2)
 
 -- * Tests
 
@@ -120,23 +133,45 @@ test :: TestTree
 test =
   testGroup
     "Call by push value (Proarrow.Tools.SMC)"
-    [ testProperty "actions run in the order of the binds, and the result comes last" $
+    [ adjunctionTests
+    , testProperty "actions run in the order of the binds, and the result comes last" $
         check
           "wrong effects"
           ( logOf (addT (tell "read x" >> pure 1) (tell "read y" >> pure 2) tell) (("return " ++) . show)
               == ["read x", "read y", "sum 3", "return 3"]
           )
-    , testProperty "ret assembles values reused across computation binds" $ do
-        let program = toSMC @I @(Up (V W Int :** V W Int)) \() -> SMC.do
+    , testProperty "give assembles values reused across computation binds" $ do
+        let program = SMC.runClosed @(Plain Pole) @(Up (V W Int :** V W Int)) $ SMC.do
               x <- act (tell "read x" >> pure 5)
-              effect (tell . show) x
+              () <- effect (tell . show) x
               y <- act (tell "read y" >> pure 8)
-              ret (x, y)
+              give (x, y)
         expect "values and effects" ["read x", "5", "read y", "(5,8)"] (logOf program show)
-    , testProperty "computations are values: made in one order, run in the other" $
+    , testProperty "thunks are made in one order, run in the other" $
         check "wrong effects" (logOf (reversedT (tell "a") (tell "b")) (const "done") == ["b", "a", "done"])
     , testProperty "a stored computation is bound without running, and runs at each force" $
         check "wrong effects" (logOf (storedT (tell "a")) (const "done") == ["a", "a", "done"])
+    , testProperty "a logical double shift stays stored until explicitly run" $ do
+        let program = SMC.runClosed @(Plain Pole) @(Eff W) $ SMC.do
+              t <- thunk (act_ (tell "run"))
+              () <- act_ (tell "bound")
+              force t
+        expect "bind first" ["bound", "run", "done"] (logOf program (const "done"))
+    , testProperty "a shifted term runs once and binds its result" $ do
+        let readPair :: Expr @(Plain Pole) d '[] (Up (V W Int :** V W Int))
+            readPair = SMC.operation $ SMC.plain (action (tell "read" >> pure (2, 3)))
+            program = SMC.runClosed @(Plain Pole) @(Comp W Int) $ SMC.do
+              (x, y) <- readPair
+              give (liftExpr @(V W Int) (Cps (uncurry (+))) (x, y))
+            nested =
+              SMC.runClosed @(Plain Pole) @(Comp W Int) $
+                liftExpr @(Comp W Int) consume (thunk readPair, thunk (act_ (tell "tick")))
+            consume = runExpr @(Plain Pole) @(SMC.Thunk (V W Int :** V W Int) :** SMC.Dn (Eff W)) @(Comp W Int) \(pair, tick) -> SMC.do
+              (x, y) <- force pair
+              () <- force tick
+              give (liftExpr @(V W Int) (Cps (uncurry (+))) (x, y))
+        expect "nested shifts" ["read", "tick", "5"] (logOf nested show)
+        expect "bind pair" ["read", "5"] (logOf program show)
     , testProperty "a dropped computation has no effect" $
         check "wrong effects" (logOf (droppedT (tell "never")) (const "done") == ["done"])
     , testProperty "a function's effect happens at each application" $
@@ -151,4 +186,243 @@ test =
           "effect order and repeated continuation calls"
           ["source", "step 2", "return 3", "between", "step 3", "return 4"]
           calls
+    ]
+
+-- * Interpret the same CBPV programs with identity, state and search
+
+-- The same pattern works on a computation and on its returned value.
+swapChoices
+  :: forall {c} (p :: c +-> Type)
+   . (Corepresentable p, Strong Tensor (Induced p))
+  => (forall d. Choose p d) -> SMC.Monadic @(Plain p) 0 '[] (Bit :** Bit)
+swapChoices choose = SMC.do
+  (x, y) <- SMC.operation @(Plain p) @(Up (Bit :** Bit)) (SMC.plain (twice choose))
+  ((), (z, w)) <- ((), (x, y))
+  (w, z)
+
+-- Pure matching does not even need a profunctor instance for p.
+swapPure :: forall {c} (p :: c +-> Type). Expr @(Plain p) 0 '[] (Bit :** Bit) -> Expr @(Plain p) 0 '[] (Bit :** Bit)
+swapPure v = SMC.do
+  (x, y) <- v
+  (y, x)
+
+-- A pure map can act on the result of a state operation.
+invert :: Choose BitState 0
+invert = SMC.do
+  x <- flipBit
+  SMC.liftExpr @(F _) not x
+
+constant :: Bool -> Choose (->) d
+constant b = give (bit b)
+
+bit :: Bool -> Expr @(Plain (->)) d '[] Bit
+bit b = SMC.toExpr @(Plain (->)) (\() -> b)
+
+-- The identity interpretation makes both computation and value arrows ordinary functions.
+mixed :: Choose (->) 0
+mixed = SMC.do
+  x <- constant True
+  (y, ()) <- (x, ())
+  liftExpr @Bit not y
+
+type PlainSum = F Bool SMC.:|| F Bool
+plain :: Bool -> (Either Bool Bool, Either Bool Bool)
+plain = SMC.toSMC @Bit @(PlainSum :&& PlainSum) \x -> SMC.with @PlainSum @PlainSum (SMC.inl x) (SMC.inr x)
+
+-- Both branches receive the captured value. Only the left branch
+-- changes the state. Neither branch needs an explicit return address.
+chooseState :: BitState (Bool, Either Bool Bool) (Bool, (Bool, Bool))
+chooseState = SMC.unPlain $ SMC.runExpr @(Plain BitState) @(Bit :** PlainSum) @(Up (Bit :** Bit)) \(x, choice) ->
+  SMC.caseOf
+    choice
+    ( \b -> SMC.do
+        _ <- flipBit
+        (x, b)
+    )
+    (\b -> give (b, x))
+
+-- Compare the product/exponential adjunction with the Kleisli adjunction
+-- of its induced promonad. Suspend a read before the flip, force it after,
+-- and use the old bit twice without repeating the flip.
+stateTrace
+  :: forall {c} {cc :: P.CAT c} (p :: KLEISLI cc +-> Type)
+   . (P.Promonad cc, Corepresentable p, Representable p, Strong Tensor (Induced p))
+  => (forall d. SMC.Monadic @(SMC.Values p) d '[] Bit)
+  -> (forall d. SMC.Monadic @(SMC.Values p) d '[] Bit)
+  -> Bool
+  -> SMC.V @(SMC.Values p) (SMC.Thunk (Bit :** Bit :** Bit :** Bit))
+stateTrace flipIt readIt = unId $ SMC.runExpr @(SMC.Values p) @Bit \input -> thunk SMC.do
+  later <- thunk readIt
+  old <- flipIt
+  new <- force later
+  (input, old, old, new)
+
+readBit :: Choose BitState d
+readBit = SMC.operation $ SMC.plain (Costar \(s, ()) -> (s, s))
+
+inducedBit :: Choose BitState 0 -> Induced BitState () Bool
+inducedBit m = Induced (SMC.unPlain $ SMC.runExpr @(Plain BitState) @I @(Up Bit) (\() -> m))
+
+-- No tensor of state transitions is needed to sequence these arrows.
+wireTrace :: Induced BitState Bool (((Bool, Bool), Bool), Bool)
+wireTrace = SMC.proc @Bit @(Bit :** Bit :** Bit :** Bit) \input -> SMC.do
+  old <- inducedBit flipBit -< ()
+  new <- inducedBit readBit -< ()
+  (input, old, old, new)
+
+kleisliBit :: Choose BitState 0 -> SMC.TermP (Induced BitState) d '[] Bit
+kleisliBit m = SMC.operation $ SMC.ViaForget (inducedBit m)
+
+adjunctionTests :: TestTree
+adjunctionTests =
+  testGroup
+    "Terms over an adjunction"
+    [ testProperty "run exposes the environment of the value endpoint" do
+        let ask :: Reader (OP Bool) () Bool
+            ask = Reader fst
+            query = SMC.operation @(SMC.ViaFree (Reader (OP Bool))) @(SMC.G Bool) (SMC.ViaFree ask)
+        expect "both environments" [True, False] [SMC.runClosed query () flag | flag <- [True, False]]
+    , testProperty "thunk binding composes co-Kleisli arrows in the same environment" do
+        let bump, scale :: Reader (OP Bool) Int Int
+            bump = Reader \(flag, x) -> if flag then x + 1 else x
+            scale = Reader \(flag, x) -> if flag then 2 * x else 3 * x
+            program = runExpr @(SMC.ViaFree (Reader (OP Bool))) @(SMC.Dn (SMC.G Int)) @(SMC.G Int) \x -> SMC.do
+              y <- thunk (liftExpr @(SMC.G Int) (SMC.ViaFree bump) x)
+              liftExpr @(SMC.G Int) (SMC.ViaFree scale) y
+            composed = Coinduced (KleisliFree scale) P.. Coinduced (KleisliFree bump)
+            table :: Reader (OP Bool) Int Int -> [Int]
+            table (Reader f) = [f (flag, 5) | flag <- [True, False]]
+        case (program, unCoinduced composed) of
+          (SMC.ViaFree actual, KleisliFree expected) -> do
+            expect "Reader" (table (scale P.. bump)) (table expected)
+            expect "SMC.do" (table expected) (table actual)
+    , testProperty "state and its induced Kleisli adjunction agree on open computations" $ do
+        let direct = stateTrace @(SMC.Stacks BitState) flipBit readBit
+            kleisli = stateTrace @(KleisliForget (Induced BitState)) (kleisliBit flipBit) (kleisliBit readBit)
+            table f = [f x s | x <- [False, True], s <- [False, True]]
+            expected x s = (not s, (((x, s), s), not s))
+        expect "product/exponential" (table expected) (table direct)
+        expect "Kleisli" (table expected) (table kleisli)
+        expect "ordinary proc" (table expected) (table (index wireTrace))
+    , testProperty "liftExpr feeds a pure tuple to a value morphism" $ do
+        let program = unId $ SMC.runExpr @(Plain BitState) @(Bit :** Bit) @Bit \(x, y) -> SMC.liftExpr (uncurry (&&)) (x, y)
+        expect "both" True (program (True, True))
+        expect "one" False (program (True, False))
+    , testProperty "liftExpr feeds a pure tuple to a state operation" $ do
+        let write = Costar \(s, (x, y)) -> (x, (s, y))
+            program = SMC.runExpr @(Plain BitState) @Bit @(Up (Bit :** Bit)) \x ->
+              SMC.liftExpr (SMC.plain write) (x, x)
+        expect "update and return" (True, (False, True)) (index program True False)
+    , testProperty "tensor shares the input state while bind threads it" do
+        let tupled = runExpr @(Plain BitState) @I @(Up Bit :** Up Bit) (\() -> (flipBit, flipBit))
+            paired = runExpr @(Plain BitState) @I @(Up Bit :** Up Bit) (\() -> flipBit ** flipBit)
+            states = [False, True]
+        expect "tuple denotes tensor" [index paired () s | s <- states] [index tupled () s | s <- states]
+        expect "two outputs" [((not s, s), (not s, s)) | s <- states] [index paired () s | s <- states]
+        expect "one output" [(s, (s, not s)) | s <- states] [index (twice flipBit) () s | s <- states]
+        let threaded = SMC.runClosed (kleisliBit flipBit ** kleisliBit flipBit)
+        expect "Kleisli pairing threads state" [index (twice flipBit) () s | s <- states] [threaded () s | s <- states]
+    , testProperty "Kleisli pairing for State agrees with left-to-right binds" $ do
+        let flipIt, readIt :: SMC.TermP (State Bool) d '[] Bit
+            flipIt = SMC.operation $ SMC.ViaForget (State \(s, ()) -> (not s, s))
+            readIt = SMC.operation $ SMC.ViaForget (State \(s, ()) -> (s, s))
+            sequential, reversed :: SMC.TermP (State Bool) 0 '[] (Bit :** Bit)
+            sequential = SMC.do
+              old <- flipIt
+              new <- readIt
+              (old, new)
+            reversed = SMC.do
+              before <- readIt
+              old <- flipIt
+              (old, before)
+            table m = [SMC.runClosed m () s | s <- [False, True]]
+        expect "flip before reading" [(True, (False, True)), (False, (True, False))] (table sequential)
+        expect "read before flipping" [(True, (False, False)), (False, (True, True))] (table reversed)
+        expect "tensor" (table sequential) (table (flipIt ** readIt))
+    , testProperty "the same double shift in two adjunctions" $ do
+        let plainShift = unId $ SMC.runExpr @(Plain (->)) @Bit \x -> thunk (give x)
+            stateShift = unId $ SMC.runExpr @(Plain BitState) @Bit \x -> thunk (give x)
+            bits = [True, False]
+        expect "identity" bits [plainShift a | a <- bits]
+        expect "state" [(s, a) | a <- bits, s <- bits] [stateShift a s | a <- bits, s <- bits]
+    , testProperty "identity binds negative tensors and embedded results" $ do
+        let raw :: Expr @(Plain (->)) d '[] (SMC.G Bool)
+            raw = SMC.operation $ SMC.plain (const True)
+            program :: SMC.Monadic @(Plain (->)) 0 '[] (Bit :** Bit)
+            program = SMC.do
+              (x, y) <- (raw, constant False)
+              (y, x)
+        expect "swap" (False, True) (SMC.runClosed program ())
+    , testProperty "identity gives ordinary pairing" $
+        expect "pair" (True, True) (twice (constant True) ())
+    , testProperty "one SMC block binds a computation and a tuple of values" $
+        expect "mixed" False (SMC.runClosed mixed ())
+    , testProperty "a value bind can return an identity computation" $ do
+        let result :: Choose (->) 0
+            result = SMC.do
+              x <- liftExpr @Bit @Bit not (\() -> True)
+              give x
+        expect "identity" False (SMC.runClosed result ())
+    , testProperty "pure patterns only rewire values" $
+        expect "swap" (True, False) (SMC.runClosed (give (swapPure (SMC.toExpr (bit False, bit True)))) ())
+    , testProperty "a tuple pattern runs the state computation once" $
+        expect "swapped" (False, (True, False)) (SMC.runClosed (swapChoices flipBit) () False)
+    , testProperty "tuple patterns preserve continuation order" $
+        expect
+          "answers"
+          [(False, False), (True, False), (False, True), (True, True)]
+          (SMC.runClosed (swapChoices both) () (: []))
+    , testProperty "returning unit keeps the state change" $ do
+        let tick :: SMC.Monadic @(Plain BitState) 0 '[] I
+            tick = SMC.do
+              _ <- flipBit
+              ()
+        expect "tick" (True, ()) (SMC.runClosed tick () False)
+    , testProperty "returning a thunk leaves its computation suspended" $ do
+        let stored :: SMC.Monadic @(Plain BitState) 0 '[] (SMC.Thunk Bit)
+            stored = SMC.do
+              _ <- flipBit
+              thunk flipBit
+            (state, resume) = SMC.runClosed stored () False
+        expect "only the first flip ran" True state
+        expect "resume the stored flip" (False, True) (resume state)
+    , testProperty "a thunk in a triple stays suspended until force" $
+        expect "state" (True, ((False, True), False)) (index delayed () False)
+    , testProperty "state is threaded past the captured variable" $
+        expect "state" (False, (False, True)) (index (twice flipBit) () False)
+    , testProperty "SMC processes a bound value without repeating its effect" $
+        expect "inverted" (False, False) (SMC.runClosed invert () True)
+    , testProperty "CPS re-enters the continuation with each choice" $
+        expect "answers" [(False, False), (False, True), (True, False), (True, True)] (index (twice both) () (: []))
+    , testProperty "identity gives an ordinary product of sums" $
+        expect "ordinary SMC" [plain False, plain True] [alternatives (constant b) () | b <- [False, True]]
+    , testProperty "ordinary SMC infers both projections of a value product" $ do
+        let left = SMC.toSMC @(Bit :** Bit) @Bit \(x, y) -> SMC.exl (SMC.with x y)
+            right = SMC.toSMC @(Bit :** Bit) @Bit \(x, y) -> SMC.exr (SMC.with x y)
+        expect "left" True (left (True, False))
+        expect "right" False (right (True, False))
+    , testProperty "an embedded function can be applied to a tuple" $ do
+        let program = unId $ SMC.runExpr @(Plain BitState) @(F ((Bool, Bool) -> Bool) :** Bit :** Bit) @Bit \(f, x, y) -> f ! (x, y)
+        expect "tuple argument" True (program ((uncurry (/=), True), False))
+    , testProperty "a closure can return a suspended state operation" $ do
+        let program = SMC.runExpr @(Plain BitState) @(Bit :** Bit) @(Up (Bit :** Bit :** Bit)) \(x, arg) -> SMC.do
+              f <- SMC.lam @Bit \y -> thunk SMC.do
+                old <- flipBit
+                (x, y, old)
+              pending <- f ! arg
+              _ <- flipBit
+              force pending
+        expect "captured bit, argument and old state" (False, ((True, False), True)) (index program (True, False) False)
+    , testProperty "stateful case runs only the chosen branch" $ do
+        expect "flip" (True, (False, True)) (index chooseState (False, Left True) False)
+        expect "keep" (False, (True, False)) (index chooseState (False, Right True) False)
+    , testProperty "with returns the updated state in each alternative" $
+        expect "state" ((True, Left False), (True, Right False)) (index (alternatives flipBit) () False)
+    , testProperty "a CPS consumer selects which alternative to observe" $ do
+        let observe = index (alternatives both) ()
+            report = either (\x -> [(False, x)]) (\x -> [(True, x)])
+        expect "first" [(False, False), (False, True)] (observe (Left report))
+        expect "second" [(True, False), (True, True)] (observe (Right report))
+    , testProperty "forcing a thunk restores its computation" $
+        expect "force" (SMC.runClosed flipBit () True) (SMC.runClosed (force (thunk flipBit)) () True)
     ]

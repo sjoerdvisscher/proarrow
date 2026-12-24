@@ -18,7 +18,7 @@ import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
 import Proarrow.Category.Monoidal.Strength (TracedMonoidal)
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), dimapDefault, obj, (\\))
-import Proarrow.Tools.SMC (SYN (F, (:**)), lift, toSMC, toSMC1, (-<))
+import Proarrow.Tools.SMC (SYN ((:**)), lift, liftExpr, procId, toSMC, type F)
 import Proarrow.Tools.SMC qualified as SMC
 
 data INT k = I k k
@@ -39,9 +39,8 @@ isoToInt :: forall {k} (a :: k) b. (TracedMonoidal k) => (a ~> b) -> (b ~> a) ->
 isoToInt f g = Int (swap @k @b @a . (f M.** g)) \\ f \\ g
 
 fromInt :: forall {k} (a :: k) b m. (TracedMonoidal k) => (I a m ~> I b m) -> a ~> b
-fromInt (Int f) = toSMC1 \a -> SMC.do
-  let f' = lift @(F a :** F m) @(F m :** F b) f
-  rec (m, b) <- f' (a, m)
+fromInt (Int f) = procId @(F a) @(F b) \a -> SMC.do
+  rec (m, b) <- lift @(F m :** F b) f (a, m)
   b
 
 instance (TracedMonoidal k) => Profunctor (IntConstruction :: CAT (INT k)) where
@@ -50,11 +49,9 @@ instance (TracedMonoidal k) => Profunctor (IntConstruction :: CAT (INT k)) where
 instance (TracedMonoidal k) => Promonad (IntConstruction :: CAT (INT k)) where
   id @a = Int (swap @k @(IntPlus a) @(IntMinus a))
   Int @bp @bm @cp @cm f . Int @ap @am g =
-    Int $ toSMC @(F ap :** F cm) \x -> SMC.do
-      let g' = lift @(F ap :** F bm) @(F am :** F bp) g
-          f' = lift @(F bp :** F cm) @(F bm :** F cp) f
-      (ap, cm) <- x
-      rec ((am, bp), (bm, cp)) <- (g' (ap, bm), f' (bp, cm))
+    Int $ procId @(F ap :** F cm) @(F am :** F cp) \(ap, cm) -> SMC.do
+      rec ((am, bp), (bm, cp)) <-
+            (lift @(F am :** F bp) g (ap, bm), lift @(F bm :** F cp) f (bp, cm))
       (am, cp)
 
 -- | The Int construction, a.k.a. the geometry of interaction,
@@ -68,10 +65,9 @@ instance (TracedMonoidal k) => MonoidalProfunctor (IntConstruction :: CAT (INT k
   Int @ap @am @bp @bm f ** Int @cp @cm @dp @dm g =
     withOb2 @(INT k) @(I ap am) @(I cp cm) $
       withOb2 @(INT k) @(I bp bm) @(I dp dm) $
-        Int $ toSMC @((F ap :** F cp) :** (F bm :** F dm)) @((F am :** F cm) :** (F bp :** F dp)) \x -> SMC.do
-          ((ap, cp), (bm, dm)) <- x
-          (am, bp) <- f -< (ap, bm)
-          (cm, dp) <- g -< (cp, dm)
+        Int $ toSMC @((F ap :** F cp) :** (F bm :** F dm)) @((F am :** F cm) :** (F bp :** F dp)) \((ap, cp), (bm, dm)) -> SMC.do
+          (am, bp) <- liftExpr @(F am :** F bp) f (ap, bm)
+          (cm, dp) <- liftExpr @(F cm :** F dp) g (cp, dm)
           ((am, cm), (bp, dp))
 
 -- | The monoidal tensor is pointwise, tensoring of the plus and minus parts.

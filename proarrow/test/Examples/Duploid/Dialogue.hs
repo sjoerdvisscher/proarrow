@@ -1,6 +1,10 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE QualifiedDo #-}
+
 module Examples.Duploid.Dialogue where
 
 import Data.Kind (Type)
+import Data.Type.Equality ((:~:) (Refl))
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.Duploid
   ( DUPLOID (..)
@@ -15,11 +19,18 @@ import Proarrow.Category.Instance.Duploid
   , (◦)
   )
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
-import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), transpose)
-import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), UN)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole, transpose)
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, rmap, type (+->))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
+import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
+import Proarrow.Profunctor.Instance.HaskValue (HaskValue (..))
+import Proarrow.Profunctor.Instance.Product ((:*:) (..))
+import Proarrow.Profunctor.Instance.Restricted (Plain, pattern Plain)
 import Proarrow.Profunctor.Representable (Representable (..))
-import Prelude (Bool (..), all, not, (&&), (==))
+import Proarrow.Tools.SMC (cont, cut, give, thunk, (|>))
+import Proarrow.Tools.SMC qualified as S
+import Proarrow.Tools.SMC.Internal.Term (Judgement (..))
+import Prelude (Bool (..), all, not, uncurry, ($), (&&), (==))
 
 -- The two negations change side. Neither applies Dual.
 type Neg a = OP a
@@ -88,18 +99,60 @@ roundTrips = all (\f -> agrees (pair f)) (tables (tables bits))
         [(x, y) | x <- bits, y <- bits]
 
 -- Both negations cancel by construction.
-cancel :: CoNeg (Neg Bit) ~> Bit
+type BitP = S.F Bit
+type BitN = S.G (OP Bit)
+
+cancel :: S.V @(Plain Pole) (S.CoNeg (S.Neg BitP)) ~> Bit
 cancel = id
 
+cancelN :: S.C @(Plain Pole) (S.Neg (S.CoNeg BitN)) ~> OP Bit
+cancelN = id
+
+-- Opposition exchanges products and coproducts, including their units.
+poleWith :: S.C @(Plain Pole) (S.Neg a S.:&& S.Neg b) :~: OP (S.V (a S.:|| b))
+poleWith = Refl
+
+polePlus :: S.C @(Plain Pole) (S.Neg a S.:|| S.Neg b) :~: OP (S.V (a S.:&& b))
+polePlus = Refl
+
+poleTerminal :: S.V (S.CoNeg S.Zero :: S.POS k) :~: S.V (S.Top :: S.POS k)
+poleTerminal = Refl
+
 -- Down (Up Bit) admits computations which are not returned bits.
-type Shifted = H (CPS Bool) % (H (CPS Bool) %% Bit)
+type Shifted = S.V @(Plain Pole) (S.Thunk BitP)
+type ShiftedN = S.C @(Plain Pole) (S.Up (S.Dn BitN))
 
 separate :: Bool
-separate = all (\x -> unCps cancel x == x && returned x reject == False && extra x reject) [False, True]
+separate =
+  all
+    ( \x ->
+        unCps cancel x == x
+          && unCps (unOp cancelN) x == x
+          && not (returned x reject)
+          && extra x reject
+          && unCps (unOp extraN) x reject
+    )
+    [False, True]
   where
     reject _ = False
     returned = unCps (index (corepUniv @(H (CPS Bool)) @Bit))
     extra = unCps (Cps (\_ _ -> True) :: Bit ~> Shifted)
+    extraN = Op (Cps (\_ _ -> True)) :: ShiftedN ~> OP Bit
+
+-- Capture the continuation as a value so the inner consumer can
+-- close over it. The original output survives both cuts.
+relay :: Bool -> Cps (C () :: CPS Bool) (C ((Bool -> Bool) -> Bool))
+relay x = S.runClosed @(Plain Pole) @(S.Up BitP) $ S.doubleNegC $ cont @(S.CoNeg (S.Up BitP)) \out ->
+  cut
+    ( cont @BitP @1 \v ->
+        cut
+          (cont @(S.Receiver BitP) @2 \k -> v |> S.force k)
+          (thunk (cont @BitP @2 \w -> S.cutN (give w) out))
+    )
+    (Cps (\() -> x) S.-< S.unit)
+
+relayChecks :: Bool
+relayChecks = all (\(x, k) -> unCps (relay x) () k == k x) [(x, k) | x <- bits, k <- tables bits]
 
 type V = P Bit :: DUPLOID (H (CPS Bool))
 type K = N (Neg Bit) :: DUPLOID (H (CPS Bool))
@@ -109,6 +162,68 @@ type Effect = Bool -> (Bool -> Bool) -> Bool
 
 effects :: [Effect]
 effects = [\x k -> t x (k False) (k True) | t <- tables (tables (tables bits))]
+
+-- The wire for a negative result is the representing object of Pole.
+-- This equality concerns the target alone, independently of the source profunctor.
+indexedObject :: forall {k} (b :: S.NEG k). S.V (S.Dn b) :~: (Pole % S.C @(Plain Pole) b)
+indexedObject = Refl
+
+-- Carry the second input across a computation on the first. Convert
+-- before and after the bind, while both contexts are still open.
+type Two = BitP S.:** BitP
+type Program = S.V @(Plain Pole) Two ~> S.V @(Plain Pole) (S.Thunk Two)
+
+ordinary :: Effect -> Program
+ordinary f = S.toSMC @Two @(S.Thunk Two) \(x, y) -> thunk S.do
+  z <- S.liftExpr @(S.Up BitP) (S.plain (tabulate @Pole (Cps f))) x
+  give (z, y)
+
+viaPole :: Effect -> Program
+viaPole f = S.toSMC @Two @(S.Thunk Two) \(x, y) ->
+  thunk
+    ( S.do
+        z <- S.force (S.liftExpr @(S.Thunk BitP) @BitP (Cps f) x)
+        (z, S.value @(Plain Pole) y)
+    )
+
+indexedBind :: Bool
+indexedBind = all agrees effects
+  where
+    agrees f =
+      let expected (x, y) k = f x (\z -> k (z, y))
+          check = sameOn [(x, y) | x <- bits, y <- bits] replies expected
+      in check (unCps (ordinary f)) && check (unCps (viaPole f))
+    replies = [uncurry k | k <- tables (tables bits)]
+
+-- Co-Yoneda on the right. Only Pole has to be representable.
+fromPoleTerm
+  :: forall {j} {k} (b :: S.NEG j) (p :: j +-> k) d g
+   . (Dialogue j, Profunctor p)
+  => (p :.: Pole) (S.Env @(Plain p) g) (S.C @(Plain Pole) b) -> S.Expr @(Plain p) d g (S.G (Pole % S.C @(Plain Pole) b))
+fromPoleTerm (m :.: k) = Sequent (S.plain (rmap (index k) m))
+
+toPoleTerm
+  :: forall {j} {k} (b :: S.NEG j) (p :: j +-> k) d g
+   . (Dialogue j, Ob (S.C @(Plain Pole) b))
+  => S.Expr @(Plain p) d g (S.G (Pole % S.C @(Plain Pole) b)) -> (p :.: Pole) (S.Env @(Plain p) g) (S.C @(Plain Pole) b)
+toPoleTerm (Sequent m) = S.unPlain m :.: repUniv
+
+type Logged = (HaskValue [Bool] :*: Cps) :: CAT (CPS Bool)
+
+-- Start with a genuine intermediate object Bit. Unpacking chooses
+-- the representing object instead, so compare after repacking.
+loggedIndex :: Bool
+loggedIndex = all agrees effects
+  where
+    step :: Logged Bit Bit
+    step = HaskValue [True] :*: Cps not
+    agrees f =
+      let m :: S.Expr @(Plain Logged) 1 (S.Local 0 (S.F Bit)) (S.G (Pole % S.C @(Plain Pole) (S.Up BitP)))
+          m = fromPoleTerm @(S.Up BitP) (step :.: tabulate (Cps f))
+          observe :: S.Expr @(Plain Logged) 1 (S.Local 0 (S.F Bit)) (S.G (Pole % S.C @(Plain Pole) (S.Up BitP))) -> Bool
+          observe (Sequent (S.Restricted (Plain (HaskValue events :*: Cps run)))) =
+            events == [True] && sameOn bits (tables bits) run (\x -> f (not x))
+      in observe m && observe (fromPoleTerm @(S.Up BitP) (toPoleTerm @(S.Up BitP) m))
 
 producer :: Effect -> Duploid V V
 producer f = Duploid (Pairing (Cps f))

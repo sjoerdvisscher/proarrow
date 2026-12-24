@@ -102,7 +102,7 @@ import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Proarrow.Promonad.Pure (WithPure (Pure), liftWithPure, lowerWithPure)
-import Proarrow.Tools.SMC (SYN (..), Term, lift, recast)
+import Proarrow.Tools.SMC (Expr, SYN ((:**)), Values, liftExpr, type F)
 
 type Stochastic = KLEISLI (WithPure (Star (F.Prelude Distribution)))
 
@@ -184,7 +184,7 @@ pattern Context
   -> MonoidalLens (KL () :: Stochastic) (KL r) (KL x) (KL y)
 pattern Context prior k <- (unpackContext -> ContextParts prior k)
   where
-    Context prior k = behaviour (\() -> prior) (\(z, y) -> k z y)
+    Context prior k = behaviour (\() -> prior) (uncurry k)
 {-# COMPLETE Context #-}
 
 unState :: (() -> F.Prelude Distribution a) -> Distribution a
@@ -343,10 +343,10 @@ finish :: (x -> s) -> Game (G x s) (G () ())
 finish f = Game (fromLens (lens (const ()) (\(x, ()) -> f x)))
 
 observe
-  :: forall x s d g d'
-   . Term d g (F (G x s))
-  -> Term d' g (F (G x s) :** F (G x ()))
+  :: forall {p} x s d g d'
+   . Expr @(Values p) d g (F (G x s))
+  -> Expr d' g (F (G x s) :** F (G x ()))
 observe value =
-  lift @(F (G x s))
+  liftExpr @(F (G x s) :** F (G x ()))
     (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s))))
-    (recast value)
+    value

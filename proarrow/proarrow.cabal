@@ -27,11 +27,14 @@ extra-doc-files:
     CHANGELOG.md
     lattice.svg
     README.md
+    SMC.md
+    SMC-API.md
 
 extra-source-files:
     test/Examples/Duploid.md
     test/Examples/Duploid/Additives.md
     test/Examples/Duploid/AdditiveIsoMix.md
+    test/Examples/Duploid/Direct.md
     test/Examples/Duploid/IsoMixComposition.md
     fix-github-links.py
     tools/haddock/interfaces.py
@@ -134,9 +137,11 @@ library
         Proarrow.Category.Monoidal.Closed
         Proarrow.Category.Monoidal.Coclosed
         Proarrow.Category.Monoidal.CompactClosed
+        Proarrow.Category.Monoidal.Chirality
         Proarrow.Category.Monoidal.Dialogue
         Proarrow.Category.Monoidal.IsoMix
         Proarrow.Category.Monoidal.CopyDiscard
+        Proarrow.Category.Monoidal.Cut
         Proarrow.Category.Monoidal.Distributive
         Proarrow.Category.Monoidal.EndoProf
         Proarrow.Category.Monoidal.Hypergraph
@@ -211,11 +216,14 @@ library
         Proarrow.Profunctor.Instance.Fold
         Proarrow.Profunctor.Instance.HaskValue
         Proarrow.Profunctor.Instance.Identity
+        Proarrow.Profunctor.Instance.Induced
         Proarrow.Profunctor.Instance.Initial
         Proarrow.Profunctor.Instance.List
+        Proarrow.Profunctor.Instance.Pairing
         Proarrow.Profunctor.Instance.PastroTambara
         Proarrow.Profunctor.Instance.Product
         Proarrow.Profunctor.Instance.Ran
+        Proarrow.Profunctor.Instance.Restricted
         Proarrow.Profunctor.Instance.Rift
         Proarrow.Profunctor.Instance.Sieve
         Proarrow.Profunctor.Instance.Star
@@ -245,6 +253,7 @@ library
         Proarrow.Tools.SMC.Examples
         Proarrow.Tools.SMC.Internal.Additive
         Proarrow.Tools.SMC.Internal.Closed
+        Proarrow.Tools.SMC.Internal.Collage
         Proarrow.Tools.SMC.Internal.Context
         Proarrow.Tools.SMC.Internal.Dialogue
         Proarrow.Tools.SMC.Internal.Do
@@ -321,9 +330,11 @@ test-suite test
         Examples.Duploid.Additives
         Examples.Duploid.Adjunction
         Examples.Duploid.Binding
+        Examples.Duploid.Chirality
         Examples.Duploid.Comparison
         Examples.Duploid.CutEquations
         Examples.Duploid.Dialogue
+        Examples.Duploid.Direct
         Examples.Duploid.Focused
         Examples.Duploid.Fold
         Examples.Duploid.Games
@@ -331,6 +342,7 @@ test-suite test
         Examples.Duploid.Hereditary
         Examples.Duploid.IsoMix
         Examples.Duploid.IsoMixNets
+        Examples.Duploid.Jermaine
         Examples.Duploid.Layout
         Examples.Duploid.Mixed
         Examples.Duploid.Multiplicative
@@ -340,6 +352,8 @@ test-suite test
         Examples.Duploid.RowLaws
         Examples.Duploid.Rows
         Examples.Duploid.Substitution
+        Examples.Duploid.Contexts
+        Examples.Duploid.Transform
         Examples.Duploid.Typed
         Examples.Duploid.TypedMix
         Examples.Duploid.ZeroMix
@@ -411,6 +425,7 @@ test-suite test
         Props.ContractionOrder
         Props.Diff
         Props.TensorNetwork
+        Props.Einsum
         Props.FinHask
         Props.FinRel
         Props.IntConstruction

@@ -68,9 +68,6 @@ isZero z = magnitude z <= epsilon
 filterSparse :: SparseMatrix o i -> SparseMatrix o i
 filterSparse = Map.filter (Prelude.not . isZero)
 
-transpose :: SparseMatrix o i -> SparseMatrix i o
-transpose = Map.mapKeys \(o, i) -> (i, o)
-
 mirror :: (KnownNat n) => Bitstring n -> Bitstring (n + n)
 mirror @n (BS x) = BS (go (nat @n) x x)
   where
@@ -180,7 +177,7 @@ instance Closed Nat where
 instance Dialogue Nat where
   type Dual x = x
   withObDual r = r
-  dual (ZX m) = ZX (transpose m)
+  dual (ZX m) = ZX (Map.mapKeys (\(o, i) -> (i, o)) m)
   linDist @_ @b @c (ZX m) =
     withOb2 @_ @b @c $
       ZX (Map.mapKeys (\(c, ab) -> case split ab of (a, b) -> (combine b c, a)) m)

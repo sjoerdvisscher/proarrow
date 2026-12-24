@@ -6,15 +6,16 @@ module SmcAudio (echoWith, echo, melody, sampleRate, duration, samples, echoPict
 
 import Control.Arrow qualified as A
 import FRP.Yampa qualified as Y
+import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Prelude hiding ((.))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, SymMonoidal, Tensor)
-import Proarrow.Category.Monoidal.Strength (Costrong)
+import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
+import Proarrow.Category.Monoidal.Strength (Costrong, Strong)
 import Proarrow.Core (CAT, Promonad)
 import Proarrow.Monoid (CocommutativeComonoid)
 import Proarrow.Profunctor.Instance.Arrow (Arr (..))
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), proc, returnA, (-<))
+import Proarrow.Tools.SMC (proc, (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 
 -- | Mix the input with a delayed copy of the output. The delay must break the instantaneous
@@ -22,13 +23,15 @@ import Proarrow.Tools.SMC qualified as SMC
 {-# INLINE echoWith #-}
 echoWith
   :: forall {k} (a :: k) (p :: CAT k)
-   . (SymMonoidal k, Promonad p, MonoidalProfunctor p, Costrong Tensor p, CocommutativeComonoid a)
+   . (SymMonoidal k, Promonad p, Strong Tensor p, Costrong Tensor p, CocommutativeComonoid a)
   => p (a ** a) a
   -> p a a
   -> p a a
 echoWith mix delay = proc @(F a) @(F a) \input -> SMC.do
-  rec output <- mix -< (input, delay -< output)
-  returnA -< output
+  rec output <- SMC.do
+        wet <- delay -< output
+        mix -< (input, wet)
+  output
 
 -- | Echoes repeat every @seconds@, each scaled by @gain@. Use a positive delay and
 -- @abs gain < 1@ for a decaying echo.
@@ -60,4 +63,4 @@ samples sf = take (round (duration * fromIntegral sampleRate)) (Y.embed sf ((), 
 
 -- | The feedback network drawn with its mixer and delay as boxes.
 echoPicture :: String
-echoPicture = render (echoWith @(S '[Wire "audio"]) (node "mix: dry + 0.5 wet") (node "delay: 0.3 s"))
+echoPicture = render (unId (echoWith @(S '[Wire "audio"]) (Id (node "mix: dry + 0.5 wet")) (Id (node "delay: 0.3 s"))))

@@ -5,71 +5,212 @@
 module Proarrow.Tools.SMC.Internal.Pattern where
 
 import Data.Kind (Constraint, Type)
+import Data.Type.Equality (type (~~))
 import GHC.TypeNats (Nat, type (+))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor)
+import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
+import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), bindDual)
-import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
-import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), obj)
-import Prelude (type (~))
+import Proarrow.Category.Monoidal.Chirality (Chirality (..))
+import Proarrow.Category.Monoidal.Dialogue (Pole)
+import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), arr, type (+->))
+import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Restricted
+  ( Plain
+  , ViaForget
+  , plain
+  , pattern ViaForget
+  )
+import Prelude (($), type (~))
 
+import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
+import Proarrow.Profunctor.Instance.Induced (Induced (..))
 import Proarrow.Tools.SMC.Internal.Context
 import Proarrow.Tools.SMC.Internal.Syntax
 import Proarrow.Tools.SMC.Internal.Term
 
--- | Compile a function on terms to a morphism. The function receives the input through a pattern
--- (see /Patterns/), so @()@ compiles a term without inputs and a tuple takes a tensor apart.
-{-# INLINE toSMC #-}
-toSMC
-  :: forall {k} (a :: SYN k) b t cont
-   . (Monoidal k, Binds (~>) 0 '[] a b t cont)
-  => (t -> cont)
-  -> Interp a ~> Interp b
-toSMC = proc @a @b
+-- A computation bind needs a negative continuation. First infer the
+-- body's formula with ToExpr, then introduce Up only for a value.
+type AsComputation :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv). SYN p s -> SYN p N -> Constraint
+class AsComputation @p a b | a -> b where
+  asComputation :: Expr @p d g a -> Expr @p d g b
 
--- | 'toSMC' with both boundary objects embedded by 'F'. The surrounding morphism type
--- determines the input and output objects, so their type applications can be omitted.
--- Use 'toSMC' when a boundary needs other syntax, such as a function or computation type.
-{-# INLINE toSMC1 #-}
-toSMC1
-  :: forall {k} (a :: k) b t cont
-   . (Monoidal k, Binds (~>) 0 '[] (F a) (F b) t cont)
-  => (t -> cont) -> a ~> b
-toSMC1 = toSMC @(F a) @(F b)
+instance (Corepresentable p, Profunctor vv, b ~ Up a) => AsComputation @p (a :: SYN (p :: Model @c @v cc vv) P) b where
+  asComputation = give
 
--- | Compile a function on terms to an arrow of the promonad @p@, as 'toSMC' does for the morphisms
--- of the category, which are the case @p = ('~>')@. The terms' computations are arrows of @p@,
--- lifted with '(-<)' or 'lift', and run in the order they are written; variables are values,
--- which the category's structure copies and discards. This mirrors @proc@ in Haskell's arrow
--- notation, whose @Arrows@ extension must be disabled.
+instance (b ~ a) => AsComputation @p (a :: SYN (p :: Model @c @v cc vv) N) b where
+  asComputation x = x
+
+-- Infer the formula before deciding whether to introduce Up.
+toComputation
+  :: forall p t d g b a. (ToExpr t d g a, AsComputation a b) => t -> Expr @p d g b
+toComputation t = asComputation @p @a (toExpr t)
+
+-- Both compilers use exactly the same input pattern and return rule.
+type Proc
+  (p :: CAT k)
+  (a :: SYN (ViaForget p) P)
+  (b :: SYN (ViaForget p) P)
+  t
+  h
+  body
+  result
+  neg =
+  ( Promonad p
+  , Monoidal k
+  , KnownObj a
+  , Match 0 a t h '[]
+  , ToExpr body (Next 0 t) h result
+  , AsComputation result neg
+  , C neg ~ V b
+  )
+
+-- | Run a Kleisli program in the identity promonad. Use this for
+-- 'Monadic' feedback in a traced category.
+{-# INLINE procId #-}
+procId
+  :: forall {k} a b t h body result neg
+   . (Proc (Id :: CAT k) a b t h body result neg)
+  => (t -> body) -> V a ~> V b
+procId k = unId (proc @a @b k)
+
+-- | Compile an arrow of a promonad with 'runExpr'. Both endpoints are
+-- positive Kleisli formulas. A value result gets an implicit 'give'.
+-- A negative result need only denote the requested Kleisli object,
+-- so a negative product can also finish a program.
 {-# INLINE proc #-}
 proc
-  :: forall {k} (a :: SYN k) b t cont (p :: CAT k)
-   . (MonoidalProfunctor p, Binds p 0 '[] a b t cont)
-  => (t -> cont)
-  -> p (Interp a) (Interp b)
-proc k = withSynOb @a (lmap (leftUnitorInv @k @(Interp a)) (bound @p @0 @'[] @a @b k))
+  :: forall {k} {p :: CAT k} a b t h body result neg
+   . (Proc p a b t h body result neg)
+  => (t -> body)
+  -> p (V a) (V b)
+proc k =
+  case runExpr @(ViaForget p) @a @neg (toComputation @(ViaForget p) . k) of
+    ViaForget f -> f
 
--- | Lift an arrow onto a term or tuple of terms, with its result embedded by 'F'.
--- The result object is inferred from the arrow. Use 'lift' for composite result syntax.
-{-# INLINE liftF #-}
-liftF
-  :: forall {k} (a :: SYN k) b t (p :: CAT k) d g
-   . (Promonad p, BuildTuple p t g a)
-  => p (Interp a) b -> t -> TermP p d g (F b)
-liftF f t = lift @a @(F b) f (tuple @p @t @g @a t)
+-- | Compile a positive input pattern and a polarised body. A positive
+-- result gives a morphism in the value category. A negative result
+-- gives an arrow of @p@. The body determines which structure it needs.
+{-# INLINE runExpr #-}
+runExpr
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) (a :: SYN p P) (b :: SYN p s) t h body
+   . (Monoidal v, KnownObj a, Profunctor (Arrow p P s), Match 0 a t h '[], ToExpr body (Next 0 t) h b)
+  => (t -> body)
+  -> Arrow p P s (V a) (Interp b)
+runExpr k =
+  unSequent (muTilde @a (toExpr @p . k) :: Judgement p 0 (Single a) (Single b))
 
-infixr 0 -<
+-- | Compile a value morphism with both endpoints embedded by 'F'.
+-- The surrounding morphism type determines both objects. Use 'runExpr'
+-- for a structured input pattern or a computation result.
+{-# INLINE runExpr1 #-}
+runExpr1
+  :: forall {v} {c} {cc} {vv} (p :: Model @c @v cc vv) (a :: v) b t h body
+   . (Monoidal v, Profunctor vv, Ob a, Match @p 0 (F a) t h '[], ToExpr @p body (Next 0 t) h (F b))
+  => (t -> body) -> vv a b
+runExpr1 = runExpr @p @(F a) @(F b)
 
--- | Arrow application, mirroring @f -< x@ in Haskell's arrow notation.
--- This is infix 'liftF': the input may be a term or tuple, and the result is embedded by 'F'.
--- The @Arrows@ extension must be disabled, since it reserves this symbol.
+-- | Compile a positive input and result to a base arrow. Only operations
+-- that use dialogue structure require it.
+-- Equivalent to @unId . runExpr \@(Plain Pole) \@a \@b@.
+{-# INLINE toSMC #-}
+toSMC
+  :: forall {k} (a :: POS k) (b :: POS k) t h body
+   . (Monoidal k, KnownObj a, Match 0 a t h '[], ToExpr body (Next 0 t) h b)
+  => (t -> body) -> V a ~> V b
+toSMC k = unId (runExpr @(Plain Pole) @a @b k)
+
+-- | 'toSMC' with both endpoints embedded by 'F'.
+{-# INLINE toSMC1 #-}
+toSMC1
+  :: forall {k} (a :: k) b t h body
+   . (Monoidal k, Ob a, Match @(Plain Pole) 0 (F a) t h '[], ToExpr @(Plain Pole) body (Next 0 t) h (F b))
+  => (t -> body) -> a ~> b
+toSMC1 = toSMC @(F a) @(F b)
+
+-- | Bind an output pattern and interpret a coexpression. A positive
+-- input gives a command and a negative input gives a stack arrow.
+-- As in 'runExpr', the formula arguments are in source-to-target order.
+{-# INLINE runCoexpr #-}
+runCoexpr
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) (a :: SYN p s) (b :: SYN p N) t h body
+   . ( Monoidal c
+     , KnownObj b
+     , Profunctor (Arrow p s N)
+     , Match 0 b t h '[]
+     , Assemble p N (Next 0 t) body (Coexpr @p (Next 0 t) h a)
+     )
+  => (t -> body)
+  -> Arrow p s N (Interp a) (C b)
+runCoexpr k =
+  unSequent (mu @b (assemble @p @N @(Next 0 t) . k) :: Judgement p 0 (Single a) (Single b))
+
+infixr 2 -<
+
+-- The input and result agree on the interpretation. Assemble the
+-- arguments once, then choose the arrow from the model of the result.
+type ApplyArrow
+  :: forall {c} {v} {j} {hh} {ii} {q :: Model @j @v ii hh} {s}. (c +-> v) -> c -> SYN q P -> SYN q s -> Constraint
+class ApplyArrow (p :: c +-> v) (y :: c) (b :: SYN (q :: Model @j @v ii hh) P) (r :: SYN q s) where
+  applyArrow :: forall (a :: SYN q P) d g e. p (V a) y -> Expr e g a -> Expr d g r
+
+instance
+  (p ~ Hom k, CategoryOf k, y ~ V b, r ~~ b)
+  => ApplyArrow (p :: CAT k) y (b :: POS k) r
+  where
+  applyArrow f (Sequent u) = Sequent (rmap f u)
+
+-- An explicitly wrapped arrow is already in the identity promonad.
+instance
+  {-# INCOHERENT #-}
+  (CategoryOf k, y ~ V b, r ~~ Up b)
+  => ApplyArrow (Id :: CAT k) y (b :: SYN (ViaForget Id) P) r
+  where
+  applyArrow @a f = liftExpr @(Up b) @a (ViaForget f)
+
+instance
+  {-# OVERLAPPING #-}
+  (CategoryOf k, p ~~ Hom k, y ~~ V b, r ~~ Up b)
+  => ApplyArrow p y (b :: SYN (ViaForget (Id :: CAT k)) P) r
+  where
+  applyArrow @a f = liftExpr @(Up b) @a (ViaForget (Id f))
+
+instance
+  {-# INCOHERENT #-}
+  (Promonad p, q ~~ p, y ~~ V b, r ~~ Up b)
+  => ApplyArrow q y (b :: SYN (ViaForget p) P) r
+  where
+  applyArrow @a f = liftExpr @(Up b) @a (ViaForget f)
+
+instance
+  (Corepresentable p, y ~ (p %% V b), r ~~ Up b)
+  => ApplyArrow p y (b :: SYN (Plain p) P) r
+  where
+  applyArrow @a f = liftExpr @(Up b) @a (plain f)
+
+-- A closed action has no input variable to identify the model.
+type ClosedAction :: forall {c} {v} {j} {hh} {ii}. Type -> (c +-> v) -> Model @j @v ii hh -> Constraint
+type family ClosedAction t p q where
+  ClosedAction () (p :: CAT k) q = (q ~~ ViaForget p)
+  ClosedAction t p q = ()
+
+-- | Specify the positive formula returned by an arrow. For example,
+-- @lift \@(F b :** F c) f x@ exposes both factors of a tensor.
+-- 'liftExpr' specifies the whole result, including its polarity.
+{-# INLINE lift #-}
+lift
+  :: forall {c} {v} {j} {hh} {ii} {q :: Model @j @v ii hh} (b :: SYN q P) (p :: c +-> v) x y t r d g e (a :: SYN q P)
+   . (ClosedAction t p q, ToExpr @q t e g a, x ~ V a, ApplyArrow p y b r)
+  => p x y -> t -> Expr @q d g r
+lift f t = applyArrow @p @y @b @r @a f (toExpr @q @t @e @g @a t)
+
+-- | @f -< x@ is @lift \@(F _) f x@. Disable @Arrows@ to use this syntax.
 {-# INLINE (-<) #-}
 (-<)
-  :: forall {k} (a :: SYN k) b t (p :: CAT k) d g
-   . (Promonad p, BuildTuple p t g a)
-  => p (Interp a) b -> t -> TermP p d g (F b)
-(-<) = liftF @a @b
+  :: forall {c} {v} (p :: c +-> v) x y t {j} {hh} {ii} {q :: Model @j @v ii hh} {b} r d g e (a :: SYN q P)
+   . (ClosedAction t p q, ToExpr @q t e g a, x ~ V a, ApplyArrow p y (F b :: SYN q P) r)
+  => p x y -> t -> Expr @q d g r
+(-<) = lift @(F b :: SYN q P) @p @x @y @t @r @d @g @e @a
 
 -- | The identity morphism, named as in Haskell's arrow notation.
 -- An alias for 'Proarrow.Core.id'; @returnA -< x@ embeds the input by 'F'.
@@ -77,300 +218,203 @@ infixr 0 -<
 returnA :: (Promonad p, Ob a) => p a a
 returnA = id
 
--- | The shift of a positive type to a negative one: a computation that produces an @a@. A term of
--- it is a consumer of consumers of @a@, so in a category with @'Dual' a = a ~~> r@ it is the
--- continuation passing type @(a -> r) -> r@.
-type Up :: forall {k}. SYN k -> SYN k
-type Up a = Not (Not a)
+-- | The next fresh id after a pattern. Each variable takes one id,
+-- from left to right. Units and tuple constructors take none.
+type Next :: Nat -> Type -> Nat
+type family Next d t where
+  Next d () = d
+  Next d (x, y) = Next (Next d x) y
+  Next d (x, y, z) = Next d ((x, y), z)
+  Next d (w, x, y, z) = Next d ((w, x), y, z)
+  Next d (v, w, x, y, z) = Next d ((v, w), x, y, z)
+  Next d (u, v, w, x, y, z) = Next d ((u, v), w, x, y, z)
+  Next d t = d + 1
 
--- | Which results can receive a computation? Explicit consumers keep
--- their type. For an embedded dual the expected output fixes its syntax.
-type Answer :: forall {k}. SYN k -> SYN k -> Constraint
-class Answer (c :: SYN k) b where
-  bindAnswer :: forall (x :: k) a. (Dialogue k, Ob x, Ob a) => (x ** a ~> Interp c) -> Dual (Dual a) ** x ~> Interp b
+-- | A pattern supplies pure variables or stacks. Its wiring feeds the
+-- inputs of the body on the positive side and collects its outputs
+-- on the negative side.
+type Match
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv). Nat -> SYN p s -> Type -> Ports p s -> Ports p s -> Constraint
+class Match @p d a t h r where
+  patternWiring :: (t, Binding a h r)
 
-instance (KnownObj y, b ~ Not y) => Answer (Not y :: SYN k) b where
-  {-# INLINE bindAnswer #-}
-  bindAnswer @x @a f = withSynOb @y (bindDual @x @a @(Interp y) f)
+-- Supply a pattern to a body with any number of outputs.
+{-# INLINE boundSequent #-}
+boundSequent
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) d r a (delta :: Interface p s) t h
+   . (Match d a t h r, Profunctor (Arrow p P s))
+  => (t -> Judgement p (Next d t) (Open h) delta)
+  -> Arrow p P s (Env r ** V a) (ObjectOf delta)
+boundSequent body =
+  let (vars, wiring) = patternWiring @p @d @a @t @h @r
+  in lmap wiring (unSequent (body vars))
 
-instance (KnownObj y, f ~ Dual (Interp y)) => Answer (F f :: SYN k) (Not y) where
-  {-# INLINE bindAnswer #-}
-  bindAnswer @x @a f = withSynOb @y (bindDual @x @a @(Interp y) f)
+-- Pattern wiring expects the fresh variable last. Only a nonempty
+-- captured context needs a swap to put the input focus first.
+class (KnownCtx h) => PlaceInput (h :: Context p) where
+  placeInput :: forall (a :: SYN p P). (KnownObj a) => ObjectOf (Focused a h) ~> (Env h ** V a)
+instance (Monoidal v) => PlaceInput ('[] :: Context (p :: Model @c @v cc vv)) where
+  placeInput @a = withSynOb @p @a leftUnitorInv
+instance (M.SymMonoidal v, KnownCtx (x ': xs)) => PlaceInput ((x ': xs) :: Context (p :: Model @c @v cc vv)) where
+  placeInput @a = withSynOb @p @a (withCtxOb @p @(x ': xs) (M.swap @v @(V a) @(Env (x ': xs))))
 
--- Transport the continuation along the unit isomorphism in both directions.
-instance (IsoMix k, b ~ I) => Answer (I :: SYN k) b where
-  {-# INLINE bindAnswer #-}
-  bindAnswer @x @a f = dualUnit @k . bindDual @x @a @Unit (dualUnitInv @k . f)
+{-# INLINE muTilde #-}
+muTilde
+  :: forall {v} {c} {s} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) {depth} {t} {hs} {h} {e :: Interface p s}
+   . (Monoidal v, KnownObj a, PlaceInput h, Match depth a t hs h, Profunctor (Arrow p P s))
+  => (t -> Judgement p (Next depth t) (Open hs) e)
+  -> Judgement p depth (Focused a h) e
+muTilde body =
+  Sequent (lmap (placeInput @p @h @a) (boundSequent @p @depth @h @a @e @t @hs body))
 
--- | Run a computation against the rest of a block. The body is what the rest does with the value,
--- given the context @r@; it becomes a consumer of the computation, whose context @g@ joins. What
--- the binds of a computation share, the counterpart of 'bound'.
-{-# INLINE runUp #-}
-runUp
-  :: forall {k} d g r (a :: SYN k) c b
-   . (Dialogue k, KnownObj a, Answer c b, Merge g r)
-  => Term d g (Up a)
-  -> (Interp (Mul r) ** Interp a ~> Interp c)
-  -> Term d (Union g r) b
-runUp (MkTerm m) body =
-  withCtxOb @r
-    ( withSynOb @a
-        ( MkTerm
-            ( bindAnswer @c @b @(Interp (Mul r)) @(Interp a) body
-                . (m M.** obj @(Interp (Mul r)))
-                . merge @g @r
-            )
-        )
-    )
+-- | Abstract a stack pattern over an open output context. The body
+-- can still use its value inputs and any other outputs in scope.
+{-# INLINE mu #-}
+mu
+  :: forall {v} {c} {s} {cc} {vv} {p :: Model @c @v cc vv} (b :: SYN p N) {depth} {t} {g :: Interface p s} {ds} {d}
+   . (Profunctor (Arrow p s N), Monoidal c, KnownObj b, KnownCtx d, Match depth b t ds d)
+  => (t -> Judgement p (Next depth t) g (Open ds))
+  -> Judgement p depth g (Focused b d)
+mu body =
+  let (stacks, wiring) = patternWiring @p @depth @b @t @ds @d
+      f = rmap wiring (unSequent (body stacks))
+  in Sequent (ctxCase @p @d (withSynOb @p @b (rmap leftUnitor f)) f)
 
--- | A value as the computation that produces it: double negation introduction, and the return of
--- a @do@ block in the continuation reading. It also reads as a producer of @a@ handed over as a
--- consumer of @'Not' a@. The value can be given as a 'Tuple' of terms, built by the type expected.
-{-# INLINE ret #-}
-ret
-  :: forall {k} {p} (a :: SYN k) t d g
-   . (Dialogue k, Profunctor p, KnownObj a, BuildTuple p t g a)
-  => t -> TermP p d g (Up a)
-ret t = withSynOb @a (rmapT (doubleNegInv @k @(Interp a)) (tuple @p @t @g @a t))
+-- A pair pattern must wait for the focus formula before choosing
+-- between a tensor and an embedded pair. Otherwise the single-port
+-- fallback can commit to one variable during focus inference.
+type MatchPair
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv)
+   . Nat -> SYN p s -> Type -> Type -> Ports p s -> Ports p s -> Constraint
+class MatchPair @p d (a :: SYN p s) x y h r where
+  pairWiring :: ((x, y), Binding a h r)
 
--- | A term built from a tuple of terms, by the type it is expected to have: a term is itself,
--- @()@ is the monoidal unit, a pair at a tensor is the tensor of its parts, and a pair at a
--- computation @'Up' a@ is the computation of the pair at @a@. A tuple of three to six stands for pairs nested to the left, as in
--- patterns. The parts may come from different binding depths; the result adopts the depth
--- where it is used, and their contexts are merged.
-type Tuple :: forall {k}. CAT k -> Type -> SYN k -> Constraint
-type Tuple (p :: CAT k) t a = BuildTuple p t (CtxOf @k t) a
+instance (MatchPair @p d a x y h r) => Match @p d a (x, y) h r where
+  patternWiring = pairWiring @p @d @a @x @y @h @r
 
--- | Build a tuple with its context inferred alongside its type. Keeping the context a
--- parameter allows constant arrows of an abstract category to use the empty context.
-type BuildTuple :: forall {k}. CAT k -> Type -> Ctx k -> SYN k -> Constraint
-class BuildTuple (p :: CAT k) t g a where
-  tuple :: t -> TermP p d g a
-
--- The generic instances are incoherent, as for patterns: a term's type is often still unknown when
--- the instance is chosen, and a pair defaults to a tensor until its type is known to be an 'Up'.
-
--- | A term keeps its context and type, adapting to the depth where it is used.
--- Variable ids in the context are unchanged.
-instance {-# INCOHERENT #-} (ToTerm p t (DepthOf t) g a) => BuildTuple p t g a where
-  {-# INLINE tuple #-}
-  tuple t = recast (toTerm @p @t @(DepthOf t) @g @a t)
-
--- | The empty tuple is the monoidal unit and uses no variables.
-instance (MonoidalProfunctor p, a ~ I, g ~ '[]) => BuildTuple p () g a where
-  {-# INLINE tuple #-}
-  tuple () = unit
-
--- | A pair at a tensor is the tensor of its parts.
+-- Each component gets a fresh id. Remove the right component first
+-- because it introduced the newest ports in the body.
 instance
   {-# INCOHERENT #-}
-  ( MonoidalProfunctor p
-  , a ~ (a1 :** a2)
-  , BuildTuple p x g1 a1
-  , BuildTuple p y g2 a2
-  , Merge g1 g2
-  , g ~ Union g1 g2
-  )
-  => BuildTuple p (x, y) g (a :: SYN k)
-  where
-  {-# INLINE tuple #-}
-  tuple (x, y) = tuple @p @x @g1 @a1 x ** tuple @p @y @g2 @a2 y
-
--- | A pair at a computation is the computation of the pair at the value.
-instance (Dialogue k, Profunctor p, KnownObj a, BuildTuple p (x, y) g a) => BuildTuple p (x, y) g (Not (Not a) :: SYN k) where
-  {-# INLINE tuple #-}
-  tuple p = ret @a p
-
-instance (BuildTuple p ((x, y), z) g a) => BuildTuple p (x, y, z) g a where
-  {-# INLINE tuple #-}
-  tuple (x, y, z) = tuple @p @((x, y), z) @g @a ((x, y), z)
-
-instance (BuildTuple p ((w, x, y), z) g a) => BuildTuple p (w, x, y, z) g a where
-  {-# INLINE tuple #-}
-  tuple (w, x, y, z) = tuple @p @((w, x, y), z) @g @a ((w, x, y), z)
-
-instance (BuildTuple p ((v, w, x, y), z) g a) => BuildTuple p (v, w, x, y, z) g a where
-  {-# INLINE tuple #-}
-  tuple (v, w, x, y, z) = tuple @p @((v, w, x, y), z) @g @a ((v, w, x, y), z)
-
-instance (BuildTuple p ((u, v, w, x, y), z) g a) => BuildTuple p (u, v, w, x, y, z) g a where
-  {-# INLINE tuple #-}
-  tuple (u, v, w, x, y, z) = tuple @p @((u, v, w, x, y), z) @g @a ((u, v, w, x, y), z)
-
--- | The pattern @t@ of a binder: it takes apart the variable @(n, a)@, and the binder's body
--- @cont@ then gives a term at depth @n + 1@ with type @b@, whose context is @g@ and possibly that
--- variable. Both the variable's type and the rest of the context must be known.
-type Binds :: forall {k}. CAT k -> Nat -> Ctx k -> SYN k -> SYN k -> Type -> Type -> Constraint
-class (KnownObj a, KnownCtx g) => Binds p n g (a :: SYN k) b t cont where
-  -- | The body of a binder, with the pattern taking apart its new variable, as a morphism from the
-  -- context around it and the variable. This is what 'toSMC', 'Proarrow.Tools.SMC.lam',
-  -- 'Proarrow.Tools.SMC.loop', 'Proarrow.Tools.SMC.cont', 'Proarrow.Tools.SMC.caseOf',
-  -- 'Proarrow.Tools.SMC.sumOver' and the binds of @do@ notation share.
-  bound :: (t -> cont) -> p (Interp (Mul g) ** Interp a) (Interp b)
-
--- The context of the body is @g'@, which only the instance needs to name.
-instance
-  ( Promonad p
+  ( t ~ Expr @p (DepthOf t) (Local d a) a
+  , Promonad vv
   , KnownObj a
-  , KnownCtx g
-  , BindPat p (TermP p (n + 1) '[ '(n, a)] a) t cont (TermP p (n + 1) g' b)
-  , BindVar n a g' g
+  , BindVar d a h r
   )
-  => Binds p n g (a :: SYN k) b t cont
+  => Match @(p :: Model @c @v cc vv) d (a :: SYN p P) t h r
   where
-  {-# INLINE bound #-}
-  bound k =
-    case bindPat @p @(TermP p (n + 1) '[ '(n, a)] a) @t @cont @(TermP p (n + 1) g' b) (var @n @a @(n + 1) @p) k of
-      MkTerm body -> lmap (bindVar @n @a @g' @g) body
+  patternWiring = (Sequent (arr (synOb @p @a)), bindVar @p @d @a @h @r)
 
--- | A term on the right hand side taken apart by the pattern of the continuation. The types of the
--- continuation and the result are matched with equalities, so that the instance is chosen as soon
--- as the right hand side is known.
-type BindPat :: forall {k}. CAT k -> Type -> Type -> Type -> Type -> Constraint
-class BindPat p m t cont r | m -> p where
-  bindPat :: m -> (t -> cont) -> r
+instance (Monoidal v, KnownCtx h, h ~ r) => Match @(p :: Model @c @v cc vv) d (I :: SYN p P) () h r where
+  patternWiring = ((), withCtxOb @p @h (rightUnitor @v @(Env h)))
 
 instance
-  ( ToTerm p cont (d + PSize t) gc b
-  , r ~ TermP p d gr b
-  , Pat p t d g a gc b gr
-  )
-  => BindPat p (TermP p d g (a :: SYN k)) t cont r
-  where
-  {-# INLINE bindPat #-}
-  bindPat m k = pat @p @t @d @g @a @gc @b @gr m (\t -> toTerm (k t))
-
--- | A pattern: a variable, @()@, or a pair of patterns. A tuple of three to six stands for pairs
--- nested to the left, as @a ':**' b ':**' c@ is: @(x, y, z)@ is @((x, y), z)@. Binding it at depth
--- @d@ to a term with context @g@ and type @a@, with a continuation with context @g'@ and type @c@,
--- gives a term with context @gr@, which each instance fixes. A pair or @()@ at a computation,
--- @'Up' a@, runs it and matches its value. Then @c@ is negative or, with isomix, 'I'.
-type Pat :: forall {k}. CAT k -> Type -> Nat -> Ctx k -> SYN k -> Ctx k -> SYN k -> Ctx k -> Constraint
-class Pat p t d g a g' c gr where
-  pat :: TermP p d g a -> (t -> TermP p (d + PSize t) g' c) -> TermP p d gr c
-
--- | The number of variables a pattern binds on the way, and so the depth it adds.
-type PSize :: Type -> Nat
-type family PSize t where
-  PSize (x, y) = 2 + PSize x + PSize y
-  PSize (x, y, z) = PSize ((x, y), z)
-  PSize (w, x, y, z) = PSize ((w, x, y), z)
-  PSize (v, w, x, y, z) = PSize ((v, w, x, y), z)
-  PSize (u, v, w, x, y, z) = PSize ((u, v, w, x, y), z)
-  PSize t = 0
-
--- The generic instances are incoherent: a variable pattern's type is often still unknown when the
--- instance is chosen, and a pair pattern's type is always a pair by then. The instances at a
--- computation are more specific, so they win once the type is known to be an 'Up'.
-
--- | A command in statement position closes into the tensor unit.
-instance
-  (MonoidalProfunctor p, IsoMix k, KnownObj c, Merge g g', gr ~ Union g g')
-  => Pat p () d g (Not I :: SYN k) g' c gr
-  where
-  {-# INLINE pat #-}
-  pat m = pat @p @() @d @g @I @g' @c @gr (rmapT @(Not I) @I (dualUnit @k) m)
-
--- | The pattern @()@ at a computation of the unit runs it.
-instance
-  (p ~ Hom k, Dialogue k, Answer c c, Merge g g', gr ~ Union g g')
-  => Pat p () d g (Not (Not I) :: SYN k) g' c gr
-  where
-  {-# INLINE pat #-}
-  pat u k = case k () of
-    MkTerm t -> runUp @d @g @g' @I @c @c u (withCtxOb @g' (t . rightUnitor @k @(Interp (Mul g'))))
-
--- | A pair pattern at a computation runs it and takes its value apart. The value needs no variable
--- of its own: the pattern's variables take the ids it would have taken.
-instance
-  ( p ~ Hom k
-  , Dialogue k
+  ( Monoidal v
+  , KnownCtx r
   , KnownObj a
-  , Answer c c
-  , Pat p (x, y') d '[ '(d, a)] a g' c gp
-  , BindVar d a gp r
-  , Merge g r
-  , gr ~ Union g r
+  , KnownObj b
+  , Match (Next d x) b y h m
+  , Match d a x m r
   )
-  => Pat p (x, y') d g (Not (Not a) :: SYN k) g' c gr
+  => MatchPair @(p :: Model @c @v cc vv) d (a :** b :: SYN p P) x y h r
   where
-  {-# INLINE pat #-}
-  pat m k = case pat @p @(x, y') @d @'[ '(d, a)] @a @g' @c @gp (var @d @a @d) k of
-    MkTerm body -> runUp @d @g @r @a @c @c m (body . bindVar @d @a @gp @r)
-
--- | The pattern @()@ uses up a term of the unit type.
-instance
-  {-# INCOHERENT #-}
-  (MonoidalProfunctor p, a ~ I, KnownObj c, Merge g g', gr ~ Union g g')
-  => Pat p () d g (a :: SYN k) g' c gr
-  where
-  {-# INLINE pat #-}
-  pat (MkTerm u) k = case k () of
-    MkTerm t -> withSynOb @c (MkTerm (dimap (merge @g @g') (leftUnitor @k @(Interp c)) (u M.** t)))
-
--- | A variable pattern names the right hand side, which is always a variable. If the body does not
--- use it, the binder discards it.
-instance {-# INCOHERENT #-} (t ~ TermP p (DepthOf t) g a, gr ~ g') => Pat p t d g a g' c gr where
-  {-# INLINE pat #-}
-  pat x k = k (recast x)
-
--- | A pair pattern at an embedded tensor exposes its two embedded components.
--- The tensor pattern supplies the binding and context operations.
-instance
-  ( a ~ (a1 ** a2)
-  , Pat p (x, y) d g (F a1 :** F a2) g' c gr
-  )
-  => Pat p (x, y) d g (F (a :: k)) g' c gr
-  where
-  {-# INLINE pat #-}
-  pat s k = pat @p @(x, y) @d @g @(F a1 :** F a2) (recast s) k
+  pairWiring =
+    let (x, l) = patternWiring @p @d @a @x @m @r
+        (y, f) = patternWiring @p @(Next d x) @b @y @h @m
+        b = synOb @p @b
+    in ((x, y), f . (l M.** b) . M.associatorInv' (ctxOb @p @r) (synOb @p @a) b)
 
 instance
   {-# INCOHERENT #-}
-  ( Promonad p
-  , MonoidalProfunctor p
-  , a ~ (a1 :** a2)
-  , KnownObj a1
-  , KnownObj a2
-  , Pat p y (d + 2 + PSize x) '[ '(d + 1, a2)] a2 g' c gy
-  , Pat p x (d + 2) '[ '(d, a1)] a1 gy c gxy
-  , d + 2 + PSize x + PSize y ~ d + PSize (x, y)
-  , BindVar (d + 1) a2 gxy r1
-  , BindVar d a1 r1 r
-  , Merge r g
-  , gr ~ Union r g
+  ( t ~ Coexpr @p (DepthOf t) (Local d b) b
+  , Promonad cc
+  , KnownObj b
+  , BindVar d b h r
   )
-  => Pat p (x, y) d g (a :: SYN k) g' c gr
+  => Match @(p :: Model @c @v cc vv) d (b :: SYN p N) t h r
   where
-  {-# INLINE pat #-}
-  pat s k =
-    split @d @g @gxy @r1 @r
-      s
-      ( \a b ->
-          pat @p @x @(d + 2) @'[ '(d, a1)] @a1 @gy @c @gxy
-            a
-            (\px -> pat @p @y @(d + 2 + PSize x) @'[ '(d + 1, a2)] @a2 @g' @c @gy b (\py -> k (px, py)))
-      )
+  patternWiring = (Sequent (arr (synOb @p @b)), bindVar @p @d @b @h @r)
 
-instance {-# INCOHERENT #-} (Pat p ((x, y), z) d g a g' c gr) => Pat p (x, y, z) d g a g' c gr where
-  {-# INLINE pat #-}
-  pat s k = pat @p @((x, y), z) @d @g @a @g' @c @gr s (\((px, py), pz) -> k (px, py, pz))
-
-instance {-# INCOHERENT #-} (Pat p ((w, x, y), z) d g a g' c gr) => Pat p (w, x, y, z) d g a g' c gr where
-  {-# INLINE pat #-}
-  pat s k = pat @p @((w, x, y), z) @d @g @a @g' @c @gr s (\((pw, px, py), pz) -> k (pw, px, py, pz))
-
-instance {-# INCOHERENT #-} (Pat p ((v, w, x, y), z) d g a g' c gr) => Pat p (v, w, x, y, z) d g a g' c gr where
-  {-# INLINE pat #-}
-  pat s k = pat @p @((v, w, x, y), z) @d @g @a @g' @c @gr s (\((pv, pw, px, py), pz) -> k (pv, pw, px, py, pz))
+instance (Monoidal c, KnownCtx h, h ~ r) => Match @(p :: Model @c @v cc vv) d Bottom () h r where
+  patternWiring = ((), withCtxOb @p @h (rightUnitorInv @c @(Env h)))
 
 instance
-  {-# INCOHERENT #-}
-  (Pat p ((u, v, w, x, y), z) d g a g' c gr)
-  => Pat p (u, v, w, x, y, z) d g a g' c gr
+  ( Monoidal c
+  , KnownCtx r
+  , KnownObj a
+  , KnownObj b
+  , Match (Next d x) b y h m
+  , Match d a x m r
+  )
+  => MatchPair @(p :: Model @c @v cc vv) d (a :## b) x y h r
   where
-  {-# INLINE pat #-}
-  pat s k =
-    pat @p @((u, v, w, x, y), z) @d @g @a @g' @c @gr
-      s
-      (\((pu, pv, pw, px, py), pz) -> k (pu, pv, pw, px, py, pz))
+  pairWiring =
+    let (x, l) = patternWiring @p @d @a @x @m @r
+        (y, f) = patternWiring @p @(Next d x) @b @y @h @m
+        b = synOb @p @b
+    in ((x, y), M.associator' (ctxOb @p @r) (synOb @p @a) b . (l M.** b) . f)
+
+instance (a ~ Unit, Match d Bottom () h r) => Match @(p :: Model @k @v0 cc vv) d (G (a :: k)) () h r where
+  patternWiring = patternWiring @p @d @Bottom @() @h @r
+
+instance
+  (a ~ (a1 ** a2), Match d (G a1 :## G a2) (x, y) h r)
+  => MatchPair @(p :: Model @k @v0 cc vv) d (G (a :: k)) x y h r
+  where
+  pairWiring = patternWiring @p @d @(G a1 :## G a2) @(x, y) @h @r
+
+instance (a ~ Unit, Match d I () h r) => Match @(p :: Model @c0 @k cc vv) d (F (a :: k)) () h r where
+  patternWiring = patternWiring @p @d @I @() @h @r
+
+instance
+  (a ~ (a1 ** a2), Match d (F a1 :** F a2) (x, y) h r)
+  => MatchPair @(p :: Model @c0 @k cc vv) d (F (a :: k)) x y h r
+  where
+  pairWiring = patternWiring @p @d @(F a1 :** F a2) @(x, y) @h @r
+
+instance
+  (Chirality (Base p), KnownCtx r, KnownObj a, KnownObj b, Match d (CoNeg a :** CoNeg b) (x, y) h r)
+  => MatchPair @p d (CoNeg (a :## b)) x y h r
+  where
+  pairWiring = withSynOb @p @a $ withSynOb @p @b $ case patternWiring @p @d @(CoNeg a :** CoNeg b) @(x, y) @h @r of
+    (xy, f) -> (xy, f . (ctxOb @p @r M.** M.unparRep @(Negation (Base p)) @(OP (C a)) @(OP (C b))))
+
+instance (Chirality (Base p), KnownCtx h, h ~ r) => Match @(p :: Model @c @v cc vv) d (CoNeg Bottom) () h r where
+  patternWiring = ((), withCtxOb @p @h (M.rightUnitorWith @(Env h) (M.unpar0Rep @(Negation (Base p)))))
+
+instance (Match d a ((x, y), z) h r) => Match @p d a (x, y, z) h r where
+  patternWiring = let (((x, y), z), f) = patternWiring @p @d @a @((x, y), z) @h @r in ((x, y, z), f)
+
+instance (Match d a ((w, x), y, z) h r) => Match @p d a (w, x, y, z) h r where
+  patternWiring = let (((w, x), y, z), f) = patternWiring @p @d @a @((w, x), y, z) @h @r in ((w, x, y, z), f)
+
+instance (Match d a ((v, w), x, y, z) h r) => Match @p d a (v, w, x, y, z) h r where
+  patternWiring = let (((v, w), x, y, z), f) = patternWiring @p @d @a @((v, w), x, y, z) @h @r in ((v, w, x, y, z), f)
+
+instance (Match d a ((u, v), w, x, y, z) h r) => Match @p d a (u, v, w, x, y, z) h r where
+  patternWiring = let (((u, v), w, x, y, z), f) = patternWiring @p @d @a @((u, v), w, x, y, z) @h @r in ((u, v, w, x, y, z), f)
+
+-- Supply the body's inputs from the captured context and the argument.
+{-# INLINE boundExpr #-}
+boundExpr
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) d r a (b :: SYN p s) t h body
+   . (Match d a t h r, Profunctor (Arrow p P s), ToExpr body (Next d t) h b)
+  => (t -> body)
+  -> Arrow p P s (Env r ** V a) (Interp b)
+boundExpr body =
+  boundSequent @p @d @r @a @(Single b) @t @h (toExpr @p . body)
+
+-- Polarised sequencing
+
+-- | A continuation with no other inputs is just a negative morphism.
+thenClosed :: (Corepresentable p) => p x (p %% a) -> p a b -> p x b
+thenClosed m k = rmap (coindex k) m
+
+-- | Run a computation while carrying the other inputs of its continuation.
+-- The result may be any negative object, including a command.
+{-# INLINE thenOpen #-}
+thenOpen
+  :: forall {v} {c} (p :: c +-> v) x a g b
+   . (Corepresentable p, Strong Tensor (Induced p), Ob x, Ob a)
+  => p g (p %% a) -> p (x ** a) b -> p (x ** g) b
+thenOpen m = thenClosed (unInduced (act @Tensor @(Induced p) @x (Induced @a m)))

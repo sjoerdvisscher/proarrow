@@ -4,11 +4,10 @@
 -- Frobenius algebras. It exports everything, also what the public module keeps hidden.
 module Proarrow.Tools.SMC.Internal.Frobenius where
 
-import GHC.TypeNats (type (+))
-
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, rightUnitorInvWith)
+import Proarrow.Category.Monoidal (Monoidal (..), rightUnitorInvWith)
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius, cap)
-import Proarrow.Core (Profunctor (..), Promonad (..))
+import Proarrow.Category.Monoidal.Strength (PremonoidalProfunctor)
+import Proarrow.Core (Profunctor, lmap)
 import Proarrow.Monoid (Monoid (..))
 import Prelude (type (~))
 
@@ -25,54 +24,35 @@ infixl 7 ^*
 -- index through a pattern (see /Patterns/).
 {-# INLINE sumOver #-}
 sumOver
-  :: forall {k} {p} (a :: SYN k) d r b t cont
-   . (Profunctor p, Frobenius (Interp a), Binds p d r a b t cont)
-  => (t -> cont)
-  -> TermP p d r b
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) d r b t body h
+   . (Profunctor vv, Frobenius (V a), KnownCtx r, KnownObj a, Match d a t h r, ToExpr body (Next d t) h b)
+  => (t -> body) -> Expr d r (b :: SYN (p :: Model @c @v cc vv) P)
 sumOver k =
-  withCtxOb @r
-    ( withSynOb @a
-        ( MkTerm
-            (lmap (rightUnitorInvWith @(Interp (Mul r)) (mempty @(Interp a))) (bound @p @d @r @a @b k))
-        )
+  withCtxOb @p @r
+    ( withSynOb @p @a
+        (Sequent (lmap (rightUnitorInvWith @(Env r) (mempty @(V a))) (boundExpr @p @d @r @a @b k)))
     )
 
--- | An index summed over, as 'sumOver', for a body that refers to the index as the variable of id
--- @d@ instead of through a pattern.
-{-# INLINE sumVar #-}
-sumVar
-  :: forall {k} {p} (a :: SYN k) d g' g b
-   . (Profunctor p, Frobenius (Interp a), KnownObj a, BindVar d a g' g)
-  => TermP p (d + 1) g' b
-  -> TermP p d g b
-sumVar (MkTerm body) =
-  withCtxOb @g
-    ( withSynOb @a
-        (MkTerm (lmap (bindVar @d @a @g' @g . rightUnitorInvWith @(Interp (Mul g)) (mempty @(Interp a))) body))
-    )
-
--- | The Kronecker delta: the scalar that says two wires of an index type carry the same value. It
--- is the cap of the Frobenius algebra, @'Proarrow.Monoid.counit' . 'Proarrow.Monoid.mappend'@.
+-- | The Kronecker delta is the cap of the Frobenius algebra.
 {-# INLINE delta #-}
 delta
-  :: forall {k} {p} (a :: SYN k) d g1 g2
-   . (MonoidalProfunctor p, Frobenius (Interp a), KnownObj a, Merge g1 g2)
-  => TermP p d g1 a -> TermP p d g2 a -> TermP p d (Union g1 g2) I
-delta x y = rmapT (cap @(Interp a)) (x ** y)
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) d g h
+   . (PremonoidalProfunctor vv, Frobenius (V a), Merge g h)
+  => Expr d g a -> Expr d h a -> Expr d (Union g h) (I :: SYN (p :: Model @c @v cc vv) P)
+delta x y = liftExpr @I (cap @(V a)) (x ** y)
 
--- | A term multiplied by a scalar on its left. The scalar's type interprets to 'Unit',
--- including both 'I' and @'F' Unit@. At 'I' it is the product of two scalars.
+-- | Multiply by a scalar on the left. Both 'I' and @'F' Unit@ denote scalars.
 {-# INLINE (*^) #-}
 (*^)
-  :: forall {k} {p} d g1 g2 (a :: SYN k) s t
-   . (MonoidalProfunctor p, KnownObj a, Merge g1 g2, Interp s ~ Unit, ToTerm p t d g1 s)
-  => t -> TermP p d g2 a -> TermP p d (Union g1 g2) a
-s *^ x = withSynOb @a (rmapT (leftUnitor @k @(Interp a)) (toTerm @p @t @d @g1 @s s ** x))
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} d g h (a :: SYN p P) s t
+   . (PremonoidalProfunctor vv, Monoidal v, KnownObj a, Merge g h, V s ~ Unit, ToExpr t d g s)
+  => t -> Expr d h a -> Expr d (Union g h) a
+s *^ x = withSynOb @p @a (liftExpr @a (leftUnitor @v @(V a)) (s, x))
 
--- | A term multiplied by a scalar on its right.
+-- | Multiply by a scalar on the right.
 {-# INLINE (^*) #-}
 (^*)
-  :: forall {k} {p} d g1 g2 (a :: SYN k) s t
-   . (MonoidalProfunctor p, KnownObj a, Merge g1 g2, Interp s ~ Unit, ToTerm p t d g2 s)
-  => TermP p d g1 a -> t -> TermP p d (Union g1 g2) a
-x ^* s = withSynOb @a (rmapT (rightUnitor @k @(Interp a)) (x ** toTerm @p @t @d @g2 @s s))
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} d g h (a :: SYN p P) s t
+   . (PremonoidalProfunctor vv, Monoidal v, KnownObj a, Merge g h, V s ~ Unit, ToExpr t d h s)
+  => Expr d g a -> t -> Expr d (Union g h) a
+x ^* s = withSynOb @p @a (liftExpr @a (rightUnitor @v @(V a)) (x, s))

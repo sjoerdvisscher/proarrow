@@ -8,9 +8,13 @@ import Data.Kind (Type)
 import Data.List (intercalate)
 import Data.Void (Void)
 import Proarrow.Category.Instance.Opposite (OPPOSITE)
+import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Closed (ExpRep)
+import Proarrow.Category.Monoidal.Cut (cutWithN, cutWithP)
+import Proarrow.Category.Monoidal.Strength (Strong (..))
 import Proarrow.Functor (Prelude (..))
-import Proarrow.Profunctor.Instance.Costar (Costar)
+import Proarrow.Profunctor.Instance.Costar (Costar, unCostar, pattern Costar)
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), actFromCutP, actHask)
 import Proarrow.Profunctor.Instance.Star (Star)
 import Proarrow.Profunctor.Representable (Rep)
 import Test.Falsify.Generator (Function, choose, function, list)
@@ -19,7 +23,7 @@ import Test.Tasty (TestTree, testGroup)
 import Type.Reflection (Typeable, typeRep)
 import Prelude hiding (elem, (.))
 
-import Proarrow.Core (Promonad (..), type (+->))
+import Proarrow.Core (Profunctor (..), Promonad (..), lmap, rmap, type (+->))
 import Proarrow.Monoid qualified as Monoid
 import Proarrow.Testing
   ( GenTotal (..)
@@ -29,10 +33,12 @@ import Proarrow.Testing
   , TestableType (..)
   , TestingEqShow (..)
   , check
+  , genNamed
   , genSomeDef
   , invmap
   , oneElem
   , optGen
+  , testEq
   , pattern GenNonEmpty
   )
 import Proarrow.Testing.Laws
@@ -63,6 +69,50 @@ test =
     , testPromonad @(Star (Prelude Maybe) :: Type +-> Type)
     , testRepresentable @(Star (Prelude Maybe) :: Type +-> Type) (\r -> r)
     , testMonoidalProfunctor @(Star (Prelude Maybe) :: Type +-> Type) (\r -> r) (\r -> r)
+    , testGroup
+        "Identity cuts"
+        [ testPositiveCut @(->) (\r -> r) (\r -> r) (\r -> r)
+        , testNegativeCut @(->) (\r -> r) (\r -> r) (\r -> r)
+        ]
+    , testGroup
+        "State cuts"
+        [ testPositiveCut @BitState (\r -> r) (\r -> r) (\r -> r)
+        , testNegativeCut @BitState (\r -> r) (\r -> r) (\r -> r)
+        , testProperty "positive cut agrees with Hask strength" do
+            f <- genNamed @(BitState Bool (Bool, Bool)) "f"
+            let m = Induced @Bool f
+            testEq "strength" "cutWithP" (unInduced (actFromCutP @BitState @Bool m)) "Hask" (unInduced (actHask @BitState @Bool m))
+        , testProperty "negative cut reads the carried bit at the incoming state" do
+            f <- genNamed @(BitState (Bool -> Bool) Bool) "f"
+            let carried = act @Tensor @(Coinduced BitState) @Bool (Coinduced @Bool f)
+                expected (s, k) = (fst (k s), unCostar f (s, snd . k))
+            testEq "strength" "cutWithN" (unCostar (unCoinduced carried)) "expected" expected
+        , testProperty "negative then positive associates with residual ports" do
+            f <- genNamed @(BitState Bool (Bool, Bool)) "f"
+            g <- genNamed @(BitState (Bool -> Bool, Bool) (Bool, (Bool, Bool))) "g"
+            h <- genNamed @(BitState (Bool, Bool) Bool) "h"
+            let fg = rmap associatorInv (cutWithN f g)
+                gh = lmap associatorInv (cutWithP g h)
+            testEq
+              "mixed cut"
+              "(f N g) P h"
+              (cutWithP fg h)
+              "f N (g P h)"
+              (dimap associator associatorInv (cutWithN f gh))
+        , testProperty "positive then negative can change which state is read" do
+            let flipBit :: BitState () ((), (Bool, ()))
+                flipBit = Costar \(s, ()) -> ((), (not s, ()))
+                readBit :: BitState ((), ()) ((), Bool)
+                readBit = Costar \(s, _) -> ((), s)
+                reset :: BitState (Bool -> Bool, ()) Bool
+                reset = Costar \(_, (k, ())) -> k False
+                fg = rmap associatorInv (cutWithP flipBit readBit)
+                gh = lmap associatorInv (cutWithN readBit reset)
+                left = unCostar (cutWithN fg reset) (False, (((), ()), ()))
+                right = unCostar (cutWithP flipBit gh) (False, ((), ((), ())))
+            check "reset before flip" (snd left)
+            check "reset after flip" (not (snd (snd right)))
+        ]
     , testCorepresentable @(Costar (Prelude Maybe) :: Type +-> Type) (\r -> r)
     ]
 
@@ -73,6 +123,10 @@ instance Testable Type where
   genSome = genSomeDef @'[Bool, (Bool, Bool), Maybe Bool, Void]
 
 instance TestableProfunctor (->)
+
+type BitState = Costar ((,) Bool)
+
+instance TestableProfunctor BitState
 
 instance TestableType Bool where
   gen = optGen [False, True]

@@ -356,7 +356,7 @@ plug side v@(MuTilde @_ @t _ _ _) k =
 
 -- A positive output a is a continuation input D a in the one-sided
 -- context. The same command body admits two readings at this boundary.
-type Polar = DUPLOID (Pole Syntax)
+type Polar = DUPLOID (Pole @Syntax)
 type Pos (a :: Syntax) = P a :: Polar
 type NegPort (b :: Syntax) = N (OP b) :: Polar
 

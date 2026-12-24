@@ -6,6 +6,7 @@
 module Proarrow.Category.Monoidal.Strength where
 
 import Data.Kind (Constraint)
+import Data.Type.Equality (type (~~))
 import Prelude qualified as P
 
 import Type.Reflection (SomeTypeRep (..), typeRep)
@@ -25,6 +26,7 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor, type (**!))
 import Proarrow.Category.Monoidal.Action (Act, CoprodAction, MonoidalAction, ProdAction, actHom)
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), swapCoprod)
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Kind, Profunctor (..), Promonad (..), obj, ($), type (+->))
 import Proarrow.Object (SomeOf (..))
@@ -80,6 +82,81 @@ instance ProLaws (Strong Tensor) where
 
 type MonStrong (p :: k +-> k) = (Strong Tensor p, SymMonoidal k)
 
+-- | Associative pairing with unit 'preone', up to the structural isomorphisms.
+-- Pairing must be natural in structural maps. At a Kleisli endpoint,
+-- moving an arbitrary effectful map across the other arrow can change
+-- the order of effects. A cut through the unit must agree with pairing
+-- up to unitors whenever it exists.
+type PremonoidalProfunctor :: forall {j} {k}. j +-> k -> Constraint
+class (Profunctor p) => PremonoidalProfunctor (p :: j +-> k) where
+  preone :: p Unit Unit
+  default preone :: forall (q :: CAT k). (p ~~ q, Promonad q, Monoidal k) => p Unit Unit
+  preone = id @q @Unit
+
+  premon :: forall a b c d. p a b -> p c d -> p (a ** c) (b ** d)
+  default premon
+    :: forall a b c d (q :: CAT k)
+     . (p ~~ q, Promonad q, Strong Tensor q, Strong RightTensor q)
+    => p a b -> p c d -> p (a ** c) (b ** d)
+  premon f g = second' @b g . first' @c f \\ f \\ g
+
+instance {-# OVERLAPPABLE #-} (Profunctor p, MonoidalProfunctor p) => PremonoidalProfunctor p where
+  preone = one
+  premon = (**)
+
+-- | A promonad with compatible left and right strengths. Carrying
+-- a fixed object preserves identity and composition in the Kleisli
+-- category. Dinaturality of 'act' then makes lifted base maps central.
+-- 'preone' must be the identity at the unit.
+-- 'premon' must run the left arrow first, as in its default definition.
+-- Independent effects need not commute.
+type Freyd :: forall {k}. CAT k -> Constraint
+class (Monoidal k, Promonad p, Strong Tensor p, Strong RightTensor p, PremonoidalProfunctor p) => Freyd (p :: CAT k)
+
+instance Strong Tensor (->) where
+  act @x f = obj @x ** f
+
+instance Strong RightTensor (->) where
+  act @(R x) f = f ** obj @x
+
+instance Freyd (->)
+
+instance (Monoidal k) => Freyd (Id :: CAT k)
+
+instance ProLaws Freyd where
+  proLaws =
+    [ ProLaw "act preserves identity" \ @p @a @_ @x _ _ _ ->
+        withOb2 @_ @x @a P.$ act @Tensor @p @x (id @p @a) =:= id
+    , ProLaw3 "act preserves composition" \ @p @_ @b @c @_ @x f g _ mor _ -> do
+        h <- mor @b @c "h"
+        let q = lmap h g
+        act @Tensor @p @x (q . f) =:= (act @Tensor @p @x q . act @Tensor @p @x f)
+    , ProLaw "right action unit" \ @_ @a @b p _ _ ->
+        p =:= dimap (rightUnitorInv @_ @a) (rightUnitor @_ @b) (first' @Unit p)
+    , ProLaw "right action tensor" \ @_ @a @b @x @y p _ _ ->
+        withOb2 @_ @x @y P.$
+          first' @(x ** y) p
+            =:= dimap (associatorInv @_ @a @x @y) (associator @_ @b @x @y) (first' @y (first' @x p))
+    , ProLaw "right action naturality" \ @_ @a @b @c @d @x p morK morJ -> do
+        g <- morK @c @a "g"
+        h <- morJ @b @d "h"
+        first' @x (dimap g h p) =:= dimap (g ** obj @x) (h ** obj @x) (first' @x p)
+    , ProLaw "right action dinaturality" \ @_ @a @b @c @_ @e p morK _ -> do
+        g <- morK @e @c "g"
+        lmap (obj @a ** g) (first' @c p) =:= rmap (obj @b ** g) (first' @e p)
+    , ProLaw "right action preserves identity" \ @p @a @_ @x _ _ _ ->
+        withOb2 @_ @a @x P.$ first' @x (id @p @a) =:= id
+    , ProLaw3 "right action preserves composition" \ @_ @_ @b @c @_ @x f g _ mor _ -> do
+        h <- mor @b @c "h"
+        let q = lmap h g
+        first' @x (q . f) =:= (first' @x q . first' @x f)
+    , ProLaw "left and right actions commute" \ @_ @a @b @x @y f _ _ ->
+        first' @y (second' @x f)
+          =:= dimap (associator @_ @x @a @y) (associatorInv @_ @x @b @y) (second' @x (first' @y f))
+    , ProLaw3 "premon runs left to right" \ @_ @_ @b @c f g _ _ _ ->
+        premon f g =:= (second' @b g . first' @c f)
+    ]
+
 -- | If a strong profunctor is representable, we get the usual strength for the representing functor.
 strength
   :: forall {m} t p a b. (Representable p, Strong t p, Ob (a :: m), Ob b) => Act t a (p % b) ~> p % Act t a b
@@ -90,12 +167,18 @@ costrength
   :: forall {m} t p a b. (Corepresentable p, Strong t p, Ob (a :: m), Ob b) => p %% Act t a b ~> Act t a (p %% b)
 costrength = coindex (act @t @p @a (corepUniv @p @b))
 
-first'
+-- | Derive the right action from the left one in a symmetric category.
+-- An instance can use @act \@(R x) = firstViaSwap \@x@.
+firstViaSwap
   :: forall {k} {p :: k +-> k} c a b. (MonStrong p, Ob c) => p a b -> p (a ** c) (b ** c)
-first' p = dimap (swap @k @a @c) (swap @k @c @b) (second' @c p) \\ p
+firstViaSwap p = dimap (swap @k @a @c) (swap @k @c @b) (second' @c p) \\ p
+
+first'
+  :: forall {k} {p :: k +-> k} c a b. (Strong RightTensor p, Ob c) => p a b -> p (a ** c) (b ** c)
+first' = act @RightTensor @p @(R c)
 
 second'
-  :: forall {k} {p :: k +-> k} c a b. (MonStrong p, Ob c) => p a b -> p (c ** a) (c ** b)
+  :: forall {k} {p :: k +-> k} c a b. (Strong Tensor p, Ob c) => p a b -> p (c ** a) (c ** b)
 second' p = act @Tensor @p @c p
 
 left'
@@ -104,13 +187,6 @@ left' p = dimap (swapCoprod @a @c) (swapCoprod @c @b) (right' @_ @c p) \\ p
 
 right' :: forall {k} (p :: k +-> k) c a b. (Strong CoprodAction p, Ob c) => p a b -> p (c || a) (c || b)
 right' p = act @CoprodAction @p @(COPR c) p
-
--- | This is not monoidal ** but premonoidal, i.e. no sliding.
--- So with `premon f g` the effects of f happen before the effects of g.
--- p needs to be a commutative promonad for this to be monoidal **.
-premon
-  :: forall {k} {p :: CAT k} a b c d. (MonStrong p, Promonad p) => p a b -> p c d -> p (a ** c) (b ** d)
-premon f g = second' @b g . first' @c f \\ f \\ g
 
 strongId :: forall {k} {p :: k +-> k} a. (MonStrong p, MonoidalProfunctor p, Ob a) => p a a
 strongId = dimap rightUnitorInv rightUnitor (second' @a one)

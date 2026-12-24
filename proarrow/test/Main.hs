@@ -52,6 +52,7 @@ import Props.DPO qualified as DPO
 import Props.Diff qualified as Diff
 import Props.Discrete qualified as Discrete
 import Props.Dot qualified as Dot
+import Props.Einsum qualified as EinsumProps
 import Props.FinHask qualified as FinHask
 import Props.FinRel qualified as FinRel
 import Props.FinSet qualified as FinSet
@@ -131,6 +132,7 @@ main =
           , SheafCollage.test
           , Simplex.test
           , Simulator.test
+          , EinsumProps.test
           , SMC.test
           , Strictified.test
           , Squares.test

@@ -34,7 +34,9 @@ import Proarrow.Profunctor.Corepresentable (Corep (..))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Representable (Rep (..))
-import Proarrow.Tools.SMC (SYN (..), lam, toSMC, (!))
+import Proarrow.Tools.SMC.Internal.Closed (lam, (!))
+import Proarrow.Tools.SMC.Internal.Pattern (toSMC)
+import Proarrow.Tools.SMC.Internal.Syntax (SYN (..), type F)
 
 -- | A grate is a "residual lens" whose residual @m@ sits under an exponential instead of a
 -- tensor: @s ~> (m ~~> a)@ and @(m ~~> b) ~> t@. Unlike a 'Proarrow.Optic.Traversal.Traversal',

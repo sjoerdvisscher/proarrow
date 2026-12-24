@@ -34,12 +34,14 @@ import Proarrow.Category.Instance.ZX (Bitstring (..), ZX (..))
 import Proarrow.Category.Instance.ZX qualified as ZX
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal qualified as M
+import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Colimit.BinaryCoproduct (HasBiproducts (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)
 import Proarrow.Monoid (Comonoid (..))
+import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (Merge, SYN (..), Term, Union, toSMC, (-<))
+import Proarrow.Tools.SMC (Expr, Merge, SYN (..), Union, toSMC, (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 
 -- * The circuit
@@ -63,7 +65,7 @@ toffoliWith (Gates h t t' controlledNot) = toSMC @(F q :** F q :** F q) @(F q :*
   (b4, a4) <- cnot (t -< b3) (t' -< a3)
   (a4, b4, h -< t -< x4)
   where
-    cnot :: (Merge g1 g2) => Term d g1 (F q) -> Term d g2 (F q) -> Term d (Union g1 g2) (F (q ** q))
+    cnot :: (Merge g1 g2) => Expr @(Plain Pole) d g1 (F q) -> Expr d g2 (F q) -> Expr d (Union g1 g2) (F (q ** q))
     cnot c x = controlledNot -< (c, x)
 
 -- | The same circuit written directly with the monoidal structure, for comparison. The wires are

@@ -27,6 +27,7 @@ import Proarrow.Category.Monoidal
   , rightUnitorWith
   , swapInner
   )
+import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..))
 import Proarrow.Category.Monoidal.Strength (Strong (..))
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), listCase)
 import Proarrow.Core (CategoryOf (..), Kind, OB, Profunctor (..), Promonad (..), obj, (\\), type (+->))
@@ -137,3 +138,7 @@ snd = leftUnitorWith (discard @k @a)
 f &&& g = (f ** g) . copy \\ f
 
 instance ('[Supplies Comonoid, Monoidal, SymMonoidal] `Elems` cs) => CopyDiscard (FREE cs p)
+
+instance (CopyDiscard k) => CopyDiscard (REV k) where
+  copy = Rev copy
+  discard = Rev discard

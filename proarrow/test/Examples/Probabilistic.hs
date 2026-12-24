@@ -32,7 +32,7 @@ import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..))
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), Term, toSMC, toSMC1, (*^), (-<))
+import Proarrow.Tools.SMC (SYN (..), liftExpr, toSMC, (*^), type F)
 import Proarrow.Tools.SMC qualified as SMC
 
 -- * Programs
@@ -48,37 +48,28 @@ data Prims b = Prims
   , observeP :: b ~> Unit
   }
 
--- | The connectives as terms.
-andT
-  , orT
-    :: forall {k} (b :: k) d g x y
-     . (Monoidal k, Ob b, SMC.BuildTuple (~>) (x, y) g (F b :** F b))
-    => Prims b -> x -> y -> Term d g (F b)
-andT p x y = SMC.liftF @(F b :** F b) (andP p) (x, y)
-orT p x y = SMC.liftF @(F b :** F b) (orP p) (x, y)
-
-notT :: forall {k} (b :: k) d g. (Monoidal k, Ob b) => Prims b -> Term d g (F b) -> Term d g (F b)
-notT p x = notP p -< x
-
 -- | The test of the paper's running example on a patient: positive with probability 0.99 when the
 -- patient has the disease, and with probability 0.02 when not. Each call flips its own coins.
 diseaseTest :: forall {k} (b :: k). (CopyDiscard k, Ob b) => Prims b -> b ~> b
-diseaseTest p = toSMC1 \z -> orT p (andT p z (flipP p 0.99)) (andT p (notT p z) (flipP p 0.02))
+diseaseTest p = SMC.toSMC1 \z ->
+  let positive = liftExpr @(F _) (andP p) (z, flipP p 0.99)
+      falsePositive = liftExpr @(F _) (andP p) (liftExpr @(F _) (notP p) z, flipP p 0.02)
+  in liftExpr @(F _) (orP p) (positive, falsePositive)
 
 -- | Whether a patient has the disease, which one in ten thousand have, given one positive and one
 -- negative test.
 hasDisease :: forall {k} (b :: k). (CopyDiscard k, Ob b) => Prims b -> Unit ~> b
 hasDisease p = toSMC @I @(F b) \() -> SMC.do
-  x <- flipP p 1e-4
-  let t y = diseaseTest p -< y
-  (observeP p -< andT p (t x) (notT p (t x))) *^ x
+  x <- liftExpr @(F _) (flipP p 1e-4) ()
+  let testPatient = liftExpr @(F _) (diseaseTest p) x
+  liftExpr @(F _) (observeP p) (liftExpr @(F _) (andP p) (testPatient, liftExpr @(F _) (notP p) testPatient)) *^ x
 
 -- | A family of programs: @f 0@ is the conjunction of two fair coins, and @f (n + 1)@ the
 -- conjunction of two calls of @f n@, so it is true with probability @2^-2^(n+1)@. Each @f n@ is a
 -- function of its own, compiled once and called twice.
 family :: forall {k} (b :: k). (CopyDiscard k, Ob b) => Prims b -> Int -> Unit ~> b
-family p 0 = toSMC @I @(F b) \() -> andT p (flipP p 0.5) (flipP p 0.5)
-family p n = let f = family p (n - 1) in toSMC @I @(F b) \() -> andT p f f
+family p 0 = toSMC @I @(F b) \() -> liftExpr @(F _) (andP p) (flipP p 0.5, flipP p 0.5)
+family p n = let f = family p (n - 1) in toSMC @I @(F b) \() -> liftExpr @(F _) (andP p) (f, f)
 
 -- * Inference
 

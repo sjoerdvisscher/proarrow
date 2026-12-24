@@ -23,12 +23,12 @@
 --
 -- @
 -- game = toSMC \@I \\() -> SMC.do
---   a <- choose "Alice" [Cooperate, Defect]
---   b <- choose "Bob" [Cooperate, Defect]
+--   a <- choose "Alice" [Cooperate, Defect] -< SMC.unit
+--   b <- choose "Bob" [Cooperate, Defect] -< SMC.unit
 --   finish (\\(a, b) -> (alicePayoff a b, bobPayoff a b)) -< (a, b)
 -- @
 --
--- Use @OverloadedLists@ and @QualifiedDo@, import @toSMC@, 'I' (through @SYN (..)@) and @(-<)@
+-- Use @OverloadedLists@ and @QualifiedDo@, import @toSMC@, 'I' (through @SYN (I)@) and @(-<)@
 -- from "Proarrow.Tools.SMC", and import that module qualified as @SMC@.
 -- The payoff lambda receives ordinary Haskell values, so it can freely reuse
 -- them. At the SMC level, use 'observe' when a later decision observes an
@@ -103,7 +103,7 @@ import Proarrow.Category.Monoidal.Strictified (Fold)
 import Proarrow.Core (CAT, CategoryOf (..))
 import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
-import Proarrow.Tools.SMC (SYN (..), Term, lift, recast)
+import Proarrow.Tools.SMC (Expr, SYN ((:**)), Values, liftExpr, type F)
 
 type GAME = Generic.GAME Type
 
@@ -239,7 +239,7 @@ finish f = Game (fromLens (lens (P.const ()) (\(x, ()) -> f x)))
 -- This is explicit observation sharing, not a global copying or feedback
 -- structure on games. Both returned wires must be used by the SMC program.
 observe
-  :: forall x s d g d'
-   . Term d g (F (G x s))
-  -> Term d' g (F (G x s) :** F (G x ()))
-observe value = lift @(F (G x s)) (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s)))) (recast value)
+  :: forall {p} x s d g d'
+   . Expr @(Values p) d g (F (G x s))
+  -> Expr d' g (F (G x s) :** F (G x ()))
+observe value = liftExpr @(F (G x s) :** F (G x ())) (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s)))) value

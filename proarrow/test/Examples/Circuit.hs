@@ -38,7 +38,7 @@ import Proarrow.Functor qualified as F
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), returnA, toSMC, unit, (-<))
+import Proarrow.Tools.SMC (SYN (..), lift, toSMC, (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.Hask ()
 
@@ -64,7 +64,6 @@ import Props.Hask ()
 type Word4 :: Wires
 type Word4 = Bit ** Bit ** Bit ** Bit
 
-type Word4S :: k -> SYN k
 type Word4S b = F b :** F b :** F b :** F b
 
 -- | Ripple carries through the lower bits; overflow is discarded.
@@ -78,14 +77,18 @@ incrementWith
    . (CocommutativeComonoid b)
   => (Unit ~> b) -> (b ** b ~> b) -> (b ** b ~> b) -> b ** b ** b ** b ~> b ** b ** b ** b
 incrementWith high xorG andG = toSMC @(Word4S b) @(Word4S b) \(a, b, c, d) -> SMC.do
-  (a', carry1) <- SMC.recast @_ @(F b :** F b) (halfAdder -< (a, high))
-  (b', carry2) <- SMC.recast @_ @(F b :** F b) (halfAdder -< (b, carry1))
-  (c', carry3) <- SMC.recast @_ @(F b :** F b) (halfAdder -< (c, carry2))
-  (a', b', c', xorG -< (d, carry3))
+  (a', carry1) <- lift @(F b :** F b) halfAdder (a, high)
+  (b', carry2) <- lift @(F b :** F b) halfAdder (b, carry1)
+  (c', carry3) <- lift @(F b :** F b) halfAdder (c, carry2)
+  d' <- xorG -< (d, carry3)
+  (a', b', c', d')
   where
     halfAdder :: b ** b ~> b ** b
     halfAdder = toSMC @(F b :** F b) @(F b :** F b) \(a, b) ->
-      (xorG -< (a, b), andG -< (a, b))
+      SMC.do
+        bit <- xorG -< (a, b)
+        carry <- andG -< (a, b)
+        (bit, carry)
 
 mux4 :: Bit ** Word4 ** Word4 ~> Word4
 mux4 = mux4With @Bit mux
@@ -97,7 +100,12 @@ mux4With
    . (CocommutativeComonoid b)
   => (b ** b ** b ~> b) -> b ** (b ** b ** b ** b) ** (b ** b ** b ** b) ~> b ** b ** b ** b
 mux4With select = toSMC @(F b :** Word4S b :** Word4S b) @(Word4S b) \(s, (a, b, c, d), (w, x, y, z)) ->
-  (select -< (s, a, w), select -< (s, b, x), select -< (s, c, y), select -< (s, d, z))
+  SMC.do
+    a' <- select -< (s, a, w)
+    b' <- select -< (s, b, x)
+    c' <- select -< (s, c, y)
+    d' <- select -< (s, d, z)
+    (a', b', c', d')
 
 register4 :: Int -> Word4 ~> Word4
 register4 n = register a ** register b ** register c ** register d
@@ -109,7 +117,7 @@ zero4 = zero4With @Bit (constant False)
 
 zero4With :: forall {k} (b :: k). (CocommutativeComonoid b) => (Unit ~> b) -> Unit ~> b ** b ** b ** b
 zero4With low = toSMC @I @(Word4S b) \() -> SMC.do
-  z <- low
+  z <- low -< SMC.unit
   (z, z, z, z)
 
 -- | Enable holds or increments the count. Synchronous reset has priority over enable.
@@ -121,9 +129,13 @@ counterWith
   :: forall {k} (b :: k) w
    . (TracedMonoidal k, CocommutativeComonoid w, Ob b)
   => (Unit ~> w) -> (b ** w ** w ~> w) -> (w ~> w) -> (w ~> w) -> b ** b ~> w
-counterWith zero select inc delay = toSMC @(F b :** F b) @(F w) \(enable, reset) -> SMC.do
-  rec count <- delay -< (select -< (reset, zero, select -< (enable, inc -< count, count)))
-  returnA -< count
+counterWith zero select inc delay = SMC.procId @(F b :** F b) @(F w) \(enable, reset) -> SMC.do
+  rec count <- SMC.do
+        next <- inc -< count
+        enabled <- select -< (enable, next, count)
+        selected <- select -< (reset, zero, enabled)
+        delay -< selected
+  count
 
 -- | The same counter with word-sized components, rather than their expanded bit-level gates.
 counterPicture :: String
@@ -254,9 +266,9 @@ bits :: [Bool]
 bits = [False, True]
 
 badLoop :: Empty ~> Bit
-badLoop = toSMC @I @(F Bit) \() -> SMC.do
+badLoop = SMC.procId @I @(F Bit) \() -> SMC.do
   rec x <- notGate -< x
-  returnA -< x
+  x
 
 test :: TestTree
 test =
@@ -275,7 +287,7 @@ test =
     , testProperty "wiring preserves grouped bundles, copies and discards" do
         let xs = [((a, b), c) | a <- bits, b <- bits, c <- bits]
             wire :: Bit ** Bit ** Bit ~> Bit ** Bit ** Bit
-            wire = toSMC @(F Bit :** F Bit :** F Bit) @(F (Bit ** Bit ** Bit)) \(a, _b, c) -> returnA -< (c, a, c)
+            wire = toSMC @(F Bit :** F Bit :** F Bit) \(a, _b, c) -> (c, a, c)
         expect "fan-out and unused input" (Right [((c, a), c) | ((a, _), c) <- xs]) (simulate wire xs)
         expect "associators" (Right xs) (simulate (associatorInv . associator @Wires @Bit @Bit @Bit) xs)
         expect "left unitors" (Right bits) (simulate (leftUnitor . leftUnitorInv @Wires @Bit) bits)
@@ -296,9 +308,9 @@ test =
           (simulate (register False . register True) xs)
     , testProperty "parallel registers update simultaneously" do
         let exchange :: Empty ~> Bit ** Bit
-            exchange = toSMC @I @(F (Bit ** Bit)) \() -> SMC.do
+            exchange = SMC.procId @I @(F (Bit ** Bit)) \() -> SMC.do
               rec (a, b) <- (register False ** register True) -< (b, a)
-              returnA -< (a, b)
+              (a, b)
         expect "exchange" (Right (take 8 (cycle [(False, True), (True, False)]))) (simulate exchange (replicate 8 ()))
     , testProperty "increment wraps and bundle multiplexers select all four bits" do
         expect
@@ -318,22 +330,22 @@ test =
           "inverter feedback accepted"
           (case simulate badLoop [] of Left (CombinationalCycle ns) -> not (null ns); _ -> False)
         let bare :: Empty ~> Bit
-            bare = toSMC @I @(F Bit) \() -> SMC.do
+            bare = SMC.procId @I @(F Bit) \() -> SMC.do
               rec x <- id @Circuit @Bit -< x
-              returnA -< x
+              x
         check "unconnected feedback accepted" (case simulate bare [] of Left (CombinationalCycle _) -> True; _ -> False)
     , testProperty "multiplexer validation checks both data inputs" do
         let selectedConstant :: Empty ~> Bit
             selectedConstant = toSMC @I @(F Bit) \() -> SMC.do
-              x <- badLoop
+              x <- badLoop -< SMC.unit
               mux -< (constant True, constant False, x)
         check
           "cycle in unselected input accepted"
           (case simulate selectedConstant [] of Left (CombinationalCycle _) -> True; _ -> False)
     , testProperty "unobservable feedback is omitted from the netlist" do
         let dead = toSMC @I @I \() -> SMC.do
-              _unused <- badLoop
-              unit
+              _unused <- badLoop -< SMC.unit
+              ()
         expect "discarded loop" (Right [(), ()]) (simulate dead [(), ()])
     , testProperty "preparing composition and tensor agrees with composing prepared circuits" do
         xs <- genNamed @[Bool] "clock inputs"

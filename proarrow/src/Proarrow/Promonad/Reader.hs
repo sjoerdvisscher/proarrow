@@ -26,7 +26,8 @@ import Proarrow.Category.Monoidal
 import Proarrow.Category.Monoidal.Cartesian (Cartesian)
 import Proarrow.Category.Monoidal.Closed (Closed (..), uncurry)
 import Proarrow.Category.Monoidal.Distributive (Cotraversable (..))
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, src, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
@@ -73,6 +74,13 @@ instance (Comonoid (r :: k), Monoidal k) => Promonad (Reader (OP r) :: k +-> k) 
 instance (Monoid (r :: k), Monoidal k) => Procomonad (Reader (OP r) :: k +-> k) where
   proextract (Reader f) = f . leftUnitorInvWith (mempty @r)
   produplicate (Reader @a f) = Reader id :.: Reader (f . first @a (mappend @r) . associatorInv @k @r @r @a) \\ f
+
+instance (Comonoid (r :: k), SymMonoidal k) => Freyd (Reader (OP r) :: k +-> k)
+
+instance (Ob (r :: k), Monoidal k) => Strong RightTensor (Reader (OP r) :: k +-> k) where
+  act @(R a) @x (Reader g) =
+    withOb2 @k @x @a $
+      Reader ((g ** obj @a) . associatorInv @k @r @x @a)
 
 instance (Ob (r :: k), SymMonoidal k) => Strong Tensor (Reader (OP r) :: k +-> k) where
   act @a @x (Reader g) =
@@ -145,8 +153,14 @@ deriving newtype instance
   (MonoidalProfunctor p, Comonoid (r :: k), SymMonoidal k) => MonoidalProfunctor (ReaderT (OP r) p)
 deriving newtype instance (Cotraversable p, Comonoid (r :: k), Monoidal k) => Cotraversable (ReaderT (OP r) p)
 
+instance (Comonoid (r :: k), SymMonoidal k, Freyd (p :: k +-> k)) => PremonoidalProfunctor (ReaderT (OP r) p)
+instance (Comonoid (r :: k), SymMonoidal k, Freyd (p :: k +-> k)) => Freyd (ReaderT (OP r) p)
+
 instance (Strong Tensor p, Ob (r :: k), SymMonoidal k) => Strong Tensor (ReaderT (OP r) p) where
   act @a (ReaderT p) = ReaderT (act @Tensor @_ @a p)
+
+instance (Strong RightTensor p, Ob (r :: k), Monoidal k) => Strong RightTensor (ReaderT (OP r) p) where
+  act @(R a) (ReaderT p) = ReaderT (act @RightTensor @_ @(R a) p)
 
 instance (Monoidal k, Ob r) => Functor (ReaderT r :: k +-> k -> k +-> k) where
   map n@Prof{} = Prof \(ReaderT p) -> ReaderT (unProf (map n) p)
@@ -154,7 +168,7 @@ instance (Monoidal k, Ob r) => Functor (ReaderT r :: k +-> k -> k +-> k) where
 instance (Monoidal k) => Functor (ReaderT :: OPPOSITE k -> k +-> k -> k +-> k) where
   map f = f // Nat $ Prof \(ReaderT p) -> ReaderT (unProf (unNat (map (map f))) p)
 
-instance (Comonoid (r :: k), Monoidal k, Strong Tensor p, Promonad p) => Promonad (ReaderT (OP r) p) where
+instance (Comonoid (r :: k), Freyd p) => Promonad (ReaderT (OP r) p) where
   id = ReaderT (id :.: id)
   ReaderT l . ReaderT r = ReaderT (compComp cotraverseReader l r)
 

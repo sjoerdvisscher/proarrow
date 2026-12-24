@@ -38,7 +38,7 @@ import Proarrow.Functor qualified as F
 import Proarrow.Monoid (Comonoid (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.HypergraphRewrite qualified as R
-import Proarrow.Tools.SMC (SYN (..), returnA, toSMC, (-<))
+import Proarrow.Tools.SMC (SYN (..), toSMC, (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.Circuit ()
 
@@ -337,10 +337,10 @@ test =
         checkOptimisation c xs (OptimisationStats 4 2 2)
     , testProperty "XOR cancellation retains shared producers and output fan-out" $ do
         let c :: Bit ~> Bit ** (Bit ** Bit)
-            c = toSMC @(F Bit) @(F (Bit ** (Bit ** Bit))) \x -> SMC.do
+            c = toSMC @(F Bit) \x -> SMC.do
               y <- notGate -< x
               z <- xorGate -< (y, y)
-              returnA -< (y, (z, z))
+              (y, (z, z))
         xs <- genNamed @[Bool] "inputs"
         checkOptimisation c xs (OptimisationStats 2 2 1)
     , testProperty "XOR cancellations sharing an input are batched" $ do
@@ -375,37 +375,37 @@ test =
     , booleanRules
     , testProperty "shared constants remain available to other consumers" $ do
         let c :: Bit ~> Bit ** (Bit ** Bit)
-            c = toSMC @(F Bit) @(F (Bit ** (Bit ** Bit))) \x -> SMC.do
-              t <- constant True -< ()
+            c = toSMC @(F Bit) \x -> SMC.do
+              t <- constant True -< SMC.unit
               a <- andGate -< (t, x)
               b <- xorGate -< (t, x)
-              returnA -< (t, (a, b))
+              (t, (a, b))
         checkOptimisation c [False, True] (OptimisationStats 3 2 2)
     , testProperty "constant folding preserves a shared NOT input" $ do
         let c :: Empty ~> Bit ** Bit
-            c = toSMC @I @(F (Bit ** Bit)) \() -> SMC.do
-              f <- constant False -< ()
+            c = toSMC @I \() -> SMC.do
+              f <- constant False -< SMC.unit
               t <- notGate -< f
-              returnA -< (f, t)
+              (f, t)
         checkOptimisation c [(), ()] (OptimisationStats 2 2 1)
     , testProperty "equal-valued mux branches can be separate shared constants" $
         mapM_
           ( \value -> do
               let c :: Bit ~> Bit ** (Bit ** Bit)
-                  c = toSMC @(F Bit) @(F (Bit ** (Bit ** Bit))) \s -> SMC.do
-                    a <- constant value -< ()
-                    b <- constant value -< ()
+                  c = toSMC @(F Bit) \s -> SMC.do
+                    a <- constant value -< SMC.unit
+                    b <- constant value -< SMC.unit
                     y <- mux -< ((s, a), b)
-                    returnA -< (a, (b, y))
+                    (a, (b, y))
               checkOptimisation c [False, True] (OptimisationStats 3 2 1)
           )
           [False, True]
     , testProperty "complement elimination preserves a shared inverter" $ do
         let c :: Bit ~> Bit ** Bit
-            c = toSMC @(F Bit) @(F (Bit ** Bit)) \x -> SMC.do
+            c = toSMC @(F Bit) \x -> SMC.do
               y <- notGate -< x
               z <- andGate -< (x, y)
-              returnA -< (y, z)
+              (y, z)
         checkOptimisation c [False, True] (OptimisationStats 2 2 1)
     , testProperty "registers retain their initial value with constant inputs" $
         checkOptimisation (register True . constant False) [(), (), ()] (OptimisationStats 2 2 0)
@@ -429,19 +429,19 @@ test =
           Right n -> expect "counter outputs" (simulate counter xs) (runNetlist n xs)
     , testProperty "invalid input is rejected before simplification" $ do
         let loop :: Empty ~> Bit
-            loop = toSMC @I @(F Bit) \() -> SMC.do
+            loop = SMC.procId @I @(F Bit) \() -> SMC.do
               rec x <- notGate -< x
-              returnA -< x
+              x
         case optimise (netlist loop) of
           Left (InvalidCircuit (CombinationalCycle _)) -> pure ()
           Left err -> testFailed (show err)
           Right _ -> testFailed "accepted invalid input"
     , testProperty "double negation simplifies while retaining a shared intermediate inverter" $ do
         let shared :: Bit ~> Bit ** Bit
-            shared = toSMC @(F Bit) @(F (Bit ** Bit)) \x -> SMC.do
+            shared = toSMC @(F Bit) \x -> SMC.do
               y <- notGate -< x
               z <- notGate -< y
-              returnA -< (y, z)
+              (y, z)
         checkOptimisation shared [False, True, False] (OptimisationStats 2 1 1)
         case doubleNotRule of
           Left err -> testFailed err
@@ -486,9 +486,9 @@ test =
           Right _ -> testFailed "accepted inverter feedback"
     , testProperty "an exported alias-only loop remains invalid" $ do
         let loop :: Empty ~> Bit
-            loop = toSMC @I @(F Bit) \() -> SMC.do
+            loop = SMC.procId @I @(F Bit) \() -> SMC.do
               rec x <- id @Circuit @Bit -< x
-              returnA -< x
+              x
         case fromHypergraph @Empty @Bit (toHypergraph (netlist loop)) of
           Left (UndrivenSignals ns) -> check "missing undriven node" (not (null ns))
           Left err -> testFailed (show err)
@@ -580,16 +580,12 @@ booleanRules =
     branches a b = ((obj @Bit ** constant a) ** constant b) . rightUnitorInv . rightUnitorInv
     equalBranches = mux . associatorInv . (obj @Bit ** comult @Bit)
     selectorTrue = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, b) -> SMC.do
-      y <- mux -< ((s, s), b)
-      returnA -< y
+      mux -< ((s, s), b)
     selectorFalse = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, a) -> SMC.do
-      y <- mux -< ((s, a), s)
-      returnA -< y
+      mux -< ((s, a), s)
     trueBranch = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, b) -> SMC.do
-      t <- constant True -< ()
-      y <- mux -< ((s, t), b)
-      returnA -< y
+      t <- constant True -< SMC.unit
+      mux -< ((s, t), b)
     falseBranch = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, a) -> SMC.do
-      f <- constant False -< ()
-      y <- mux -< ((s, a), f)
-      returnA -< y
+      f <- constant False -< SMC.unit
+      mux -< ((s, a), f)

@@ -499,10 +499,6 @@ withAppend
   :: forall as bs r. (KnownListOf KnownNat as, KnownListOf KnownNat bs) => ((KnownListOf KnownNat (as ++ bs)) => r) -> r
 withAppend = withKnownAppend @KnownNat @as @bs
 
--- | The arrow the other way round: its wiring with inputs and outputs swapped.
-transpose :: TensorNetwork (a :: TNET e) b -> TensorNetwork b a
-transpose (TensorNetwork n) = TensorNetwork (transposeNet n)
-
 instance (Scalar e) => Profunctor (TensorNetwork :: CAT (TNET e)) where
   dimap = dimapDefault
   r \\ TensorNetwork{} = r
@@ -537,14 +533,14 @@ instance (Scalar e) => HasBinaryCoproducts (TNET e) where
   withObCoprod @(TN as) @(TN bs) r = withSum @as @bs r
   lft @(TN as) @(TN bs) = withSum @as @bs (reindex P.id)
   rgt @(TN as) @(TN bs) = withSum @as @bs (reindex (size @as +))
-  f ||| g = transpose (transpose f &&& transpose g)
+  f ||| g = dual (dual f &&& dual g)
 
 -- | The direct sum, as a single wire: the entries of the first arrow above those of the second.
 instance (Scalar e) => HasBinaryProducts (TNET e) where
   type a && b = TN '[Size (UN TN a) + Size (UN TN b)]
   withObProd @(TN as) @(TN bs) r = withSum @as @bs r
-  fst @a @b = transpose (lft @_ @a @b)
-  snd @a @b = transpose (rgt @_ @a @b)
+  fst @a @b = dual (lft @_ @a @b)
+  snd @a @b = dual (rgt @_ @a @b)
   f@(TensorNetwork @_ @as _) &&& g@(TensorNetwork @_ @bs _) = withSum @as @bs (fromVector (toVector f SV.++ toVector g))
 
 instance (Scalar e) => HasBiproducts (TNET e)
@@ -598,7 +594,7 @@ instance (Scalar e) => Distributive (TNET e) where
 instance (Scalar e) => Dialogue (TNET e) where
   type Dual a = a
   withObDual r = r
-  dual = transpose
+  dual (TensorNetwork n) = TensorNetwork (transposeNet n)
   linDist @(TN as) @(TN bs) @(TN cs) (TensorNetwork (Net d i o f)) =
     withAppend @bs @cs $ let na = P.length (dimsOf @as) in TensorNetwork (Net d (P.take na i) (P.drop na i P.++ o) f)
   linDistInv @(TN as) @(TN bs) (TensorNetwork (Net d i o f)) =
@@ -606,7 +602,7 @@ instance (Scalar e) => Dialogue (TNET e) where
   doubleNegInv = id
 
 instance (Scalar e) => StarAutonomous (TNET e) where
-  dualInv = transpose
+  dualInv = dual
   doubleNeg = id
 
 instance (Scalar e) => Closed (TNET e) where

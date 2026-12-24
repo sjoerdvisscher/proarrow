@@ -9,12 +9,16 @@ import Examples.Duploid.AdditiveIsoMix qualified as AdditiveIsoMix
 import Examples.Duploid.Additives qualified as Additives
 import Examples.Duploid.Adjunction
 import Examples.Duploid.Binding qualified as L
+import Examples.Duploid.Chirality qualified as Chirality
 import Examples.Duploid.Comparison qualified as Comparison
+import Examples.Duploid.Contexts qualified as Contexts
 import Examples.Duploid.Dialogue qualified as Dialogue
+import Examples.Duploid.Direct qualified as Direct
 import Examples.Duploid.Games qualified as Games
 import Examples.Duploid.Generated qualified as Generated
 import Examples.Duploid.IsoMix qualified as IsoMix
 import Examples.Duploid.IsoMixNets qualified as IsoMixNets
+import Examples.Duploid.Jermaine qualified as Jermaine
 import Examples.Duploid.Mixed qualified as Mixed
 import Examples.Duploid.Multiplicative qualified as Multi
 import Examples.Duploid.Negation qualified as Neg
@@ -23,6 +27,7 @@ import Examples.Duploid.Polarised qualified as Polar
 import Examples.Duploid.PolarisedNorm qualified as PolarisedNorm
 import Examples.Duploid.Pole qualified as Pole
 import Examples.Duploid.RowLaws qualified as RowLaws
+import Examples.Duploid.Transform qualified as Transform
 import Examples.Duploid.TypedMix qualified as TypedMix
 import Examples.Duploid.ZeroMix qualified as ZeroMix
 import Test.Tasty (TestTree, testGroup)
@@ -343,6 +348,10 @@ test =
     , TypedMix.test
     , Norm.test
     , PolarisedNorm.test
+    , Jermaine.test
+    , Contexts.test
+    , Direct.test
+    , Transform.test
     , RowLaws.test
     , IsoMix.test
     , IsoMixNets.test
@@ -369,6 +378,15 @@ test =
         check "the unit law rejects the twist" Comparison.rejectsTwist
         check "the rejected twist is observable on commands" Comparison.distinct
         check "ordinary monoid preserves both arrows" Comparison.canonical
+    , testProperty "turn is derived from dialogue chirality" $ do
+        check "transpose on Boolean pairings" Chirality.pairings
+        check "moving a single port agrees with linDist" Chirality.ports
+        check "converse on finite relations" Chirality.relations
+        check "duploid negation and negative abstraction" Chirality.duploid
+        check "duploid tensor sequences the left computation first" Chirality.tensorOrder
+        check "bind and supply par covalues and bottom" Chirality.outputs
+        check "eta for effectful computations" Chirality.muEta
+    , testProperty "duploid negation and closed structure" $ check "effectful currying and duality" Chirality.star
     , testProperty "tensorial pole agrees with CPS Bool" $ do
         check "representations and transpose" Pole.representations
         check "dual and double negation" Pole.negations
@@ -390,6 +408,9 @@ test =
         check "invertibility alone is insufficient" Dialogue.counterexample
         check "exactly the pure maps reassociate" Dialogue.classification
     , testProperty "dialogue pairing" $ do
+        check "all four System L binders preserve a bit" Dialogue.relayChecks
+        check "indexed and polarised binds preserve the captured input" Dialogue.indexedBind
+        check "indexing the pole preserves external effects" Dialogue.loggedIndex
         check "both transposes" Dialogue.roundTrips
         check "double shift admits extra computations" Dialogue.separate
         check "mixed cuts retain evaluation order" Dialogue.order

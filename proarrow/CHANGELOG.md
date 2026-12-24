@@ -2,134 +2,415 @@
 
 ## Unreleased
 
-* `Proarrow.Tools.KnuthBendix`: typed path completion with inferred or explicit
-  generator keys, interreduction, indexed overlaps and limits.
-  Incremental normalisation supports `Paths.Rewrite`; completion compiles a
-  prefix matcher with integer dispatch. Indexed normal-form automata enumerate
-  hom-sets, count arrows in both directions and detect infinity.
-  Searches find initial and terminal objects, binary (co)products,
-  (co)equalizers, pullbacks and pushouts. Cancellation checks detect epic
-  and monic arrows and find epi–mono factorisations.
-  `NormalForms.renderDot` plots the automaton for a chosen hom-set.
-  Examples cover a codec, an infinite induced action, finite-set pushouts
-  and bounded presentations of Simplex and FinSet with shared monoid diagrams.
-  A finite-relations example encodes commutative ports as unordered legs and
-  normalises diagrams using either reachability or distributivity and the
-  special law. The matrix example uses the same distributivity to count paths
-  over the natural numbers.
-* `Simplex` supports equalizers, coequalizers, epi–mono factorisation, `Comonoid Z`
-  and `Sized`.
-* `Proarrow.Category.Instance.Bimonoid`: the walking bimonoid with ordered-path
-  normal forms, a dagger and a zero object.
+### SMC and CCC
+
+* `Proarrow.Category.Monoidal.Chirality` associates a negation equivalence
+  with a shift adjunction. `Neg` and `CoNeg` now work across both categories
+  of a chirality. The dialogue interpretation uses `Chirality Pole`.
+* `Chirality adj` gives `Dialogue`, `Closed` and `StarAutonomous` for
+  `DUPLOID adj`. The internal hom uses `ExpSA` with polarity-reversing
+  negation. The existing restriction on associativity still applies.
+* All SMC formulas and sequents use `p :: Model c v`, shorthand for
+  `KLEISLI c +-> KLEISLI v`. The two promonads determine the base
+  categories. `Atom` embeds a plain object on either side. `Shift` and
+  `Negate` each change polarity. Their directional names are now type
+  aliases. Import them separately from the constructors, as in
+  `import Proarrow.Tools.SMC (SYN (..), type F, type G, Up, Dn, Neg, CoNeg)`.
+  Each alias must be fully applied. An argument like `@(Up _)` still works.
+  The contexts, pattern wiring and shifts use those same objects.
+  For an ordinary profunctor `q`, use `Plain q`. Use `Values q` or
+  `Stacks q` when only the input or output endpoint is ordinary.
+  Ordinary endpoints use `KLEISLI Id`. Import `Id (..)` from
+  `Proarrow.Profunctor.Instance.Identity`. For positive inputs and results,
+  `toSMC` abbreviates `unId $ runExpr @(Plain Pole)`. Use `toSMC1` when
+  both endpoints are embedded by `F`.
+  Use `plain f` to embed an ordinary command and `unPlain` to recover it.
+* `ViaForget q` abbreviates `Values (KleisliForget q)`, and `ViaFree q`
+  abbreviates `Stacks (KleisliFree q)`. Use the matching patterns
+  `ViaForget f` and `ViaFree f` to wrap or extract a command `f :: q a b`.
+* `Term` is a positive `Expr @(Plain Pole)`. In `toSMC`, use `x <- c -< unit`
+  for a standalone constant. Use `procId` for `rec` and `loop` in a traced
+  category. It runs `proc` at `Id` and unwraps the resulting base arrow.
+* `runClosed` indexes a closed command through
+  `Representable (Restricted p)`, including the value endpoint in the result.
+* `lam` abstracts a value pattern in `toSMC`, `proc` and `runExpr` with a closed
+  value category and `vv ~ Id`. Its first two visible type arguments are
+  the argument and result formulas, as in `lam @(F a) @(F b)`.
+* CCC uses the positive fragment of `toSMC` over `PROD k` and shares SMC’s
+  `POS`, `Ctx`, `Term`, `unit`, `recast` and `lam`. For an explicit argument
+  formula, write `lam @(F a)` in place of `lam @_ @_ @(F a)`.
+* Function application and index notation support effectful value arrows.
+  `(!)`, `delta`, `(*^)` and `(^*)` pair their operands in the same order as
+  `(**)`. They require `PremonoidalProfunctor vv`, while `sumOver` only
+  requires `Profunctor vv` for the value arrows.
+* For `Expr @(Plain p)` with `Chirality p`, use `lamC` and `applyC` to abstract
+  and supply a value argument to a computation of type `Neg a :## b`.
+  When no outputs remain, `cont` and `cut` work directly with `Neg a` and
+  commands of type `Bottom`.
+* `mu` binds a stack pattern without requiring `Chirality`. Use
+  `k <| m` to send a computation to a stack. For a first-class
+  covalue use `doubleNegC (cont body)` and `cutN m k` instead.
+  `(##)` pairs covalues using the lax monoidal structure of negation.
+  This requires `KnownObj` for both formulas, including at `Plain Pole`.
+  `doubleNegV` and `doubleNegC` eliminate logical double negation on each
+  side. Their inverses are `doubleNegInvV` and `doubleNegInvC`.
+* SMC's `(-<)` also applies an adjunction arrow to CBPV values of that
+  adjunction, returning a computation of type `Up (F b)`. Its fixity
+  changes from `infixr 0` to `infixr 2` so it binds more tightly than
+  both `<|` and `|>`.
+* `Proarrow.Tools.SMC.Examples` demonstrates CBPV with Boolean state and
+  continuation-based search. Try `index (twice flipBit) () False` and
+  `index (twice both) () (: [])` to compare the two interpretations.
+* `liftExpr` (formerly `liftAs`) postcomposes an expression and `liftCoexpr`
+  precomposes a coexpression with a value morphism, profunctor arrow or
+  computation morphism. Both take the new formula first. `contraLiftAs`
+  uses negation to reverse an arrow inside an expression.
+* SMC adds `append` and `empty` for stacks, dual to `dup` and `drop` for
+  values. Explicit `append` preserves input order and requires only a
+  monoid. Sharing a covariable still requires a commutative monoid.
+* SMC adds `(>>)` for bare statements in qualified `do`. Unit, tuples and
+  pure constants can be used directly in arguments and binder results.
+  `Bind m t cont r` drops its leading profunctor parameter. Tuple binds
+  infer the interpretation from the whole tuple, so a pure constant can
+  precede a term without selecting `Pole`.
+* In `Proarrow.Tools.SMC.Internal.Term`, `Judgement` stores a value arrow
+  (P to P), a command of `Restricted p` (P to N), or a stack (N to N). Values and
+  stacks can carry the effects of their respective categories.
+  `Sequent p d g delta` has two open interfaces. An `Expr` has a single
+  focused output and a `Coexpr` has a single focused input.
+  A `Coexpr` with a negative input is a stack.
+  Use the `Sequent` constructor to build or match all three kinds of arrows.
+  `NoInputs` and `NoOutputs` fix the polarity of empty command contexts.
+* `Proarrow.Tools.SMC.Internal.Collage` provides `toCollage` and
+  `fromCollage` for sequents. `plug f k` uses collage composition when
+  their interfaces match. Write `f |> k` or `k <| f` to connect an expression
+  and a coexpression at either polarity. Both operators accept tuples.
+  SMC exports the collage `<|`. Its `|>` still supplies a value to a dialogue consumer.
+* In open commands, use `x <- SMC.output f` to bind the returned value
+  of an `Out` or `k <- SMC.input g` to bind the stack of an `In`.
+  The focus has no port id. Pair open commands with `(**)` to merge
+  their inputs and collect their outputs, including shared covariables.
+* **Breaking:** Replace `(x, k) <- produce` with `(x, k) <- create` for the
+  compact-closed dual pair. Its counterpart is still `annihilate`.
+  In an open command, `x <- produce \next -> ...` introduces a fresh
+  output and binds the returned value. Dually, `k <- consume \q -> ...`
+  introduces a fresh input and binds the stack.
+* `Proarrow.Tools.SMC.Internal.Pattern` exports the sequent binders
+  `muTilde` and `mu`. Both use `Match` for tuples and units. Positive
+  patterns supply pure values and negative patterns supply pure stacks.
+  `mu` no longer requires `Representable p`. Use `(**)` to tensor
+  stacks, `give` to return a value as a computation and `receive` to feed a
+  suspended computation to a stack. Like `give`, `receive` can be used at
+  any depth.
+* In `Proarrow.Tools.SMC.Internal.Term`,
+  `cutPositive` connects a focused `Up a` output to an `a` input.
+  `cutNegative` connects `b` to `Dn b`. Both cuts combine the remaining
+  contexts with `Union`. The internal `var` and `covar` are the positive
+  and negative sequent identities. `covar` uses `repUniv` directly and
+  drops its `Promonad cc` constraint. Start above the free port ids when
+  constructing raw sequents. Unused inputs require a comonoid and
+  unused outputs require a monoid.
+  The cuts use the same `merge` and `unmerge` maps as the pattern
+  binders. No translation of port labels or formulas is needed.
+* For a monoidal promonad, `KL` lifts monoids and commutative monoids
+  from the base category via `arr`.
+* `SYN p s` indexes formulas by the interpreting profunctor and
+  polarity (`P` or `N` from `SIDE`). `V` and `C` specialise `Interp` to positive
+  and negative formulas. `Interp` now distributes over tensor, internal hom,
+  products and coproducts even when the polarity is abstract. `KnownObj I`
+  on either side only needs a category with object evidence for its unit.
+  `POS k` and `NEG k` specialise to `k` and
+  `OPPOSITE k`. Where the formula leaves the model ambiguous, use
+  `V @(Plain Pole)` for the previous pole-specific interpretation.
+* `Neg` and `CoNeg` express logical negation. `Up` and `Dn` shift between values
+  and computations. For negative `b`,
+  `thunk` turns a computation at `b` into a value at `Dn b`.
+* `I`, `:**`, `:->`, `Top`, `:&&`, `Zero` and `:||` work at either polarity.
+  `Bottom` and `:##` name the negative tensor unit and tensor. `with` builds products
+  at either polarity using corepresentability. For the dialogue pole a negative
+  product is a coproduct in the base category.
+* Additives support effectful value arrows. `caseOf` runs the scrutinee once
+  before the selected branch. Projections, injections and `absorb` preserve
+  the effects of their input.
+* `runCoexpr @p @a @b` binds an output pattern at `b`. A positive input
+  gives a command of `Restricted p` and a negative input gives a stack arrow.
+* `runExpr1 @p` abbreviates `runExpr @p @(F _) @(F _)` for value morphisms.
+* `runExpr @p @a` compiles a polarised body with input pattern at `a`.
+  Positive results give morphisms in the value category and negative results
+  give arrows of `Restricted p`. Both `runExpr` and `give` accept tuples of values, as in
+  `\(x, y) -> (y, x)` and `\(x, y) -> give (y, x)`. A tuple of values can also
+  be bound directly in `SMC.do`, preserving the formulas of stored computations.
+* Use `value` to embed a wire at `F` in another
+  interpretation. After binding a computation at `Up a`, the continuation can
+  return a value, `()` or a tuple directly. SMC inserts `give` for positive
+  results and passes negative results through unchanged. Use `thunk` and
+  `force` to suspend and resume computations. A bound suspension can be
+  forced again under later binders without adjusting its depth by hand.
+* `Env` tensors the interpreted ports directly. `KnownCtx`, `Union`,
+  `Merge` and `Unmerge` work at either polarity. `Merge` can copy shared
+  inputs using a cocommutative comonoid. `Unmerge` can combine shared
+  outputs using a commutative monoid. Feedback inputs remain disjoint.
+  Removed the unused `HeadId` family from `Proarrow.Tools.SMC.Internal.Context`.
+* `(**)` pairs expressions, stacks and open commands. The input and
+  output interfaces determine how to combine each side independently.
+  `ToExpr` is now a constraint synonym for the
+  term case of `Assemble`, which also builds stack tuples. The `BuildTuple`
+  and `Tuple` constraints have been removed. Use `ToExpr t d g a` for
+  a tuple of terms at depth `d` with context `g` and result formula `a`.
+  Kleisli computation tuples run left to right using strength, even when
+  `p` has a different tensor order or lacks a `MonoidalProfunctor` instance.
+  SMC uses `premon` to pair values, commands and stacks. For commands,
+  `Restricted` delegates to the original profunctor.
+  Computation binds preserve shifts and tensor patterns when the result
+  object equals the corresponding `Up` object. Other results can bind
+  when their object determines an embedded return value, including
+  `G a` and negative products in the Kleisli interpretation.
+  In result annotations use `Up a :** Up b` for two tensored actions.
+  Use `(**)` or tuple syntax in place of `pair`. Both use the same tensor.
+  Bind computations first to sequence them or mix their results with values.
+  For example, replace `f -< (x, g -< y)` with a bind for `z <- g -< y`
+  followed by `f -< (x, z)`.
+* `SMC.lift` is the prefix form of `(-<)`. Its first type argument is the
+  positive result formula, as in `lift @(F b :** F u) h (a, u)`.
+  The assembled input and result now determine the model together.
+  With only constants as inputs and an ambiguous result, specify the
+  model on the formula, for example `lift @(F b :: POS k) f c`. Use
+  `liftExpr` to specify the full result including its polarity.
+  A positive formula selects a value morphism and a negative formula
+  selects a profunctor arrow.
+  `toExpr` treats base-category constants as values. Use `operation`
+  for a closed computation.
+* `proc` now specialises `runExpr` to `ViaForget p`. It inserts `give` for
+  values and accepts any computation denoting the requested Kleisli object.
+  Computation binds carry captured values with the strength of the induced promonad.
+  For a polymorphic promonad, use `Strong Tensor p` in place of
+  `MonoidalProfunctor p` for binds and feedback. Pairing computations uses `Freyd p` for effect order.
+  `SMC.do` supports bare CBPV statements. Ordinary unit binds now follow
+  statement order even if the tensor of `p` runs effects in reverse.
+* `loop` and recursive `do` now work at `Values q` for corepresentable `q`
+  with `Costrong Tensor (Induced q)`. Recursive blocks also use
+  `Strong Tensor (Induced q)` to run the continuation. Existing `proc`
+  programs inherit both operations from their promonad.
+* `thenOpen` carries captured inputs using `Strong Tensor (Induced p)`.
+  See [SMC on one page](SMC.md) and the
+  [API inventory](SMC-API.md).
+
+### Adjunctions and profunctors
+
+* `Proarrow.Category.Monoidal.Cut` adds `PositiveCut p` and
+  `NegativeCut p` for profunctors between Kleisli categories.
+  `cutP` and `cutN` tensor residual ports in the base categories.
+  `UpAt` and `DnAt` take the shifts of the original profunctor.
+  For `Freyd q`, use `ViaForget q` for positive cut and
+  `ViaFree q` for negative cut. Both use `orderedCut`.
+  For ordinary endpoints use `Values (Stacks p)`, including for
+  `Id`, functions, `Costar ((,) s)`, `Pole` and `PairingP`.
+  The action interfaces `PositiveAction t p` and `NegativeAction t p`
+  remain available via `cutWithP` and `cutWithN`. The law suites `testPositiveCut`
+  and `testNegativeCut` include agreement with closed composition.
+* `PremonoidalProfunctor` in `Proarrow.Category.Monoidal.Strength` pairs
+  arrows with `premon` and has unit `preone`, including between different categories.
+  Monoidal profunctors inherit `one` and `(**)` unless they supply their own instance.
+  The two Kleisli interpretations use the underlying promonad's `premon`.
+  `unitCutP` and `unitCutN` specialise the two cuts at the unit given a
+  map that supplies the extra output or consumes the extra input.
+* `Freyd p` in `Proarrow.Category.Monoidal.Strength` requires two compatible
+  strengths over a monoidal base. `first'` uses `Strong RightTensor p` and
+  `second'` uses `Strong Tensor p`. In a symmetric category, use
+  `act @(R x) = firstViaSwap @x` to derive a right strength from a left one.
+  `day2comp` uses the right strength of its first argument and the left
+  strength of its second. The inherited `preone` must be the identity at the unit
+  and `premon` must agree with left-to-right sequencing.
+  Use `testFreyd` or `testFreyd_` alongside the promonad
+  and left strength tests. The duploid tensor uses `Freyd (Induced adj)`.
+  Its symmetry additionally requires symmetry of the value category.
+* `FreydLeft p` and `FreydRight p` in `Proarrow.Category.Instance.Kleisli`
+  let pure wires act on Kleisli computations with only `Freyd p`.
+  The right action uses `REV` to preserve the order of the wires.
+* The `Arrow` instance for `FromProfunctor p` uses `Freyd p` and delegates
+  `(***)` to `premon`. The `Arr` and `Control.Arrow.Kleisli` instances
+  specialize `premon` to `(***)`.
+* Fixed `(**)` for `Writer` and `WriterT` to append the left log before the
+  right log, matching monadic sequencing. This changes the result for
+  noncommutative log monoids.
+* The `Promonad` instances for `ReaderT` and `WriterT` require `Freyd p`
+  for the underlying promonad. The instance for `StateT` no longer
+  requires strength.
+* `KleisliForget p` is corepresentable for every promonad and representable for a
+  monad. Dually, `KleisliFree p` is representable for every promonad and
+  corepresentable for a comonad. Binary products in `KLEISLI p` require only
+  `Comonad p` and base products, and binary coproducts require only `Monad p` and
+  base coproducts.
+* `Proarrow.Profunctor.Instance.Pairing` represents commands `p (x ** y) r`. In a
+  symmetric closed category, currying either input gives an adjunction for
+  representable `p`. `fromPole` and `toPole` convert between a dialogue pole and a
+  pure pairing into `Dual Unit`.
+* `Proarrow.Profunctor.Instance.Restricted` restricts a profunctor between
+  Kleisli categories to their base categories. It stores one command and
+  supports conversion to and from `KleisliForget v :.: p :.: KleisliFree c`.
+  `Values` and `Stacks` embed an ordinary input or output category via
+  the identity promonad `Id`. `Plain p` combines both embeddings.
+  Positive cut supplies `Strong RightTensor (Restricted (Induced p))`.
+  Negative cut supplies `Strong Tensor (Restricted (Coinduced p))`.
+* `Proarrow.Profunctor.Instance.Induced` provides the promonad of arrows between
+  free computations and conversions to and from `AdjMonad`. Its dual
+  `Coinduced` composes arrows between represented objects and converts to
+  and from `AdjComonad`. Positive and negative cut give tensor strength to
+  `Induced` and `Coinduced`, respectively. The specialised Hask instance,
+  `Induced (KleisliForget p)` and `Coinduced (KleisliFree p)` also work
+  without cut. Use `rightFromCutP` or `actFromCutN` to select the
+  corresponding cut explicitly for an abstract profunctor. `actFromCutP`
+  uses symmetry to carry the extra input on the left.
+* `HaskValue` gains tensor strength and now combines monoid values in
+  execution order. `HaskValue g . HaskValue f` stores `f <> g`, matching
+  `(**)` and `premon`. This reverses the previous composition order for
+  noncommutative monoids.
+* `Proarrow.Category.Instance.Duploid` adds `toLinear` for arrows with a positive
+  source and `toThunkable` for arrows with a negative target.
+* `CPS r` inherits `HasParamNNO` from its base category.
+* `WithPure p` in `Proarrow.Promonad.Pure` separates base morphisms from effects,
+  combining pure maps before interpretation. Supports monoidal tensor and
+  profunctor strength, with `liftWithPure` and `lowerWithPure` for conversion.
+* `Proarrow.Promonad.Free` now contains `FreePromonad`.
+* `Sum` in `Proarrow.Profunctor.Instance.Coproduct` is the pointwise coproduct of
+  represented functors, distinct from the value-level profunctor coproduct
+  `(:+:)`.
+* `Proarrow.Profunctor.Representable` adds `wrapRepresentable`,
+  `unwrapRepresentable`, `wrapCorepresentable` and `unwrapCorepresentable` to
+  cancel double encodings through `CorepStar` and `RepCostar`.
+
+### Typed paths and completion
+
+* `Proarrow.Tools.KnuthBendix` adds typed path completion with inferred or
+  explicit generator keys, interreduction, indexed overlaps and limits.
+* Incremental normalisation supports `Paths.Rewrite`. Completion compiles a prefix
+  matcher with integer dispatch. Indexed normal-form automata enumerate hom-sets,
+  count arrows in both directions and detect infinity.
+* Searches find initial and terminal objects, binary (co)products, (co)equalizers,
+  pullbacks and pushouts. Cancellation checks detect epic and monic arrows and
+  find epi–mono factorisations. `NormalForms.renderDot` plots the automaton for a
+  chosen hom-set.
+* Examples cover a codec, an infinite induced action, finite-set pushouts and
+  bounded presentations of Simplex and FinSet with shared monoid diagrams. A
+  finite-relations example encodes commutative ports as unordered legs and
+  normalises diagrams using either reachability or distributivity and the special
+  law. The matrix example uses the same distributivity to count paths over the
+  natural numbers.
 * `Paths.path` builds raw paths from a variadic list of typed generators.
 * `Paths.EqGen` compares both endpoints through equality of their promoted pairs.
   `Paths.SomeGenerator` hides the endpoints and compares generators through
   `EqGen`. Normal-form enumeration uses `ReflectedGenerator` with the shared
   `SomeGenerator` constructor to retain endpoint evidence.
-* `Proarrow.Tools.HypergraphRewrite`: open and closed graph rewriting with compatible
-  batches, indexed matching, parameters and bounded normalisation. Whole-arrow captures
-  support reuse, copying and deletion; Write oriented rules as `lhs ==> rhs`.
-* `Proarrow.Tools.HypergraphRewrite.Completion`: bounded Knuth–Bendix-style
-  completion and interreduction for string diagrams and open hypergraphs.
-  Discover and orient overlaps at literal or opaque boundary extensions and
-  across repeated or nested whole-arrow captures, with symbolic sorts and
-  bounded completion via `completeSubgraphs`.
-* An interaction combinator example compiles SMC terms to open hypergraphs
-  through `IntConstruction`, with package copying and erasing and a captured
-  closure that is used twice.
-* `Proarrow.Tools.HypergraphRewrite.Laws`: instantiate named categorical laws as
+
+### Hypergraph rewriting and free categories
+
+* `Proarrow.Tools.HypergraphRewrite` supports open and closed graph rewriting with
+  compatible batches, indexed matching, parameters and bounded normalisation.
+  Whole-arrow captures support reuse, copying and deletion. Write oriented rules
+  as `lhs ==> rhs`.
+* `Proarrow.Tools.HypergraphRewrite.Completion` adds bounded Knuth–Bendix-style
+  completion and interreduction for string diagrams and open hypergraphs. Discover
+  and orient overlaps at literal or opaque boundary extensions and across repeated
+  or nested whole-arrow captures, with symbolic sorts and bounded completion via
+  `completeSubgraphs`.
+* An interaction combinator example compiles SMC terms to open hypergraphs through
+  `IntConstruction`, with package copying and erasing and a captured closure that
+  is used twice.
+* `Proarrow.Tools.HypergraphRewrite.Laws` instantiates named categorical laws as
   hypergraph rewrite rules.
-* `Proarrow.Tools.HypergraphRewrite.Free`: compile `FREE` syntax and `Laws` into graph rules
-  with inferred object parameters. Examples cover products, coproducts, initial
-  and terminal objects, closed, compact-closed and distributive laws, circuit
-  optimisation and ZX simplification. The typed round trip returns a `FREE`
-  term for folding after (co)product, initial, terminal, closed, distributive,
-  or trace rewrites. `freeCompletionOptions` configures completion for
-  law rules and schematic rules supplied with `freeTermRule`.
-  `simplifyFreeDefault` uses the term's declared law set and `EqGen` equality.
-  It tries bounded completion first, keeps any learned rules if completion
-  stops early, and then applies up to 1024 rewrite steps.
-  `renderFreeRule` and `renderLearnedFreeLaws` display schematic rules as
-  Haskell-style equations.
-* Orient category identities, tensor interchange, inverse-unitor naturality,
-  dual composition, tensor copying and discarding, monoid units, comonoid
-  counits, (co)commutativity and Frobenius laws toward simplification.
-* `LawBody`, `PureLawBody` and `BijectionBody` now quantify over six objects.
-  Interpreters applying the object parameters explicitly need one more
-  type argument. Tensor interchange, both associator naturality laws and
-  curry naturality now allow independent arrow types under their existing names.
-* Product, coproduct and bijection laws simplify left-to-right; monoidal laws include
-  tensor/unitor coherence. The examples learn pairing and copairing fusion from
-  the forward laws, rechecking overlaps after each addition.
-* `FREE` supports `TracedStructures`. Trace naturality and superposing move
-  maps outside feedback, and yanking reduces a traced swap to identity.
-* `HasStructure` supports applicative folding and operation comparison; `Free.foldA`
-  adds effectful interpretation; `structureChildren` enumerates immediate children.
-  Instances can supply `rebuildStructure` for schematic replacements and
-  `recoverStructureObject` for fresh wire sorts. `simplifyFree` collects the
-  object formers from the free signature through `FreeObjectFormers`.
-  `IsFreeOb` records `Lower (Rep Embed) a ~ a` and conditionally supplies `Typeable`
-  evidence through `withTypeableFreeOb`. Its object constituents are available
-  through `freeObChildren`.
-  `Elem` exposes membership evidence; `fromAll` is standalone.
-* `Cartesian` and `Semicartesian` use explicit coherence maps with identity defaults.
-* `Sub` lifts `ThinProfunctor`; typeable equality subcategories support `DecidableIso`.
-  Equality instances avoid recursive superclass dictionaries.
-* `ZX` matrix composition joins entries by their shared index, avoiding Cartesian scans.
-* `FinHask.unionFind` now uses `union-find-array` and requires `Enum` instead of `Ord`.
-  Use compact indices; representatives may change. `FINHASK` objects still need no `Enum`.
-* `Proarrow.Category.Instance.OpenGame`: open games over a copy/discard category,
-  with monoidal-lens play, finite strategy catalogues, sequential composition,
-  parallel tensor, and context-dependent best-response diagnostics. Deterministic
-  and Bayesian examples include mixed strategies, private signals, and cached auctions.
-  Bayesian law tests use smaller objects and ten samples per law, retaining the focused examples.
-* `Proarrow.Optic.TensorOps`: `firstOptic`, `tensorOptic`, `strengthBackward`,
-  `mapContinuation`, and `retainView`.
-* `Proarrow.Optic.Action` exposes `MonoidalOptic` and `monoidalOptic`.
-* `Proarrow.Testing.Laws.Run`: `testLawsWithOptions` configures falsify options for each law.
-* `Proarrow.Promonad.Pure`: `WithPure p` separates base morphisms from effects,
-  combining pure maps before interpretation. Supports monoidal tensor and
-  profunctor strength, with `liftWithPure` and `lowerWithPure` for conversion.
-* `Proarrow.Promonad.Free` now contains `FreePromonad`.
-* `Proarrow.Tools.SMC` supports bare statements in qualified `do` through `(>>)`.
-* `Proarrow.Tools.SMC`: constant arrows from the monoidal unit can be used directly
-  in arrow arguments, tuple components, function arguments, scalar multiplication, binds and binder results.
-  Unit and tuple values convert recursively to terms, including binder results, inputs to `lift`,
-  and bind right-hand sides in ordinary and recursive `do` blocks. SMC and CCC export `toTerm`
-  for explicit conversion. Base-category constants lift into promonad terms through `arr`;
-  use `toTerm c` when binding one into another promonad.
-* `Proarrow.Category.Monoidal.Strictified`: records `Identity` arrows, eliminating
+* `Proarrow.Tools.HypergraphRewrite.Free` compiles `FREE` syntax and `Laws` into
+  graph rules with inferred object parameters. Examples cover products,
+  coproducts, initial and terminal objects, closed, compact-closed and
+  distributive laws, circuit optimisation and ZX simplification. The typed round
+  trip returns a `FREE` term for folding after (co)product, initial, terminal,
+  closed, distributive, or trace rewrites. `freeCompletionOptions` configures
+  completion for law rules and schematic rules supplied with `freeTermRule`.
+* `simplifyFreeDefault` uses the term's declared law set and `EqGen` equality. It
+  tries bounded completion first, keeps any learned rules if completion stops
+  early, and then applies up to 1024 rewrite steps. `renderFreeRule` and
+  `renderLearnedFreeLaws` display schematic rules as Haskell-style equations.
+* Orient category identities, tensor interchange, inverse-unitor naturality, dual
+  composition, tensor copying and discarding, monoid units, comonoid counits,
+  (co)commutativity and Frobenius laws toward simplification.
+* Tensor interchange, both associator naturality laws and curry naturality now
+  allow independent arrow types under their existing names.
+* Product, coproduct and bijection laws simplify left-to-right. Monoidal laws
+  include tensor/unitor coherence. The examples learn pairing and copairing fusion
+  from the forward laws, rechecking overlaps after each addition.
+* `FREE` supports `TracedStructures`. Trace naturality and superposing move maps
+  outside feedback, and yanking reduces a traced swap to identity.
+* `HasStructure` supports applicative folding and operation comparison.
+  `Free.foldA` adds effectful interpretation. `structureChildren` enumerates
+  immediate children. Instances can supply `rebuildStructure` for schematic
+  replacements and `recoverStructureObject` for fresh wire sorts. `simplifyFree`
+  collects the object formers from the free signature through `FreeObjectFormers`.
+* `IsFreeOb` records `Lower (Rep Embed) a ~ a` and conditionally supplies
+  `Typeable` evidence through `withTypeableFreeOb`. Its object constituents are
+  available through `freeObChildren`. `Elem` exposes membership evidence.
+  `fromAll` is standalone.
+
+### Categories and instances
+
+* `Simplex` supports equalizers, coequalizers, epi–mono factorisation,
+  `Comonoid Z` and `Sized`.
+* `Proarrow.Category.Instance.Bimonoid` adds the walking bimonoid with
+  ordered-path normal forms, a dagger and a zero object.
+* `Cartesian` and `Semicartesian` use explicit coherence maps with identity
+  defaults.
+* `Sub` lifts `ThinProfunctor`. Typeable equality subcategories support
+  `DecidableIso`. Equality instances avoid recursive superclass dictionaries.
+* `ZX` matrix composition joins entries by their shared index, avoiding Cartesian
+  scans.
+* `Proarrow.Category.Monoidal.Strictified` records `Identity` arrows, eliminating
   identity compositions and tensors with the empty identity. `Str` remains a total
   construction/matching pattern, and `unStr` exposes the underlying arrow.
-* `Proarrow.Profunctor.Instance.Coproduct`: `Sum` is the pointwise coproduct of
-  represented functors, distinct from the value-level profunctor coproduct `(:+:)`.
-* `Proarrow.Profunctor.Representable`: canonical wrapper isomorphisms `wrapRepresentable` /
-  `unwrapRepresentable` and `wrapCorepresentable` / `unwrapCorepresentable`, cancelling the
-  double encodings through `CorepStar` and `RepCostar`.
-* `Proarrow.Category.Instance.Product`: `interchange` and `interchangeInv` distribute composition
-  over componentwise products.
-* `Proarrow.Squares`: `mapSq` lifts transformations of profunctor maps to squares with new boundaries;
-  `hCombineCorep` and `hSplitCorep` compose and split corepresenting functor paths.
-  `hReencode` converts equivalent functor paths with equal object actions, using `SameRep`.
-  `parallel` combines singleton boundaries over product categories, while `hParallel` combines
-  natural-transformation squares with empty loose boundaries.
-* `Proarrow.Squares.BinaryProduct` and `Proarrow.Squares.BinaryCoproduct`: projection cones
-  and injection cocones with universal pairing and copairing, as direct specializations of
-  codiagonal-weighted (co)limits. `fst`/`snd` and `lft`/`rgt` restrict those cones and cocones
-  along the indexing functors `Lft` and `Rgt`; encoding conversions stay internal.
-* `Proarrow.Squares.Initial` and `Proarrow.Squares.Terminal`: empty cocones and cones with
-  their universal factorizations, specializing empty-functor-weighted (co)limits.
-  The companion of `Constant '()` is corepresentable when the domain has an initial object,
-  and its conjoint is representable when the domain has a terminal object.
-* `Proarrow.Squares.Kan`: evaluation and universal-property squares for profunctor Ran and Rift,
-  and pointwise Ran, Lan, Rift and Lift with entirely horizontal functor boundaries.
-* `Proarrow.Squares.Limit`: weighted limit and colimit squares with arbitrary vertical
-  profunctor weights, sharing the corepresentable mating operations with pointwise Kan extensions.
-  `coneAt` and `coconeAt` extract components along sections of a weight, including from
-  cones and cocones without a universal property.
-  Right adjoint preservation of weighted limits, left adjoint preservation of weighted colimits,
-  and their inverses are derived by composing squares.
-* New `Coclosed` instances for `OPPOSITE k`, `COPROD (OPPOSITE k)` and `COPROD (KLEISLI (Cont r))`.
+* `Proarrow.Category.Instance.Product` adds `interchange` and `interchangeInv` to
+  distribute composition over componentwise products.
+* New `Coclosed` instances for `OPPOSITE k`, `COPROD (OPPOSITE k)` and
+  `COPROD (KLEISLI (Cont r))`.
+
+### Open games, optics and testing
+
+* `Proarrow.Category.Instance.OpenGame` adds open games over a copy/discard
+  category, with monoidal-lens play, finite strategy catalogues, sequential
+  composition, parallel tensor, and context-dependent best-response diagnostics.
+  Deterministic and Bayesian examples include mixed strategies, private signals,
+  and cached auctions. Bayesian law tests use smaller objects and ten samples per
+  law, retaining the focused examples.
+* `Proarrow.Optic.TensorOps` adds `firstOptic`, `tensorOptic`, `strengthBackward`,
+  `mapContinuation`, and `retainView`.
+* `Proarrow.Optic.Action` exposes `MonoidalOptic` and `monoidalOptic`.
+* `testLawsWithOptions` in `Proarrow.Testing.Laws.Run` configures falsify options
+  for each law.
+
+### Squares
+
+* `mapSq` in `Proarrow.Squares` lifts transformations of profunctor maps to
+  squares with new boundaries. `hCombineCorep` and `hSplitCorep` compose and split
+  corepresenting functor paths. `hReencode` converts equivalent functor paths with
+  equal object actions, using `SameRep`. `parallel` combines singleton boundaries
+  over product categories, while `hParallel` combines natural-transformation
+  squares with empty loose boundaries.
+* `Proarrow.Squares.BinaryProduct` and `Proarrow.Squares.BinaryCoproduct` add
+  projection cones and injection cocones with universal pairing and copairing, as
+  direct specializations of codiagonal-weighted (co)limits. `fst`/`snd` and
+  `lft`/`rgt` restrict those cones and cocones along the indexing functors `Lft`
+  and `Rgt`. Encoding conversions stay internal.
+* `Proarrow.Squares.Initial` and `Proarrow.Squares.Terminal` add empty cocones and
+  cones with their universal factorizations, specializing empty-functor-weighted
+  (co)limits. The companion of `Constant '()` is corepresentable when the domain
+  has an initial object, and its conjoint is representable when the domain has a
+  terminal object.
+* `Proarrow.Squares.Kan` adds evaluation and universal-property squares for
+  profunctor Ran and Rift, and pointwise Ran, Lan, Rift and Lift with entirely
+  horizontal functor boundaries.
+* `Proarrow.Squares.Limit` adds weighted limit and colimit squares with arbitrary
+  vertical profunctor weights, sharing the corepresentable mating operations with
+  pointwise Kan extensions. `coneAt` and `coconeAt` extract components along
+  sections of a weight, including from cones and cocones without a universal
+  property. Right adjoint preservation of weighted limits, left adjoint
+  preservation of weighted colimits, and their inverses are derived by composing
+  squares.
 
 ## 0.4.0.0 -- 2026-10-23
 
@@ -255,6 +536,7 @@
 * New `Proarrow.Category.Instance.Cps`: a closed symmetric monoidal category with a chosen answer
   object as a dialogue category, `Dual a = a ~~> r`. With `r = IO ()` this is call by push value;
   see the `Examples.Cbpv` test module. It is isomix exactly when `r` is the unit (`answerUnit`).
+  `CPS r` inherits `HasParamNNO` from the underlying category.
 * New `Proarrow.Category.Monoidal.Dialogue`, now the superclass of `StarAutonomous`: `Dual`,
   `dual`, `linDist`, `linDistInv`, `doubleNegInv`, `Par` and its functions, `DualF` and the
   related helpers move there, with their laws (`DialogueStructures`, `testDialogue`, witness

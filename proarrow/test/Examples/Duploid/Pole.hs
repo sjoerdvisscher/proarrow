@@ -13,10 +13,10 @@ import Prelude (Bool, all, (&&), (==))
 
 -- Check that Dialogue alone supplies the adjunction, before choosing CPS.
 adjunct :: forall {k} (a :: k) b. (Dialogue k, Ob b) => (a ~> Dual b) -> b ~> Dual a
-adjunct f = unOp (rightAdjunct @(Pole k) @a @(OP b) f)
+adjunct f = unOp (rightAdjunct @Pole @a @(OP b) f)
 
 unit :: forall {k} (a :: k). (Dialogue k, Ob a) => a ~> Dual (Dual a)
-unit = unitRep @(Pole k) @a
+unit = unitRep @Pole @a
 
 -- The pole of CPS Bool is () -> Bool. Compare both representations
 -- with the existing continuation adjunction at the bare answer Bool.
@@ -24,17 +24,17 @@ representations :: Bool
 representations = all check (tables (tables bits))
   where
     check t =
-      let p = Pole (Cps (\(a, b) () -> t a b)) :: Pole (CPS Bool) Bit (OP Bit)
+      let p = Pole (Cps (\(a, b) () -> t a b)) :: Pole Bit (OP Bit)
           q = Rep t :: Rep (Not Bool) Bool (OP Bool)
-          left = tabulate (index p) :: Pole (CPS Bool) Bit (OP Bit)
-          right = cotabulate (coindex p) :: Pole (CPS Bool) Bit (OP Bit)
+          left = tabulate (index p) :: Pole Bit (OP Bit)
+          right = cotabulate (coindex p) :: Pole Bit (OP Bit)
       in agrees t left
            && agrees t right
            && sameOn bits bits (unCps (index p)) (index q)
            && sameOn bits bits (unCps (unOp (coindex p))) (unOp (coindex q))
            && sameOn bits bits (unCps (adjunct @Bit @Bit (Cps t))) (unOp (coindex q))
            && sameOn bits bits (unCps (transpose @Bit @Bit (Cps t))) (unOp (coindex q))
-    agrees :: (Bool -> Bool -> Bool) -> Pole (CPS Bool) Bit (OP Bit) -> Bool
+    agrees :: (Bool -> Bool -> Bool) -> Pole Bit (OP Bit) -> Bool
     agrees t (Pole (Cps f)) = sameOn bits bits (\a b -> f (a, b) ()) t
 
 negations :: Bool

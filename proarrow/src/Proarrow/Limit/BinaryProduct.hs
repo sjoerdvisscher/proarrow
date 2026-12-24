@@ -38,7 +38,7 @@ import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..),
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
 import Proarrow.Limit.Terminal (HasTerminalObject (..), Semicartesian)
 import Proarrow.Object (Obj, SomeOf (..), obj)
-import Proarrow.Profunctor.Corepresentable (Corep (..))
+import Proarrow.Profunctor.Corepresentable (Corep (..), Corepresentable (..))
 import Proarrow.Profunctor.Instance.Product (prod, (:*:) (..))
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 import Proarrow.Tools.Laws (Law (..), Laws (..), (===))
@@ -223,6 +223,12 @@ instance (Representable p) => Representable (Prod p) where
   index (Prod p) = Prod (index p)
   tabulate (Prod f) = Prod (tabulate f)
   repMap (Prod f) = Prod (repMap @p f)
+
+instance (Corepresentable p) => Corepresentable (Prod p) where
+  type Prod p %% PR a = PR (p %% a)
+  coindex (Prod p) = Prod (coindex p)
+  cotabulate (Prod f) = Prod (cotabulate f)
+  corepMap (Prod f) = Prod (corepMap @p f)
 
 instance (HasTerminalObject k) => HasTerminalObject (PROD k) where
   type TerminalObject = PR TerminalObject

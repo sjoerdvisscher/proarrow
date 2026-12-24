@@ -277,7 +277,7 @@ replay J = command J
 replay PairBits = command PairBits
 replay Halt = command Halt
 
-type D = DUPLOID (Pole (Generated Sig))
+type D = DUPLOID (Pole @(Generated Sig))
 type V = P (G A) :: D
 type N' = N (OP (G A)) :: D
 

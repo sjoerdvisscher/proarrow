@@ -39,7 +39,9 @@ import Proarrow.Profunctor.Corepresentable (Corep (..))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Representable (Rep (..))
-import Proarrow.Tools.SMC (SYN (..), lam, toSMC, (!))
+import Proarrow.Tools.SMC.Internal.Closed (lam, (!))
+import Proarrow.Tools.SMC.Internal.Pattern (toSMC)
+import Proarrow.Tools.SMC.Internal.Syntax (SYN (..), type F)
 
 -- | The glass flavor. Its one method is the collapsed leg; everything is stated in a cartesian
 -- closed category, where the residual can be copied and selectors can be internalised.

@@ -58,16 +58,18 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
 import Proarrow.Category.Instance.TensorNetwork (TNET (..), dimsOf)
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
+import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius)
 import Proarrow.Category.Monoidal.Strength (first')
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), type (+->))
 import Proarrow.Monoid (Monoid (..))
 import Proarrow.Object (KnownListOf)
 import Proarrow.Optic.Lens (Lens', lens, withLens)
+import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), Term, delta, toSMC, (**), (*^), (-<))
+import Proarrow.Tools.SMC (Expr, SYN (..), delta, toSMC, (**), (*^), (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 
 type R1 :: DIFF
@@ -96,17 +98,18 @@ type Para x = Reader (OP x)
 plus
   :: forall n d g1 g2
    . (KnownNat n, SMC.Merge g1 g2)
-  => Term d g1 (F (DF '[n])) -> Term d g2 (F (DF '[n])) -> Term d (SMC.Union g1 g2) (F (DF '[n]))
+  => Expr @(Plain Pole) d g1 (F (DF '[n])) -> Expr d g2 (F (DF '[n])) -> Expr d (SMC.Union g1 g2) (F (DF '[n]))
 plus a b = mappend -< (a, b)
 
 -- | The dot product of two terms.
 dot
   :: forall n d g1 g2
-   . (KnownNat n, SMC.Merge g1 g2) => Term d g1 (F (DF '[n])) -> Term d g2 (F (DF '[n])) -> Term d (SMC.Union g1 g2) (F R1)
+   . (KnownNat n, SMC.Merge g1 g2)
+  => Expr @(Plain Pole) d g1 (F (DF '[n])) -> Expr d g2 (F (DF '[n])) -> Expr d (SMC.Union g1 g2) (F R1)
 dot a b = Diff.dot @n -< (a, b)
 
 -- | @tanh@ on each coordinate of a term.
-tanhT :: (KnownNat n) => Term d g (F (DF '[n])) -> Term d g (F (DF '[n]))
+tanhT :: (KnownNat n) => Expr @(Plain Pole) d g (F (DF '[n])) -> Expr d g (F (DF '[n]))
 tanhT x = (pointwise tanh \y -> 1 - tanh y * tanh y) -< x
 
 -- * Training
@@ -115,7 +118,7 @@ tanhT x = (pointwise tanh \y -> 1 - tanh y * tanh y) -< x
 layer
   :: forall m n b d g1 g2
    . (KnownNat m, KnownNat n, KnownNat b, KnownNat (n * m), KnownNat (b * n), KnownNat (b * m), SMC.Merge g1 g2)
-  => Term d g1 (F (Batch n b)) -> Term d g2 (F (DF '[n * m])) -> Term d (SMC.Union g1 g2) (F (Batch m b))
+  => Expr @(Plain Pole) d g1 (F (Batch n b)) -> Expr d g2 (F (DF '[n * m])) -> Expr d (SMC.Union g1 g2) (F (Batch m b))
 layer x w = matMat @b @n @m -< (x, w)
 
 -- | An affine layer on a batch of vectors: weights from @n@ inputs to @m@ outputs applied to each vector, plus
@@ -131,10 +134,10 @@ affineLayer
      , SMC.Merge g1 g2
      , SMC.Merge (SMC.Union g1 g2) g3
      )
-  => Term d g1 (F (Batch n b))
-  -> Term d g2 (F (DF '[n * m]))
-  -> Term d g3 (F (DF '[m]))
-  -> Term d (SMC.Union (SMC.Union g1 g2) g3) (F (Batch m b))
+  => Expr @(Plain Pole) d g1 (F (Batch n b))
+  -> Expr d g2 (F (DF '[n * m]))
+  -> Expr d g3 (F (DF '[m]))
+  -> Expr d (SMC.Union (SMC.Union g1 g2) g3) (F (Batch m b))
 affineLayer x w c = plus (layer @m @n @b x w) (broadcast @m @b -< c)
 
 -- | The sum of the squared differences of predictions and targets.
@@ -284,7 +287,7 @@ scores
   :: forall {c} (i :: c) j k
    . (SymMonoidal c, Frobenius k, Ob i, Ob j)
   => i ** k ** j ** k ~> i ** j
-scores = toSMC @(F i :** F k :** F j :** F k) \(a, b, c, d) -> delta b d *^ (a ** c)
+scores = SMC.toSMC @(F i :** F k :** F j :** F k) @(F i :** F j) \(a, b, c, d) -> delta b d *^ (a ** c)
 
 -- | The steps of single-head self-attention over a sequence @x@: projecting it with weights @w@ to
 -- queries, keys or values @s@, weighing each query against each key, @a@, mixing the values with

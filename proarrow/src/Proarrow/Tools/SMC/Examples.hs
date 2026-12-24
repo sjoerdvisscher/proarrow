@@ -28,20 +28,37 @@ module Proarrow.Tools.SMC.Examples
   , traceIdxT
   , hadamardT
   , snakeDualT
+
+    -- * Call-by-push-value
+  , Bit
+  , Choose
+  , BitState
+  , twice
+  , flipBit
+  , both
+  , delayed
+  , alternatives
   ) where
 
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
+import Data.Kind (Type)
+import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
 import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed qualified as Closed
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Par)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (TracedMonoidal)
+import Proarrow.Category.Monoidal.Strength (Strong, TracedMonoidal)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
-import Proarrow.Core (CategoryOf (..))
+import Proarrow.Core (CategoryOf (..), type (+->))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Profunctor.Corepresentable (Corepresentable)
+import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
+import Proarrow.Profunctor.Instance.Induced (Induced)
+import Proarrow.Profunctor.Representable (Rep (..))
+import Prelude qualified as P
 
 import Proarrow.Tools.SMC
 import Proarrow.Tools.SMC qualified as SMC
@@ -59,16 +76,16 @@ swapT = toSMC @(F a :** F b) \(a, b) -> (b, a)
 -- >>> import Prelude (Bool (..), not)
 -- >>> applyT @Bool @Bool (not, True)
 -- False
-applyT :: forall {k} (a :: k) b. (Closed k, SymMonoidal k, Ob a, Ob b) => (a ~~> b) ** a ~> b
-applyT = toSMC @((F a :-> F b) :** F a) (\p -> split p (\f x -> f ! x))
+applyT :: forall {k} (a :: k) b. (Closed k, Ob a, Ob b) => (a ~~> b) ** a ~> b
+applyT = toSMC @((F a :-> F b) :** F a) (P.uncurry (!))
 
 -- | Curry the tensor.
 --
 -- >>> import Prelude (Bool (..))
 -- >>> curryT @Bool @Bool True False
 -- (True,False)
-curryT :: forall {k} (a :: k) b. (Closed k, SymMonoidal k, Ob a, Ob b) => a ~> b ~~> a ** b
-curryT = toSMC @(F a) @(F b :-> F a :** F b) (\x -> lam (x,))
+curryT :: forall {k} (a :: k) b. (Closed k, Ob a, Ob b) => a ~> b ~~> a ** b
+curryT = toSMC @(F a) @(F b :-> F a :** F b) \x -> lam (x,)
 
 -- | Rotate a triple, with a triple pattern.
 --
@@ -84,8 +101,8 @@ rotT = toSMC @(F a :** F b :** F c) \(a, b, c) -> (b, c, a)
 -- >>> traceT @Int @[Int] @[Int] (\(a, u) -> (take 3 u, a : u)) 1
 -- [1,1,1]
 traceT :: forall {k} (a :: k) b u. (TracedMonoidal k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
-traceT h = toSMC1 \a -> SMC.do
-  rec (b, u) <- lift @(F a :** F u) @(F b :** F u) h (a, u)
+traceT h = procId @(F a) @(F b) \a -> SMC.do
+  rec (b, u) <- lift @(F b :** F u) h (a, u)
   b
 
 -- | Trace out @u@ with 'loop'.
@@ -94,14 +111,14 @@ traceT h = toSMC1 \a -> SMC.do
 -- >>> loopT @Int @[Int] @[Int] (\(a, u) -> (take 3 u, a : u)) 1
 -- [1,1,1]
 loopT :: forall {k} (a :: k) b u. (TracedMonoidal k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
-loopT h = toSMC1 \a -> loop @(F u) @(F b) \u -> recast (h -< (a, u))
+loopT h = procId @(F a) @(F b) \a -> loop @(F u) @(F b) \u -> h -< (a, u)
 
 -- | A trace from the duality alone, so for any compact closed category: feed @u@ in along one
 -- end of a new pair and join its new value with the other end.
 loopCC :: forall {k} (a :: k) b u. (CompactClosed k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
 loopCC h = toSMC1 \a -> SMC.do
-  (u, u') <- produce
-  (b, v) <- lift @(F a :** F u) @(F b :** F u) h (a, u)
+  (u, u') <- create
+  (b, v) <- liftExpr @(F b :** F u) h (a, u)
   annihilate u' v
   b
 
@@ -109,18 +126,20 @@ loopCC h = toSMC1 \a -> SMC.do
 -- zigzag law it is the identity. The input is older than the pair, so it sits to the left of it,
 -- and the join needs a swap.
 snakeT :: forall {k} (a :: k). (CompactClosed k, Ob a) => a ~> a
-snakeT = toSMC1 \x -> SMC.do
-  (a, a') <- produce
+snakeT = toSMC @(F a) \x -> SMC.do
+  (a, a') <- create
   annihilate a' x
   a
 
 -- | Combine two consumers by giving each its input. In a compact
 -- closed category this is the inverse of 'distribDual'.
 combineDualT :: forall {k} (a :: k) b. (IsoMix k, Ob a, Ob b) => Dual a ** Dual b ~> Dual (a ** b)
-combineDualT = toSMC @(Not (F a) :** Not (F b)) @(Not (F a :** F b)) \(da, db) ->
-  cont \(a, b) -> SMC.do
-    a |> da
-    b |> db
+combineDualT = toSMC @(Receiver (F a) :** Receiver (F b)) @(Receiver (F a :** F b)) \(da, db) ->
+  thunk
+    ( cont \(a, b) -> SMC.do
+        a |> force da
+        b |> force db
+    )
 
 -- | The tensor distributes over the coproduct: the shared @a@ goes to whichever branch is taken.
 --
@@ -128,7 +147,7 @@ combineDualT = toSMC @(Not (F a) :** Not (F b)) @(Not (F a :** F b)) \(da, db) -
 -- >>> distT @Int @Bool @Char (1, Left True)
 -- Left (1,True)
 distT
-  :: forall {k} (a :: k) b c. (Distributive k, SymMonoidal k, Ob a, Ob b, Ob c) => a ** (b || c) ~> (a ** b) || (a ** c)
+  :: forall {k} (a :: k) b c. (Distributive k, Ob a, Ob b, Ob c) => a ** (b || c) ~> (a ** b) || (a ** c)
 distT = toSMC @(F a :** (F b :|| F c)) \(a, bc) ->
   if bc
     then \b -> inl (a ** b)
@@ -139,7 +158,7 @@ distT = toSMC @(F a :** (F b :|| F c)) \(a, bc) ->
 -- >>> import Prelude (Bool (..), Either (..), Int)
 -- >>> swapEitherT @Int @Bool (Left 1)
 -- Right 1
-swapEitherT :: forall {k} (a :: k) b. (Distributive k, SymMonoidal k, Ob a, Ob b) => a || b ~> b || a
+swapEitherT :: forall {k} (a :: k) b. (Distributive k, Ob a, Ob b) => a || b ~> b || a
 swapEitherT = toSMC @(F a :|| F b) \x -> caseOf x (\a -> inr a) (\b -> inl b)
 
 -- | A pair both as it is and swapped: the second alternative takes the pair apart.
@@ -151,31 +170,42 @@ bothWaysT
   :: forall {k} (a :: k) b. (SymMonoidal k, HasBinaryProducts k, Ob a, Ob b) => a ** b ~> (a ** b) && (b ** a)
 bothWaysT = toSMC @(F a :** F b) \(x, y) -> (x ** y) `with` (y ** x)
 
--- | Double negation introduction: a consumer of a consumer of @a@ hands it the @a@. This is
--- 'ret', written out.
+-- | Double negation introduction. 'give' hands the input to its consumer.
 dniT :: forall {k} (a :: k). (Dialogue k, Ob a) => a ~> Dual (Dual a)
-dniT = toSMC @(F a) @(Up (F a)) \x -> cont (x |>)
+dniT = toSMC @(F a) \x -> thunk (give x)
 
 -- | Double negation elimination, the classical direction: a computation is its value. Binding its
 -- consumer with 'cont' and cutting would only give the computation back.
 dneT :: forall {k} (a :: k). (StarAutonomous k, Ob a) => Dual (Dual a) ~> a
-dneT = toSMC @(Up (F a)) @(F a) \nn -> classical nn
+dneT = toSMC @(Thunk (F a)) \nn -> classical (force nn)
 
 -- | Sequencing: run the input computation, and continue with @f@ on its value. In a category with
 -- @'Dual' a = a ~~> r@ this is the bind of the continuation monad.
 bindT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> Dual (Dual b)) -> Dual (Dual a) ~> Dual (Dual b)
-bindT f = toSMC @(Up (F a)) @(Up (F b)) \m -> SMC.do
-  x <- m
-  f -< x
+bindT f = toSMC @(Thunk (F a)) \m -> thunk SMC.do
+  x <- force m
+  force (liftExpr @(Thunk (F b)) f x)
 
 -- | Contraposition: a consumer of @b@ consumes @a@ through @f@.
 contraT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> b) -> Dual b ~> Dual a
-contraT f = toSMC @(Not (F b)) @(Not (F a)) \nb -> cont \x -> cut nb (f -< x)
+contraT f = toSMC \nb ->
+  thunk (cont @(F a) \x -> send nb (f -< x))
+
+-- A stored consumer accepts a value when forced. A consumer of a pair
+-- of consumers represents a par.
+type Outputs a b = Receiver (Receiver a :** Receiver b)
+
+send
+  :: forall {k} (a :: POS k) d g h t e d'
+   . (Dialogue k, Merge g h, KnownObj a, ToExpr t e h a)
+  => Expr d g (Receiver a) -> t -> Expr d' (Union g h) Bottom
+send k x = cut @a @d @g @h @t @e (force k) x
 
 -- | Par is symmetric: bind both outputs and hand them to the input the other way round. This is
 -- 'Proarrow.Category.Monoidal.Dialogue.parSwap'.
 parSwapT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => Par a b ~> Par b a
-parSwapT = toSMC @(F a :## F b) @(F b :## F a) \p -> cont \(kb, ka) -> ka ** kb |> p
+parSwapT = toSMC @(Dn (Up (F a) :## Up (F b))) @(Dn (Up (F b) :## Up (F a))) \p ->
+  thunk (mu \(kb, ka) -> (ka, kb) <| force p)
 
 -- | Linear (weak) distributivity, @a ⊗ (b ⅋ c) ⊸ (a ⊗ b) ⅋ c@: the @b@ the input emits is paired
 -- with @a@ and sent to the first output, and its @c@ goes to the second. This is
@@ -184,28 +214,95 @@ weakDistT
   :: forall {k} (a :: k) b c
    . (Dialogue k, Ob a, Ob b, Ob c)
   => a ** Par b c ~> Par (a ** b) c
-weakDistT = toSMC @(F a :** (F b :## F c)) @((F a :** F b) :## F c) \(a, bc) ->
-  cont \(kab, kc) -> cont (\b -> a ** b |> kab) ** kc |> bc
+weakDistT = toSMC @(F a :** Outputs (F b) (F c)) @(Outputs (F a :** F b) (F c)) \(a, bc) ->
+  thunk
+    ( cont \(kab, kc) -> SMC.do
+        kb <- thunk (cont \b -> send kab (a, b))
+        send bc (kb, kc)
+    )
 
 -- | Composition in index notation, as matrix multiplication: the entry at @i@ and @k@ is the sum over
 -- @j@ of the entries of @f@ and @g@. It is @g . f@.
-matMulT :: forall {k} (a :: k) b c. (SymMonoidal k, Frobenius b, Frobenius c, Ob a) => (a ~> b) -> (b ~> c) -> a ~> c
+matMulT :: forall {k} (a :: k) b c. (Frobenius b, Frobenius c, Ob a) => (a ~> b) -> (b ~> c) -> a ~> c
 matMulT f g = toSMC1 \i -> sumOver @(F c) \k -> sumOver @(F b) \j ->
-  delta (f -< i) j *^ delta (g -< j) k *^ k
+  delta (liftExpr f i) j *^ delta (liftExpr g j) k *^ k
 
 -- | The trace in index notation: the sum of the diagonal entries.
-traceIdxT :: forall {k} (a :: k). (SymMonoidal k, Frobenius a) => (a ~> a) -> Unit ~> (Unit :: k)
-traceIdxT f = toSMC @I \() -> sumOver @(F a) \i -> delta (f -< i) i
+traceIdxT :: forall {k} (a :: k). (Frobenius a) => (a ~> a) -> Unit ~> (Unit :: k)
+traceIdxT f = toSMC @I @I \() -> sumOver @(F a) \i -> delta (liftExpr f i) i
 
 -- | The entrywise product of two morphisms: two boxes that produce the same index.
-hadamardT :: forall {k} (a :: k) b. (SymMonoidal k, Frobenius a, Frobenius b) => (a ~> b) -> (a ~> b) -> a ~> b
+hadamardT :: forall {k} (a :: k) b. (Frobenius a, Frobenius b) => (a ~> b) -> (a ~> b) -> a ~> b
 hadamardT f g = toSMC1 \i -> sumOver @(F b) \j ->
-  delta (f -< i) j *^ delta (g -< i) j *^ j
+  delta (liftExpr f i) j *^ delta (liftExpr g i) j *^ j
 
 -- | The snake on the dual: join the input with the first end of a new pair, and continue with the
 -- second. Here the wires meet in the order they come, so no swap is needed.
 snakeDualT :: forall {k} (a :: k). (CompactClosed k, Ob a) => Dual a ~> Dual a
-snakeDualT = toSMC @(Not (F a)) \x -> SMC.do
-  (a, a') <- produce
+snakeDualT = toSMC @(Receiver (F a)) \x -> SMC.do
+  (a, a') <- create
   annihilate x a
   a'
+
+-- | A Boolean value in the input category.
+type Bit = F P.Bool
+
+-- | A closed computation returning a bit at binding depth @d@.
+type Choose p d = Monadic @(Plain p) d '[] Bit
+
+-- | Run the same operation twice, carrying the first result across the
+-- second bind. The interpretation determines how often the body runs.
+-- 'runExpr' compiles the program to an arrow from @()@. For a representable
+-- interpretation, apply @index@ to that arrow and supply the unit input.
+--
+-- >>> import Proarrow.Profunctor.Representable (index)
+-- >>> index (twice flipBit) () P.False
+-- (False,(False,True))
+-- >>> index (twice both) () (: [])
+-- [(False,False),(False,True),(True,False),(True,True)]
+twice
+  :: forall {c} (p :: c +-> Type)
+   . (Corepresentable p, Strong Tensor (Induced p)) => (forall d. Choose p d) -> p () (C @(Plain p) (Up (Bit :** Bit)))
+twice choose = unPlain P.$ runExpr @(Plain p) @I \() -> SMC.do
+  x <- choose
+  y <- choose
+  (x, y)
+
+-- | Boolean state. A computation receives the state alongside its input.
+type BitState = Costar ((,) P.Bool)
+
+-- | Return the old bit and flip the state.
+flipBit :: Choose BitState d
+flipBit = operation P.$ plain (Costar \(s, ()) -> (P.not s, s))
+
+-- | Explore both answers by calling the continuation once for each bit.
+both :: Choose (Rep (Closed.Not [(P.Bool, P.Bool)])) d
+both = operation P.$ plain (Rep \() k -> k P.False P.++ k P.True)
+
+-- | Store a flip in a tuple. Matching the tuple leaves the flip suspended
+-- until 'force', so the intervening flip gets the second turn.
+--
+-- >>> import Proarrow.Profunctor.Representable (index)
+-- >>> index delayed () P.False
+-- (True,((False,True),False))
+delayed :: BitState () (C @(Plain BitState) (Up ((Bit :** Bit) :** Bit)))
+delayed = unPlain P.$ runExpr @(Plain BitState) @I \() -> SMC.do
+  x <- flipBit
+  (first, later, ()) <- (x, thunk flipBit, ())
+  y <- flipBit
+  z <- force later
+  (first, y, z)
+
+-- | Offer a choice of two results after one bind. A negative product
+-- gives the caller both results in state and a choice of exits in CPS.
+--
+-- >>> import Proarrow.Profunctor.Representable (index)
+-- >>> index (alternatives flipBit) () P.False
+-- ((True,Left False),(True,Right False))
+alternatives
+  :: forall {c} (p :: c +-> Type)
+   . (Corepresentable p, Strong Tensor (Induced p), HasBinaryProducts c)
+  => Choose p 0 -> p () (C @(Plain p) (Up (Bit :|| Bit) :&& Up (Bit :|| Bit)))
+alternatives choose = unPlain P.$ runExpr @(Plain p) @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> SMC.do
+  x <- choose
+  with (give (inl x)) (give (inr x))

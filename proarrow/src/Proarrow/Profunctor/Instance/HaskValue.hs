@@ -5,9 +5,10 @@ module Proarrow.Profunctor.Instance.HaskValue where
 import Data.Kind (Type)
 import Prelude (Monoid (..), ($))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Tensor)
 import Proarrow.Category.Monoidal.Distributive (Cotraversable (..), Traversable (..))
-import Proarrow.Category.Monoidal.Strength (strongId)
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..), strongId)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), type (+->))
 import Proarrow.Profunctor.Instance.Composition ((:.:) ((:.:)))
 
@@ -22,11 +23,21 @@ instance (CategoryOf j, CategoryOf k) => Profunctor (HaskValue c :: j +-> k) whe
 
 instance (Monoid c, CategoryOf k) => Promonad (HaskValue c :: k +-> k) where
   id = HaskValue mempty
-  HaskValue c1 . HaskValue c2 = HaskValue (mappend c1 c2)
+
+  -- Append in execution order, as in the tensor below.
+  HaskValue g . HaskValue f = HaskValue (mappend f g)
 
 instance (Monoid c, Monoidal j, Monoidal k) => MonoidalProfunctor (HaskValue c :: j +-> k) where
   one = HaskValue mempty
   HaskValue @a1 @b1 c1 ** HaskValue @a2 @b2 c2 = withOb2 @k @a1 @a2 $ withOb2 @j @b1 @b2 $ HaskValue (mappend c1 c2)
+
+instance (Monoid c, Monoidal k) => Freyd (HaskValue c :: k +-> k)
+
+instance (Monoidal k) => Strong Tensor (HaskValue c :: k +-> k) where
+  act @x @a @b (HaskValue c) = withOb2 @k @x @a $ withOb2 @k @x @b $ HaskValue c
+
+instance (Monoidal k) => Strong RightTensor (HaskValue c :: k +-> k) where
+  act @(R x) @a @b (HaskValue c) = withOb2 @k @a @x $ withOb2 @k @b @x $ HaskValue c
 
 instance (Monoidal k) => Traversable (HaskValue c :: k +-> k) where
   traverse (HaskValue c :.: r) = strongId :.: HaskValue c \\ r

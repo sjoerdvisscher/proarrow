@@ -1,42 +1,64 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE RebindableSyntax #-}
 {-# LANGUAGE RecursiveDo #-}
 
--- | Index notation in "Proarrow.Tools.SMC", checked against the structure of the category: in
--- 'FinRel', where a sum over an index is "there is", and in 'Mat' over 'Int', where it is a sum of
--- numbers.
-module Props.SMC (test, name) where
+-- | Binding, effects and index notation in "Proarrow.Tools.SMC".
+module Props.SMC (test) where
 
 import Control.Arrow qualified as A
 import Control.Monad.Fix (MonadFix)
 import Data.Bool (bool)
-import Data.Containers.ListUtils (nubOrd)
-import Data.Foldable (toList)
-import Data.Map.Strict qualified as M
 import Data.Type.Nat (Nat (..), Nat2, Nat3)
 import Data.Vec.Lazy (Vec (..))
+import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.Falsify (TestOptions (..), testProperty, testPropertyWith)
+import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, mappend, mempty, (**), (.))
+import Prelude qualified as P
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
+import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.FinRel (FINREL (..))
 import Proarrow.Category.Instance.Mat (Mat (..), MatK (..))
+import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
 import Proarrow.Category.Monoidal.Closed qualified as Closed
-import Proarrow.Category.Monoidal.Hypergraph (Hypergraph, cap, cup)
-import Proarrow.Category.Monoidal.Strictified (Fold, Strictified (..))
-import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), obj, (\\))
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (doubleNegInv), Pole (..), dualityCounitSA)
+import Proarrow.Category.Monoidal.Hypergraph (cap, cup)
+import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), obj)
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Instance.Arrow (Arr (..))
+import Proarrow.Profunctor.Instance.HaskValue (HaskValue (..))
+import Proarrow.Profunctor.Instance.Pairing (fromPole, toPole)
+import Proarrow.Profunctor.Instance.Product ((:*:) (..))
+import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted (..), pattern Plain)
 import Proarrow.Profunctor.Instance.Star (unStar, pattern Star)
+import Proarrow.Profunctor.Representable (Representable (index))
+import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Testing (check, expect, genNamed)
-import Proarrow.Testing.Laws (defaultTestOptions)
-import Proarrow.Tools.Einsum (EinsumType, Tensor, einsum)
-import Proarrow.Tools.SMC (SYN (..), delta, ifThenElse, liftF, returnA, sumOver, toSMC, toSMC1, unit, (*^), (-<), (^*))
+import Proarrow.Tools.SMC
+  ( Dn
+  , Neg
+  , SYN (..)
+  , Up
+  , delta
+  , ifThenElse
+  , returnA
+  , sumOver
+  , toSMC
+  , toSMC1
+  , (*^)
+  , (-<)
+  , (^*)
+  , type F
+  , type G
+  , type (:##)
+  )
 import Proarrow.Tools.SMC qualified as SMC
 import Proarrow.Tools.SMC.Examples (hadamardT, matMulT, traceIdxT)
+import Proarrow.Tools.SMC.Internal.Term (Judgement (..))
 import Props.FinRel ()
 import Props.Mat ()
 
@@ -49,15 +71,7 @@ type M3 = M Nat3 :: MatK Int
 
 -- | The transpose in index notation: the entry at @j@ and @i@ is the entry of @f@ at @i@ and @j@.
 transposeT :: Mat M2 M3 -> Mat M3 M2
-transposeT f = toSMC1 \j -> sumOver @(F M2) \i -> delta (f -< i) j *^ i
-
--- | A morphism as a tensor with an index for its input and one for its output.
-name :: forall {k} (a :: k) b. (Hypergraph k) => a ~> b -> Tensor '[a, b]
-name f = Str ((obj @a ** f) . cup @a) \\ f
-
--- | Matrix multiplication at the type 'EinsumType' computes, which is checked by compiling it.
-matMulE :: EinsumType "ij,jk" '[ '[M2, M3], '[M3, M2]]
-matMulE = einsum @"ij,jk"
+transposeT f = SMC.toSMC1 \j -> sumOver @(F M2) \i -> delta (SMC.liftExpr f i) j *^ i
 
 -- Constants need no copying structure, even when used more than once.
 constantPairT :: forall {k} (b :: k). (Monoidal k, Ob b) => (Unit ~> b) -> Unit ~> b ** b
@@ -70,20 +84,7 @@ constantResultT c = toSMC @I @(F b) \() -> c
 pureConstantT
   :: forall {k} (p :: CAT k) (b :: k) d
    . (Promonad p) => (Unit ~> b) -> SMC.TermP p d '[] (F b)
-pureConstantT = SMC.toTerm
-
--- The signature checks that case analysis needs ArrowChoice without ArrowApply.
-choiceT
-  :: (A.ArrowChoice arr)
-  => arr (Either Int Bool) (Either Int Bool)
-  -> arr (Int, Int) Int
-  -> arr (Bool, Int) Int
-  -> arr ((Either Int Bool, Int), Int) Int
-choiceT select left right = unArr $ SMC.proc @((F (Either Int Bool) :** F Int) :** F Int) @(F Int) \((tag, n), m) -> SMC.do
-  s <- Arr select -< tag
-  if s
-    then \x -> Arr left -< (x, n)
-    else \b -> Arr right -< (b, m)
+pureConstantT = SMC.give
 
 -- Reuse both the input and a bound value across later binds, then mix all their depths.
 reuseAcrossBindsT
@@ -96,13 +97,17 @@ reuseAcrossBindsT first second combine = unArr $ SMC.proc @(F Int) @(F ((Int, In
   x <- Arr first -< n
   y <- Arr second -< x
   z <- Arr combine -< (x, n)
-  returnA -< ((n, x), (y, z))
+  ((n, x), (y, z))
 
 injectLeftT :: (A.Arrow arr) => arr Int Int -> arr Int (Either Int Bool)
-injectLeftT f = unArr $ SMC.proc @(F Int) @(F Int :|| F Bool) \x -> SMC.inl (Arr f -< x)
+injectLeftT f = unArr $ SMC.proc @(F Int) @(F Int :|| F Bool) \x -> SMC.do
+  y <- Arr f -< x
+  SMC.inl @_ @(F Bool) y
 
 injectRightT :: (A.Arrow arr) => arr Bool Bool -> arr Bool (Either Int Bool)
-injectRightT f = unArr $ SMC.proc @(F Bool) @(F Int :|| F Bool) \x -> SMC.inr (Arr f -< x)
+injectRightT f = unArr $ SMC.proc @(F Bool) @(F Int :|| F Bool) \x -> SMC.do
+  y <- Arr f -< x
+  SMC.inr @(F Int) y
 
 -- The signature checks that feedback needs ArrowLoop without ArrowApply or ArrowChoice.
 arrowLoopT
@@ -113,7 +118,7 @@ arrowLoopT
   -> arr Int Int
 arrowLoopT before body after = unArr $ SMC.proc @(F Int) @(F Int) \n -> SMC.do
   x <- Arr before -< n
-  y <- SMC.loop @(F [Int]) @(F Int) \u -> SMC.recast (Arr body -< (x, u))
+  y <- SMC.loop @(F [Int]) @(F Int) \u -> Arr body -< (x, u)
   Arr after -< y
 
 arrowRecT
@@ -140,8 +145,7 @@ arrowRecDropT body = unArr $ SMC.proc @(F Int) @(F [Int]) \n -> SMC.do
 arrowRecDiscardT :: (A.ArrowLoop arr) => arr Int Int -> arr Int () -> arr Int ()
 arrowRecDiscardT body after = unArr $ SMC.proc @(F Int) @(F ()) \n -> SMC.do
   rec _ignored <- Arr body -< n
-  z <- Arr after -< n
-  returnA -< z
+  Arr after -< n
 
 starLoopT
   :: (MonadFix m)
@@ -155,7 +159,7 @@ starLoopT before body after =
     . unStar
       ( SMC.proc @(F Int) @(F Int) \n -> SMC.do
           x <- Star (Prelude . before) -< n
-          y <- SMC.loop @(F [Int]) @(F Int) \u -> SMC.recast (Star (Prelude . body) -< (x, u))
+          y <- SMC.loop @(F [Int]) @(F Int) \u -> Star (Prelude . body) -< (x, u)
           Star (Prelude . after) -< y
       )
 
@@ -175,13 +179,125 @@ starRecT before body after =
           Star (Prelude . after) -< y
       )
 
--- `\_ -> unit` binds a summed index that is not used, which is what is tested.
+type NumV = F (C Int :: CPS Int)
+
+type Logged = (HaskValue [String] :*: Cps) :: CAT (CPS Int)
+
+-- `\_ -> ()` binds a summed index that is not used, which is what is tested.
 {- HLINT ignore test "Use const" -}
 test :: TestTree
 test =
   testGroup
     "SMC"
-    [ testProperty "reuse across binds preserves variable identities and runs each effect once" $ do
+    [ testProperty "explicit unit binds run in written order" $ do
+        let run = SMC.toSMC @(SMC.Thunk I :** SMC.Thunk I :** Dn SMC.Bottom) @(Dn (SMC.Bottom :: SMC.NEG (CPS Int))) \(m, n, k) -> SMC.thunk SMC.do
+              () <- SMC.force m
+              () <- SMC.force n
+              SMC.force k
+            first k = k () + 1
+            second k = k () * 2
+        expect "first wraps second" 7 (unCps run ((first, second), const 3) ())
+        expect "first can skip the rest" 9 (unCps run ((const 9, second), const 3) ())
+    , testProperty "computation abstraction preserves a captured value and a negative output" $ do
+        let p :: Pole @(CPS Int) (C (Int, (Int, Int))) (OP (C Int))
+            p = Pole (Cps (\((x, (y, z)), k) () -> x - y + z * k))
+            fun = SMC.runExpr @(Plain Pole) @NumV @(Neg (NumV :** NumV) :## Neg NumV) \x ->
+              SMC.lamC @(NumV :** NumV) \(y, z) -> SMC.liftExpr @(Neg NumV) (SMC.plain p) (x, (y, z))
+            app = SMC.runExpr @(Plain Pole) @(NumV :** (NumV :** NumV)) @(Neg NumV) \(x, (y, z)) ->
+              SMC.applyC (SMC.liftExpr @(Neg (NumV :** NumV) :## Neg NumV) fun x) (y, z)
+        input@(x, yz) <- genNamed @(Int, (Int, Int)) "input"
+        k <- genNamed @Int "output"
+        let expected = unCps (index p) input k
+        expect "move the pair" expected (unCps (index (SMC.unPlain fun)) x (yz, k))
+        expect "supply the pair" expected (unCps (index (SMC.unPlain app)) input k)
+    , testProperty "giving a value is the universal element of the pole" $ do
+        let wire :: Pole @(CPS Int) (C Int) (OP (C (Int -> Int)))
+            wire = SMC.unPlain $ SMC.runExpr @(Plain Pole) @(F (C Int)) SMC.give
+            prefix = SMC.runExpr @(Plain Pole) @NumV \x -> SMC.lift @NumV wire x
+            viaTerm = SMC.toSMC @(F (C Int :: CPS Int)) @(SMC.Thunk (F (C Int))) \n -> SMC.thunk (SMC.give n)
+            viaProc :: Reader (OP (C Bool :: CPS Int)) (C Int) (C ((Int -> Int) -> Int))
+            viaProc = SMC.proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> SMC.liftExpr @(F _) viaTerm n
+        x <- genNamed @Int "input"
+        expect "dialogue wire" (unCps (index wire) x (+ 1)) (unCps viaTerm x (+ 1))
+        case viaProc of
+          Reader f -> expect "pure embedding" (x + 1) (unCps f (False, x) (+ 1))
+        expect "prefix application" (unCps (index wire) x (+ 1)) (unCps (index (SMC.unPlain prefix)) x (+ 1))
+        expect "identity wire" (x + 1) (unCps (index wire) x (+ 1))
+        expect "pairing round trip" (x + 1) (unCps (index (toPole (fromPole wire))) x (+ 1))
+    , testProperty "a pole computation can finish a reader action" $ do
+        let bump :: Reader (OP (C Bool :: CPS Int)) (C Int) (C Int)
+            bump = Reader (Cps (\(flag, n) -> bool n (n + 1) flag))
+            mixed :: Reader (OP (C Bool :: CPS Int)) (C Int) (C ((Int -> Int) -> Int))
+            mixed = SMC.proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> SMC.do
+              m <- bump -< n
+              SMC.liftExpr @(F (C ((Int -> Int) -> Int))) (doubleNegInv @_ @(C Int)) m
+        x <- genNamed @Int "input"
+        case mixed of
+          Reader f -> do
+            expect "unchanged" (2 * x) (unCps f (False, x) (* 2))
+            expect "incremented" (2 * (x + 1)) (unCps f (True, x) (* 2))
+    , testProperty "tensoring the consumer first preserves the log order" $ do
+        let t :: SMC.Expr @(Plain Logged) 2 '[ '(0, F (C Int))] (G (C Int))
+            t = Sequent (Restricted (Plain (HaskValue ["term"] :*: Cps (+ 1))))
+            k :: SMC.Expr @(Plain Logged) 2 '[ '(1, F (C Int))] (G (C (Int -> Int)))
+            k = Sequent (Restricted (Plain (HaskValue ["coterm"] :*: Cps (\y x -> x - y))))
+            run (Sequent (Restricted (Plain (HaskValue events :*: f)))) xy = (events, unCps f xy ())
+        x <- genNamed @Int "x"
+        y <- genNamed @Int "y"
+        expect
+          "consumer first"
+          (["coterm", "term"], x + 1 - y)
+          (run (SMC.liftExpr @(G _) (dualityCounitSA @(C Int)) (k SMC.** t)) (x, y))
+    , testProperty "a suspended computation cuts against its continuation" $ do
+        let t :: SMC.Expr @(Plain Logged) 1 '[ '(0, F (C Int))] (G (C ((Int -> Int) -> Int)))
+            t = Sequent (Restricted (Plain (HaskValue ["computation"] :*: Cps (\x reply -> reply (x + 1)))))
+            k :: SMC.Expr @(Plain Logged) 1 '[] (G (C (Int -> Int)))
+            k = Sequent (Restricted (Plain (HaskValue ["continuation"] :*: Cps (\() n -> 2 * n))))
+            run (Sequent (Restricted (Plain (HaskValue events :*: f)))) n = (events, unCps f n ())
+        x <- genNamed @Int "x"
+        let stored :: SMC.Expr @(Plain Pole) 1 (SMC.Local 0 (F (C Int :: CPS Int))) (SMC.Thunk (F (C Int)))
+            stored = Sequent (Id (Cps (\n k1 -> k1 (n + 1))))
+            reply :: SMC.Expr @(Plain Pole) 1 '[] (SMC.CoNeg (Up (F (C Int :: CPS Int))))
+            reply = Sequent (Id (Cps (\() n -> 2 * n)))
+            command :: SMC.Command @(Plain Pole) 1 (SMC.Local 0 (F (C Int :: CPS Int)))
+            command = SMC.cutN (SMC.force stored) reply
+        case command of
+          Sequent f -> expect "stored wire" (2 * (x + 1)) (unCps (index (SMC.unPlain f)) x ())
+        expect
+          "apply"
+          (["computation", "continuation"], 2 * (x + 1))
+          (run (SMC.liftExpr @(G _) (dualityCounitSA @(C (Int -> Int))) (t SMC.** k)) x)
+    , testProperty "expressions and coexpressions compose the same three arrows" $ do
+        let forward = SMC.unPlain $ SMC.runExpr @(Plain (->)) @(F Int) @(G Int) \x ->
+              SMC.liftExpr @(G Int) (subtract 3) $
+                SMC.liftExpr @(G Int) (SMC.plain (* 2)) $
+                  SMC.liftExpr @(F Int) (+ 1) x
+            backward = SMC.unPlain $ SMC.runCoexpr @(Plain (->)) @(F Int) @(G Int) \k ->
+              SMC.liftCoexpr @(F Int) (+ 1) $
+                SMC.liftCoexpr @(F Int) (SMC.plain (* 2)) $
+                  SMC.liftCoexpr @(G Int) (subtract 3) k
+        x <- genNamed @Int "x"
+        expect "forward" ((x + 1) * 2 - 3) (forward x)
+        expect "backward" (forward x) (backward x)
+    , testProperty "polarised patterns exchange values and handle unit boundaries" $ do
+        let exchange :: (Int, Bool) -> (Bool, Int)
+            exchange = unId $ SMC.runExpr @(Plain (->)) @(F Int :** F Bool) \(n, b) -> (b, n)
+            source :: () -> Int
+            source = unId $ SMC.runExpr @(Plain (->)) @I \() -> SMC.liftExpr @(F Int) (const 42) ()
+            sink :: Int -> ()
+            sink = unId $ SMC.runExpr @(Plain (->)) @(F Int) \_ -> ()
+        expect "exchange" (True, 7) (exchange (7, True))
+        expect "unit input" 42 (source ())
+        expect "unit output" () (sink 7)
+    , testProperty "polarised patterns support nesting and structural weakening" $ do
+        let nested :: ((Int, Char), Bool) -> (Bool, (Char, Int))
+            nested = unId $ SMC.runExpr @(Plain (->)) @((F Int :** F Char) :** F Bool) \((n, c), b) ->
+              (b, (c, n))
+            weaken :: (Int, Bool) -> Int
+            weaken = unId $ SMC.runExpr @(Plain (->)) @(F Int :** F Bool) P.fst
+        expect "nested" (True, ('x', 7)) (nested ((7, 'x'), True))
+        expect "discard input" 7 (weaken (7, True))
+    , testProperty "reuse across binds preserves variable identities and runs each effect once" $ do
         n <- genNamed @Int "input"
         let first = A.Kleisli (\x -> (["first"], x + 1))
             second = A.Kleisli (\x -> (["second"], x * 2))
@@ -189,29 +305,47 @@ test =
             run :: Int -> ([String], ((Int, Int), (Int, Int)))
             run = A.runKleisli (reuseAcrossBindsT first second combine)
         expect "values and effects" (["first", "second", "combine"], ((n, n + 1), (2 * (n + 1), 1))) (run n)
+    , testProperty "inputs and bound wires stay pure in an effectful proc" $ do
+        let step :: SMC.Expr @(SMC.Values p) d g (F Int) -> SMC.Expr @(SMC.Values p) d g (F Int)
+            step = SMC.liftExpr @(F Int) (+ 1)
+            action = Arr (A.Kleisli (\x -> (["run"], (x, x + 10))))
+            run :: Int -> ([String], (Int, Int))
+            run = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F (Int, Int)) \input -> SMC.do
+              (x, y) <- action -< step input
+              z <- step x
+              Arr (A.Kleisli (["finish"],)) -< (step z, step y)
+        expect "values and effects" (["run", "finish"], (4, 13)) (run 1)
     , testProperty "constant occurrences run independently and a bound constant runs once" $ do
         let c = Arr (A.Kleisli (\() -> (["constant"], 7 :: Int)))
             lastConstant = Arr (A.Kleisli (\() -> (["last"], 9 :: Int)))
             pair = Arr (A.arr (\(x, y) -> (x, y)))
             independent :: () -> ([String], (Int, Int))
-            independent = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> pair -< (c, c)
+            independent = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> (c -< ()) SMC.** (c -< ())
             ordered :: Int -> ([String], ((Int, Int), Int))
-            ordered = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F ((Int, Int), Int)) \x ->
-              returnA -< ((c, x), lastConstant)
+            ordered = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F ((Int, Int), Int)) \x -> SMC.do
+              y <- c
+              z <- lastConstant
+              returnA -< ((y, x), z)
             tupleBody :: Int -> ([String], (((Int, (Int, Int)), ()), Int))
             tupleBody = A.runKleisli $
               unArr $
                 SMC.proc @(F Int) @(((F Int :** (F Int :** F Int)) :** I) :** F Int) \input -> SMC.do
                   next <- Arr (A.arr (+ 1)) -< input
-                  ((c, (input, next)), (), lastConstant)
+                  y <- c
+                  z <- lastConstant
+                  ((y, (input, next)), (), z)
             tensor :: () -> ([String], (Int, Int))
             tensor = A.runKleisli $ unArr $ SMC.proc @I @(F Int :** F Int) \() -> SMC.do
               x <- c
               y <- c
               x SMC.** y
+            bindTensor :: Int -> ([String], ((Int, Int), Int))
+            bindTensor = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F ((Int, Int), Int)) \input -> SMC.do
+              (x, y) <- (c -< ()) SMC.** (lastConstant -< ())
+              ((y, input), x)
             recursive :: () -> ([String], (Int, Int))
             recursive = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
-              rec x <- c
+              rec x <- c -< ()
               pair -< (x, x)
             shared :: () -> ([String], (Int, Int))
             shared = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
@@ -220,14 +354,15 @@ test =
             final :: () -> ([String], Int)
             final = A.runKleisli $ unArr $ SMC.proc @I @(F Int) \() -> SMC.do
               c
-              lastConstant
+              lastConstant -< ()
         expect "independent occurrences" (["constant", "constant"], (7, 7)) (independent ())
-        expect "nested constants run left to right" (["constant", "last"], ((7, 3), 9)) (ordered 3)
+        expect "binds run in written order" (["constant", "last"], ((7, 3), 9)) (ordered 3)
         expect
-          "tuple body combines constants, variables and units"
+          "tuple body combines bound values and units"
           (["constant", "last"], (((7, (3, 4)), ()), 9))
           (tupleBody 3)
         expect "independent tensor" (["constant", "constant"], (7, 7)) (tensor ())
+        expect "tensor bind preserves effect order and the outer variable" (["constant", "last"], ((9, 3), 7)) (bindTensor 3)
         expect "recursive constant bind" (["constant"], (7, 7)) (recursive ())
         expect "shared value" (["constant"], (7, 7)) (shared ())
         expect "constant final statement" (["constant", "last"], 9) (final ())
@@ -245,56 +380,75 @@ test =
             mixed :: Int -> ([String], ((Int, Int), (Int, Int)))
             mixed = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F ((Int, Int), (Int, Int))) \input -> SMC.do
               x <- before -< input
-              y <- SMC.toTerm pureConstant
-              returnA -< ((x, y), (pureConstant, effect))
+              y <- SMC.toExpr pureConstant
+              z <- effect
+              returnA -< ((x, y), (pureConstant, z))
             tupleBind :: () -> ([String], (Int, Int))
             tupleBind = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
-              (x, y) <- (effect, pureConstant)
+              z <- effect
+              (x, y) <- (z, pureConstant)
               returnA -< (x, y)
+            leadingConstant :: () -> ([String], (Int, Int))
+            leadingConstant = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
+              z <- effect
+              (x, y) <- (pureConstant, z)
+              (x, y)
         expect "pure result" ([], 7) (pureBody ())
         expect "abstract target" ([], 7) (abstractBody ())
         expect "Star target" ([], 7) (starBody ())
-        expect "pure and effectful tuple components" (["before", "effect"], ((4, 7), (7, 9))) (mixed 3)
+        expect "pure constant alongside a bound result" (["before", "effect"], ((4, 7), (7, 9))) (mixed 3)
         expect "pure component in a tuple bind" (["effect"], (9, 7)) (tupleBind ())
-    , testProperty "tuple binds run components left to right and share the bound values" $ do
+        expect "leading constant keeps the Kleisli interpretation" (["effect"], (7, 9)) (leadingConstant ())
+    , testProperty "explicit tensors sequence effects and tuples share bound values" $ do
         let first = Arr (A.Kleisli (\n -> (["first"], n + 1 :: Int)))
             second = Arr (A.Kleisli (\n -> (["second"], n * 2 :: Int)))
             constant = Arr (A.Kleisli (\() -> (["constant"], 7 :: Int)))
             run :: Int -> ([String], ((Int, Int), (Int, Int)))
             run = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F ((Int, Int), (Int, Int))) \n -> SMC.do
-              ((x, ()), (y, z)) <- ((first -< n, ()), (second -< n, constant))
-              returnA -< ((x, x), (y, z))
+              x <- first -< n
+              (y, z) <- (second -< n) SMC.** (constant -< ())
+              ((x, x), (y, z))
             afterUnits :: () -> ([String], (Int, Int))
             afterUnits = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
-              (((), ()), (x, y)) <- (((), ()), (constant, constant))
-              returnA -< (x, y)
+              v <- (constant -< ()) SMC.** (constant -< ())
+              (((), ()), (x, y)) <- (((), ()), v)
+              (x, y)
             six :: () -> ([String], (((((Int, Int), ()), Int), Int), Int))
             six = A.runKleisli $ unArr $ SMC.proc @I @(F (((((Int, Int), ()), Int), Int), Int)) \() -> SMC.do
-              values <- (constant, constant, (), constant, constant, constant)
-              returnA -< values
+              v <- constant
+              values <- (v, v, (), v, v, v)
+              (a, b, (), c, d, e) <- values
+              returnA -< (a, b, (), c, d, e)
         expect "effects and shared input" (["first", "second", "constant"], ((4, 4), (6, 7))) (run 3)
-        expect "nested units before the arrows" (["constant", "constant"], (7, 7)) (afterUnits ())
-        expect "six components" (replicate 5 "constant", (((((7, 7), ()), 7), 7), 7)) (six ())
-    , testProperty "recursive tuple binds preserve mutual feedback and effect order" $ do
+        expect "nested units before a value" (["constant", "constant"], (7, 7)) (afterUnits ())
+        expect "six components" (["constant"], (((((7, 7), ()), 7), 7), 7)) (six ())
+    , testProperty "an explicit tensor preserves mutual feedback and effect order" $ do
         n <- genNamed @Int "input"
         let left = Arr (A.Kleisli (\(x, v) -> (["left"], (take 3 v, x : v))))
             right = Arr (A.Kleisli (\(x, u) -> (["right"], (take 3 u, (x + 1) : u))))
             run :: Int -> ([String], ([Int], [Int]))
             run = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F [Int] :** F [Int]) \input -> SMC.do
               rec ((a, u), (b, v)) <-
-                    ( SMC.lift @(F Int :** F [Int]) @(F [Int] :** F [Int]) left (input, v)
-                    , SMC.lift @(F Int :** F [Int]) @(F [Int] :** F [Int]) right (input, u)
-                    )
+                    (left -< (input, v))
+                      SMC.** (right -< (input, u))
               (a, b)
         expect "feedback values and effects" (["left", "right"], ([n + 1, n, n + 1], [n, n + 1, n])) (run n)
     , testGroup
-        "ArrowChoice"
+        "Additives"
         [ testProperty "only the selected branch runs with its captured variable" $ do
-            let select = A.Kleisli (["select"],)
-                left = A.Kleisli (\(x, n) -> (["left"], x + n))
-                right = A.Kleisli (\(b, m) -> (["right"], bool (negate m) m b))
+            let select = Star (Prelude . (["select"],))
+                left = Star (\(x, n) -> Prelude (["left"], x + n))
+                right = Star (\(b, m) -> Prelude (["right"], bool (negate m) m b))
                 run :: ((Either Int Bool, Int), Int) -> ([String], Int)
-                run = A.runKleisli (choiceT select left right)
+                run =
+                  unPrelude
+                    . unStar
+                      ( SMC.proc @((F (Either Int Bool) :** F Int) :** F Int) @(F Int) \((tag, n), m) -> SMC.do
+                          s <- select -< tag
+                          if s
+                            then \x -> left -< (x, n)
+                            else \b -> right -< (b, m)
+                      )
             expect "left context" (["select", "left"], 13) (run ((Left 3, 10), 100))
             expect "right context" (["select", "right"], 100) (run ((Right True, 10), 100))
             expect "right payload" (["select", "right"], -100) (run ((Right False, 10), 100))
@@ -306,6 +460,30 @@ test =
             expect "left injection" (["left input"], Left 3) (left 3)
             expect "right injection" (["right input"], Right True) (right True)
         ]
+    , testProperty "loop and rec tie feedback in the plain function model" $ do
+        n <- genNamed @Int "input"
+        let body :: (Int, [Int]) -> (Int, [Int])
+            body (x, u) = (sum (take 3 u), x : u)
+            explicit = SMC.unPlain $ SMC.runExpr @(Plain (->)) @(F Int) @(Up (F Int)) \x ->
+              SMC.loop @(F [Int]) @(F Int) \u ->
+                SMC.liftExpr @(Up (F Int :** F [Int])) (SMC.plain body) (x, u)
+            recursive = SMC.unPlain $ SMC.runExpr @(Plain (->)) @(F Int) @(G Int) \x -> SMC.do
+              rec (y, u) <- SMC.liftExpr @(Up (F Int :** F [Int])) (SMC.plain body) (x, u)
+              SMC.liftExpr @(G Int) (SMC.plain (uncurry (+))) (x, y)
+        expect "loop" (3 * n) (explicit n)
+        expect "rec with captured input" (4 * n) (recursive n)
+    , testProperty "a recursive variable can be used at different depths inside and after the block" $ do
+        -- The input and feedback reserve ids 0 and 1. Binding x advances
+        -- the body to depth 3, while the continuation starts at depth 2.
+        let atDepth3 :: SMC.Expr @p 3 g a -> SMC.Expr @p 3 g a
+            atDepth3 = P.id
+            stream :: Int -> [Int]
+            stream = unArr $ SMC.proc @(F Int) @(F [Int]) \n -> SMC.do
+              rec xs <- SMC.do
+                    x <- Arr (succ @Int) -< n
+                    Arr (uncurry ((:) @Int)) -< (x, atDepth3 xs)
+              xs
+        expect "feedback" [5, 5, 5] (take 3 (stream 4))
     , testGroup
         "ArrowLoop"
         [ testProperty "lazy feedback preserves surrounding effects and runs the body once" $ do
@@ -357,8 +535,16 @@ test =
         [ testProperty "application of a lifted exponential agrees with uncurrying" $ do
             f <- genNamed @((F2 ** F3) ~> F4) "f"
             let curried = Closed.curry @_ @F2 @F3 @F4 f
-                actual = toSMC @(F F2 :** F F3) @(F F4) \(x, y) -> (curried -< x) SMC.! y
+                actual = SMC.toSMC @(F F2 :** F F3) @(F F4) \(x, y) -> (curried -< x) SMC.! y
             expect "apply lifted function" f actual
+        , testProperty "computation functions agree with the star-autonomous exponential" $ do
+            f <- genNamed @((F2 ** F3) ~> F4) "f"
+            let fun = SMC.runExpr @(Plain Pole) @(F F2) @(Neg (F F3) :## Up (F F4)) \x ->
+                  SMC.lamC @(F F3) \y -> SMC.give (SMC.liftExpr @(F F4) f (x, y))
+                app = SMC.runExpr @(Plain Pole) @(F F2 :** F F3) @(Up (F F4)) \(x, y) ->
+                  SMC.applyC (SMC.liftExpr @(Neg (F F3) :## Up (F F4)) fun x) y
+            expect "currySA" (Closed.curry @_ @F2 @F3 @F4 f) (index (SMC.unPlain fun))
+            expect "application" (doubleNegInv @_ @F4 . f) (index (SMC.unPlain app))
         , testProperty "arrow application assembles tensor inputs" $ do
             f <- genNamed @(F2 ~> F3) "f"
             g <- genNamed @(F3 ~> F4) "g"
@@ -368,14 +554,13 @@ test =
             expect "term application" f (toSMC1 (\x -> f -< x))
             let pipeline = toSMC1 \x -> SMC.do
                   y <- f -< x
-                  z <- liftF g y
-                  returnA -< z
+                  g -< y
             expect "inferred intermediate result" (g . f) pipeline
         , testProperty "arrow application accepts the empty tuple as the unit" $ do
             f <- genNamed @(Unit @FINREL ~> F2) "f"
             scalar <- genNamed @(Unit @FINREL ~> Unit @FINREL) "scalar"
-            expect "empty tuple input" f (toSMC @I @(F F2) (\() -> f -< ()))
-            expect "scalar input" scalar (toSMC @I @(F (Unit @FINREL)) (\() -> scalar -< ()))
+            expect "empty tuple input" f (SMC.procId @I @(F F2) (\() -> Id f -< ()))
+            expect "scalar input" scalar (SMC.procId @I @(F (Unit @FINREL)) (\() -> Id scalar -< ()))
         , testProperty "tuple bodies recursively convert their components" $ do
             c <- genNamed @(Unit @FINREL ~> F3) "c"
             expect "empty tuple body" (obj @(Unit @FINREL)) (toSMC @I @I (\() -> ()))
@@ -404,11 +589,11 @@ test =
             f <- genNamed @(F2 ~> (F2 ** F3)) "f"
             g <- genNamed @(F2 ~> F4) "g"
             h <- genNamed @(F3 ~> F2) "h"
-            let actual = toSMC1 \z -> SMC.do
+            let actual = toSMC @(F F2) \z -> SMC.do
                   (x, y) <- f -< z
                   u <- g -< x
                   v <- h -< y
-                  returnA -< (u, v)
+                  (u, v)
             expect "process both components" ((g ** h) . f) actual
         , testProperty "matrix multiplication is composition (2, 3, 4)" $ do
             f <- genNamed @(F2 ~> F3) "f"
@@ -422,21 +607,17 @@ test =
             g <- genNamed @(F2 ~> F3) "g"
             check "differs" (hadamardT f g == mappend @F3 . (f ** g) . comult @F2)
         , testProperty "an index used twice from a sum is the cup (3)" $
-            check "differs from cup" (toSMC @I (\() -> sumOver @(F F3) \j -> j SMC.** j) == cup @F3)
+            check "differs from cup" (SMC.toSMC @I @(F F3 :** F F3) (\() -> sumOver @(F F3) \j -> j SMC.** j) == cup @F3)
         , testProperty "an unused summed index is the counit after the unit (3)" $
-            check "differs" (toSMC @I (\() -> sumOver @(F F3) \_ -> unit) == counit @F3 . mempty @F3)
-        , testProperty "einsum ij,jk->ik is composition (2, 3, 4)" $ do
-            f <- genNamed @(F2 ~> F3) "f"
-            g <- genNamed @(F3 ~> F4) "g"
-            check "differs from g . f" (unStr (einsum @"ij,jk->ik" (name f) (name g)) == unStr (name (g . f)))
+            check "differs" (SMC.toSMC @I @I (\() -> sumOver @(F F3) \_ -> ()) == counit @F3 . mempty @F3)
         ]
     , testGroup
         "Mat Int"
         [ testProperty "embedded unit results act as scalars on either side" $ do
             s <- genNamed @((Unit :: MatK Int) ~> Unit) "scalar"
             f <- genNamed @(M2 ~> M3) "f"
-            let left = toSMC1 \x -> s *^ (f -< x)
-                right = toSMC1 \x -> (f -< x) ^* s
+            let left = SMC.toSMC1 \x -> s *^ SMC.liftExpr @(F _) f x
+                right = SMC.toSMC1 \x -> SMC.liftExpr @(F _) f x ^* s
             expect "left scalar" (unMat (leftUnitor . (s ** f) . leftUnitorInv)) (unMat left)
             expect "right scalar" (unMat (rightUnitor . (f ** s) . rightUnitorInv)) (unMat right)
         , testProperty "matrix multiplication is composition (2, 3, 2)" $ do
@@ -456,160 +637,4 @@ test =
             g <- genNamed @(M2 ~> M3) "g"
             check "differs" (unMat (hadamardT f g) == unMat (mappend @M3 . (f ** g) . comult @M2))
         ]
-    , testGroup
-        "einsum on Mat Int"
-        [ testProperty "ij,jk->ik is composition (2, 3, 2)" $ do
-            f <- genNamed @(M2 ~> M3) "f"
-            g <- genNamed @(M3 ~> M2) "g"
-            check "differs from g . f" (unMat (unStr (einsum @"ij,jk->ik" (name f) (name g))) == unMat (unStr (name (g . f))))
-        , testProperty "ij->ji is the dagger (2, 3)" $ do
-            f <- genNamed @(M2 ~> M3) "f"
-            check "differs from dagger" (unMat (unStr (einsum @"ij->ji" (name f))) == unMat (unStr (name (dagger f))))
-        , testProperty "ii-> is the trace (3)" $ do
-            f <- genNamed @(M3 ~> M3) "f"
-            check "differs" (unMat (unStr (einsum @"ii->" (name f))) == unMat (traceIdxT f))
-        , testProperty "ij-> is the sum of the entries (2, 3)" $ do
-            f <- genNamed @(M2 ~> M3) "f"
-            check "differs" (unMat (unStr (einsum @"ij->" (name f))) == unMat (counit @M3 . f . mempty @M2))
-        , testProperty "ij,ij->ij is the entrywise product (2, 3)" $ do
-            f <- genNamed @(M2 ~> M3) "f"
-            g <- genNamed @(M2 ~> M3) "g"
-            check "differs" (unMat (unStr (einsum @"ij,ij->ij" (name f) (name g))) == unMat (unStr (name (hadamardT f g))))
-        , testProperty "without ->, ij,jk is composition, at the type EinsumType computes (2, 3, 2)" $ do
-            f <- genNamed @(M2 ~> M3) "f"
-            g <- genNamed @(M3 ~> M2) "g"
-            check "differs" (unMat (unStr (matMulE (name f) (name g))) == unMat (unStr (name (g . f))))
-        , testProperty "without ->, ji is the dagger, its output being sorted (2, 3)" $ do
-            f <- genNamed @(M2 ~> M3) "f"
-            check "differs from dagger" (unMat (unStr (einsum @"ji" (name f))) == unMat (unStr (name (dagger f))))
-        , testProperty "without ->, ii is the trace (3)" $ do
-            f <- genNamed @(M3 ~> M3) "f"
-            check "differs" (unMat (unStr (einsum @"ii" (name f))) == unMat (traceIdxT f))
-        , testProperty "i->ii puts a vector on the diagonal (3)" $ do
-            u <- genNamed @(Unit ~> M3) "u"
-            check "differs from comult" (unMat (unStr (einsum @"i->ii" (Str u :: Tensor '[M3]))) == unMat (comult @M3 . u))
-        , testProperty "i,j->ij is the tensor of the two (2, 3)" $ do
-            u <- genNamed @(Unit ~> M2) "u"
-            v <- genNamed @(Unit ~> M3) "v"
-            check
-              "differs"
-              (unMat (unStr (einsum @"i,j->ij" (Str u :: Tensor '[M2]) (Str v :: Tensor '[M3]))) == unMat ((u ** v) . leftUnitorInv))
-        , testProperty "ijk->kij moves the last index to the front (2, 3)" $ do
-            t <- genNamed @(Unit ~> Fold '[M2, M3, M2]) "t"
-            check "differs from the reference" $
-              entries (unStr (einsum @"ijk->kij" (Str t :: Tensor '[M2, M3, M2])))
-                == reference [("ijk", [2, 3, 2], entries t)] "kij"
-        , testProperty "ijk,jl->ljk contracts and reorders (2, 3)" $ do
-            t <- genNamed @(Unit ~> Fold '[M2, M3, M2]) "t"
-            u <- genNamed @(Unit ~> Fold '[M3, M2]) "u"
-            check "differs from the reference" $
-              entries (unStr (einsum @"ijk,jl->ljk" (Str t :: Tensor '[M2, M3, M2]) (Str u :: Tensor '[M3, M2])))
-                == reference [("ijk", [2, 3, 2], entries t), ("jl", [3, 2], entries u)] "ljk"
-        , testProperty "ij,jk,ki-> is the trace of the product of three (2)" $ do
-            t <- genNamed @(Unit ~> Fold '[M2, M2]) "t"
-            u <- genNamed @(Unit ~> Fold '[M2, M2]) "u"
-            v <- genNamed @(Unit ~> Fold '[M2, M2]) "v"
-            check "differs from the reference" $
-              entries
-                (unStr (einsum @"ij,jk,ki->" (Str t :: Tensor '[M2, M2]) (Str u :: Tensor '[M2, M2]) (Str v :: Tensor '[M2, M2])))
-                == reference [("ij", [2, 2], entries t), ("jk", [2, 2], entries u), ("ki", [2, 2], entries v)] ""
-        , testProperty "kl,jkk,ijx,li->li: a ring, a diagonal, an index of one tensor, three-legged spiders (2, 3)" $ do
-            t <- genNamed @(Unit ~> Fold '[M2, M3]) "t"
-            u <- genNamed @(Unit ~> Fold '[M3, M2, M2]) "u"
-            v <- genNamed @(Unit ~> Fold '[M2, M3, M3]) "v"
-            w <- genNamed @(Unit ~> Fold '[M3, M2]) "w"
-            check "differs from the reference" $
-              entries
-                ( unStr
-                    ( einsum @"kl,jkk,ijx,li->li"
-                        (Str t :: Tensor '[M2, M3])
-                        (Str u :: Tensor '[M3, M2, M2])
-                        (Str v :: Tensor '[M2, M3, M3])
-                        (Str w :: Tensor '[M3, M2])
-                    )
-                )
-                == reference
-                  [ ("kl", [2, 3], entries t)
-                  , ("jkk", [3, 2, 2], entries u)
-                  , ("ijx", [2, 3, 3], entries v)
-                  , ("li", [3, 2], entries w)
-                  ]
-                  "li"
-        , testProperty "ab,bc,xy,yz,cz->ax: two pairs contracted apart, then joined (2, 3)" $ do
-            t <- genNamed @(Unit ~> Fold '[M2, M3]) "t"
-            u <- genNamed @(Unit ~> Fold '[M3, M2]) "u"
-            v <- genNamed @(Unit ~> Fold '[M3, M2]) "v"
-            w <- genNamed @(Unit ~> Fold '[M2, M3]) "w"
-            x <- genNamed @(Unit ~> Fold '[M2, M3]) "x"
-            check "differs from the reference" $
-              entries
-                ( unStr
-                    ( einsum @"ab,bc,xy,yz,cz->ax"
-                        (Str t :: Tensor '[M2, M3])
-                        (Str u :: Tensor '[M3, M2])
-                        (Str v :: Tensor '[M3, M2])
-                        (Str w :: Tensor '[M2, M3])
-                        (Str x :: Tensor '[M2, M3])
-                    )
-                )
-                == reference
-                  [ ("ab", [2, 3], entries t)
-                  , ("bc", [3, 2], entries u)
-                  , ("xy", [3, 2], entries v)
-                  , ("yz", [2, 3], entries w)
-                  , ("cz", [2, 3], entries x)
-                  ]
-                  "ax"
-        , testPropertyWith fewer "ij,jk,kl,lm->im is the product of four (3)" $ do
-            t <- genNamed @(Unit ~> Fold '[M3, M3]) "t"
-            u <- genNamed @(Unit ~> Fold '[M3, M3]) "u"
-            v <- genNamed @(Unit ~> Fold '[M3, M3]) "v"
-            w <- genNamed @(Unit ~> Fold '[M3, M3]) "w"
-            check "differs from the reference" $
-              entries
-                ( unStr
-                    ( einsum @"ij,jk,kl,lm->im"
-                        (Str t :: Tensor '[M3, M3])
-                        (Str u :: Tensor '[M3, M3])
-                        (Str v :: Tensor '[M3, M3])
-                        (Str w :: Tensor '[M3, M3])
-                    )
-                )
-                == reference
-                  [("ij", [3, 3], entries t), ("jk", [3, 3], entries u), ("kl", [3, 3], entries v), ("lm", [3, 3], entries w)]
-                  "im"
-        , testProperty "ijk->ijki copies an index to a later position (2, 3)" $ do
-            t <- genNamed @(Unit ~> Fold '[M2, M3, M2]) "t"
-            check "differs from the reference" $
-              entries (unStr (einsum @"ijk->ijki" (Str t :: Tensor '[M2, M3, M2])))
-                == reference [("ijk", [2, 3, 2], entries t)] "ijki"
-        ]
     ]
-  where
-    -- the product of all four would have 6561 entries; contracting pairwise keeps it at 81
-    fewer = defaultTestOptions{overrideNumTests = Just 5}
-
--- | The entries of a state of Mat, the first index varying fastest.
-entries :: Mat (a :: MatK Int) b -> [Int]
-entries (Mat m) = concatMap toList m
-
--- | Einstein summation on tensors given by their letters, the sizes of their indices and their
--- entries, the first index varying fastest, written out as sums of products.
-reference :: [(String, [Int], [Int])] -> String -> [Int]
-reference ins out =
-  [ bool
-      0
-      (sum [product [at dims vs (pick ls) | (ls, dims, vs) <- ins] | rest <- tuples restDims, let pick = assign rest])
-      consistent
-  | o <- tuples (fmap size out)
-  , let fixed = M.fromListWith (\a b -> bool (-1) a (a == b)) (zip out o)
-        consistent = (-1) `notElem` M.elems fixed
-        assign rest ls = [M.findWithDefault (M.fromList (zip summed rest) M.! l) l fixed | l <- ls]
-  ]
-  where
-    size l = sum (take 1 [d | (ls, dims, _) <- ins, (l', d) <- zip ls dims, l' == l])
-    summed = nubOrd [l | (ls, _, _) <- ins, l <- ls, l `notElem` out]
-    restDims = fmap size summed
-    -- every index tuple, the first index varying fastest
-    tuples ds = fmap reverse (traverse (\d -> [0 .. d - 1]) (reverse ds))
-    at dims vs is = vs !! foldr (\(d, i) acc -> i + d * acc) 0 (zip dims is)

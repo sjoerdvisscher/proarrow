@@ -2,10 +2,12 @@
 -- swapping the tensor's arguments while keeping the same objects and morphisms.
 module Proarrow.Category.Monoidal.Rev where
 
+import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
-import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
+import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), WrappedOb, type (+->))
-import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
+import Proarrow.Functor (FunctorForRep (..))
+import Proarrow.Profunctor.Representable (Rep)
 
 type data REV k = R k
 
@@ -47,15 +49,17 @@ instance (Monoidal k) => Monoidal (REV k) where
 instance (SymMonoidal k) => SymMonoidal (REV k) where
   swap @(R a) @(R b) = Rev (swap @k @b @a)
 
-instance (Monoid a) => Monoid (R a) where
-  mempty = Rev mempty
-  mappend = Rev mappend
+-- | Tensor on the right, viewed as a left action of the reversed tensor.
+-- @Act RightTensor (R x) a = a ** x@. No symmetry is needed.
+type RightTensor = Rep RightTensor'
 
-instance (Comonoid a) => Comonoid (R a) where
-  counit = Rev counit
-  comult = Rev comult
-instance (CocommutativeComonoid a) => CocommutativeComonoid (R a)
+data family RightTensor' :: (REV k, k) +-> k
+instance (Monoidal k) => FunctorForRep (RightTensor' :: (REV k, k) +-> k) where
+  type RightTensor' @ '(R x, a) = a ** x
+  fmap (Rev g :**: f) = f ** g
 
-instance (CopyDiscard k) => CopyDiscard (REV k) where
-  copy = Rev copy
-  discard = Rev discard
+instance (Monoidal k) => MonoidalAction (RightTensor :: (REV k, k) +-> k) where
+  unitor = rightUnitor
+  unitorInv = rightUnitorInv
+  multiplicator @(R x) @(R y) @a = associatorInv @k @a @y @x
+  multiplicatorInv @(R x) @(R y) @a = associator @k @a @y @x

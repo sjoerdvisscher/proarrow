@@ -21,7 +21,8 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Tenso
 import Proarrow.Category.Monoidal.Action (CoprodAction, ProdAction, SubAction)
 import Proarrow.Category.Monoidal.Applicative (Alternative (..), Applicative (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive, Traversable (..), Traversing, baseTraverse, repTraverse)
-import Proarrow.Category.Monoidal.Strength (Costrong (..), MonStrong, Strong (..), strongId)
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd, MonStrong, Strong (..), firstViaSwap, strongId)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), Coprod (..), HasBinaryCoproducts (..), HasCoproducts, (++))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CategoryOf (..), Hom, Profunctor (..), Promonad (..), lmap, obj, (:~>), type (+->))
@@ -57,6 +58,8 @@ instance (Functor f) => Representable (Star f) where
 instance (Profunctor p) => Promonad (Star ((:+:) p)) where
   id = Star (Prof InjR)
   Star (Prof l) . Star (Prof r) = Star (Prof (\a -> case r a of InjL p -> InjL p; InjR b -> l b))
+
+instance (P.Monad m) => Freyd (Star (Prelude m))
 
 instance (P.Monad m) => Promonad (Star (Prelude m)) where
   id = Star (Prelude . P.pure)
@@ -96,6 +99,9 @@ instance (Alternative f, Monoidal k, Distributive j) => MonoidalProfunctor (Copr
 
 instance (Functor f) => Strong ProdAction (Star (f :: Type -> Type)) where
   act (Star k) = Star (\(a, x) -> map (a,) (k x))
+
+instance (Functor f) => Strong RightTensor (Star (f :: Type -> Type)) where
+  act @(R x) = firstViaSwap @x
 
 instance (Functor f) => Strong Tensor (Star (f :: Type -> Type)) where
   act (Star k) = Star (\(a, x) -> map (a,) (k x))
@@ -143,6 +149,8 @@ instance Traversable (Star []) where
           (\case [] -> P.Left (); (x : xs) -> P.Right (x, xs))
           (P.const [] ||| P.uncurry (:))
           (one ++ (p ** go))
+
+instance Freyd (Star [])
 
 -- | The list monad without the 'Prelude' wrapper, so that a Kleisli arrow of @[]@ reads as the
 -- plain @a -> [b]@.

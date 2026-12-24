@@ -77,7 +77,9 @@ import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Representable (Rep (..), RepCostar (..), Representable (..), repUniv)
-import Proarrow.Tools.SMC (SYN (..), lam, toSMC, (!), (-<))
+import Proarrow.Tools.SMC.Internal.Closed (lam, (!))
+import Proarrow.Tools.SMC.Internal.Pattern (toSMC, (-<))
+import Proarrow.Tools.SMC.Internal.Syntax (SYN (..), type F)
 
 -- * Carriers
 

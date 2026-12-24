@@ -14,6 +14,7 @@ import Data.Either (isLeft)
 import Data.Kind (Type)
 import Data.List (isInfixOf)
 import Data.Vector.Storable qualified as SV
+import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Test.Falsify (testFailed)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
@@ -40,8 +41,9 @@ import Proarrow.Category.Instance.OpenHypergraph
   , substituteWith
   , unsafeOpenHypergraph
   )
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt)
+import Proarrow.Category.Monoidal.Strength (Strong)
 import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), obj)
 import Proarrow.Functor qualified as Functor
@@ -55,7 +57,7 @@ import Proarrow.Profunctor.Representable (Rep (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
 import Proarrow.Tools.Optic (OPTICS, optic, opticLegs, runOptics)
-import Proarrow.Tools.SMC (SYN (F, Not, (:**)), annihilate, lift, produce, toSMC, toSMC1, (**), (-<))
+import Proarrow.Tools.SMC (Receiver, SYN ((:**)), annihilate, create, lift, liftExpr, toSMC1, (**), (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.Mat ()
 
@@ -111,15 +113,17 @@ encoded = do
   let (nodes, ins, outs, boxes) = hypergraphParts graph
   openHypergraph nodes ins outs boxes
 
--- Backward wires have negative types; SMC supplies their duality bends.
+-- Backward wires carry stored consumers. SMC supplies their duality bends.
 running :: Either String Running
 running = do
   graph <- encoded
-  pure $ toSMC @(F (Wires '[AF]) :** Not (F (Wires '[CB]))) @(F (Wires '[CF]) :** Not (F (Wires '[AB]))) \(a, dc) -> SMC.do
-    (da, da') <- produce @(F (Wires '[AB]))
-    (c, dc') <- graph -< (a, da)
-    annihilate dc dc'
-    c ** da'
+  pure $ SMC.toSMC @(F (Wires '[AF]) :** Receiver (F (Wires '[CB])))
+    @(F (Wires '[CF]) :** Receiver (F (Wires '[AB])))
+    \(a, dc) -> SMC.do
+      (da, da') <- create @(F (Wires '[AB]))
+      (c, dc') <- liftExpr @(F (Wires '[CF]) :** F (Wires '[CB])) graph (a, da)
+      annihilate dc dc'
+      c ** da'
 
 -- An independent description of the composite optic, with one residual node for each generator.
 expected :: Running
@@ -137,23 +141,24 @@ expected =
 -- The same computation written as an SMC program, with the backward pass in reverse order.
 scheduled :: Running
 scheduled =
-  composePasses @_ @(Wires '[AF]) @(Wires '[BF]) @(Wires '[CF]) @(Wires '[AB]) @(Wires '[BB]) @(Wires '[CB])
-    @(Wires '[MF])
-    @(Wires '[MG])
-    (box @Leg @'[AF] @'[BF, MF] (Forward First))
-    (box @Leg @'[BF] @'[CF, MG] (Forward Second))
-    (box @Leg @'[MF, BB] @'[AB] (Backward First))
-    (box @Leg @'[MG, CB] @'[BB] (Backward Second))
+  unId $
+    composePasses @_ @(Wires '[AF]) @(Wires '[BF]) @(Wires '[CF]) @(Wires '[AB]) @(Wires '[BB]) @(Wires '[CB])
+      @(Wires '[MF])
+      @(Wires '[MG])
+      (Id (box @Leg @'[AF] @'[BF, MF] (Forward First)))
+      (Id (box @Leg @'[BF] @'[CF, MG] (Forward Second)))
+      (Id (box @Leg @'[MF, BB] @'[AB] (Backward First)))
+      (Id (box @Leg @'[MG, CB] @'[BB] (Backward Second)))
 
 -- This program runs in the symbolic graph and in the writer used to count numerical evaluations.
 composePasses
   :: forall {k} (p :: CAT k) (a :: k) (b :: k) (c :: k) (da :: k) (db :: k) (dc :: k) (m :: k) (n :: k)
-   . (SymMonoidal k, Promonad p, MonoidalProfunctor p, Ob c, Ob dc, Ob m, Ob n)
+   . (SymMonoidal k, Promonad p, Strong Tensor p, Ob c, Ob dc, Ob m, Ob n)
   => p a (b ** m) -> p b (c ** n) -> p (m ** db) da -> p (n ** dc) db -> p (a ** dc) (c ** da)
 composePasses forward1@Objs forward2@Objs backward1@Objs backward2@Objs =
   SMC.proc @(F a :** F dc) @(F c :** F da) \(a, dc) -> SMC.do
-    (b, m) <- lift @(F a) @(F b :** F m) forward1 a
-    (c, n) <- lift @(F b) @(F c :** F n) forward2 b
+    (b, m) <- lift @(F b :** F m) forward1 a
+    (c, n) <- lift @(F c :** F n) forward2 b
     db <- backward2 -< (n, dc)
     da <- backward1 -< (m, db)
     (c, da)
@@ -199,7 +204,7 @@ sine :: Number ~> Number
 sine = opticLegs @Double (\x -> (cos x, sin x)) (uncurry (*))
 
 parallel :: Number ** Number ~> Number ** Number
-parallel = toSMC @(F Number :** F Number) \(x, y) -> (square -< x, sine -< y)
+parallel = SMC.toSMC @(F Number :** F Number) \(x, y) -> (square -< x, sine -< y)
 
 -- Keep both branches visible in the SMC example.
 {- HLINT ignore parallel "Use bimap" -}
@@ -364,7 +369,7 @@ test =
     , testProperty "multi-output primitive supplies an SMC tuple pattern" $ do
         let duplicate :: Number ~> Number ** Number
             duplicate = opticLegs @() (\x -> ((), (x, x))) (\((), (dx, dy)) -> dx + dy)
-            program = toSMC @(F Number) \x -> SMC.do
+            program = SMC.toSMC @(F Number) \x -> SMC.do
               (u, v) <- duplicate -< x
               a <- square -< u
               b <- sine -< v

@@ -58,7 +58,7 @@ match (Op x) (Op y) | x == y = sameType
 match _ _ = Nothing
 
 type K = Forms Op
-type D = DUPLOID (Pole K)
+type D = DUPLOID (Pole @K)
 type V = P (Fm A) :: D
 type C = N (OP (Fm A)) :: D
 

@@ -18,7 +18,8 @@ import Proarrow.Category.Monoidal
   )
 import Proarrow.Category.Monoidal.Closed (Closed (..))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), arr, obj, type (+->))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Limit.BinaryProduct ((&&&))
@@ -73,11 +74,17 @@ deriving newtype instance (Profunctor p, Monoidal k, Ob (s :: k)) => Profunctor 
 deriving newtype instance (Representable p, Ob (s :: k), SymMonoidal k, Closed k) => Representable (StateT s p)
 deriving newtype instance (Corepresentable p, Ob (s :: k), Monoidal k, CompactClosed k) => Corepresentable (StateT s p)
 
+instance (Ob (s :: k), SymMonoidal k, Freyd (p :: k +-> k)) => PremonoidalProfunctor (StateT s p)
+instance (Ob (s :: k), SymMonoidal k, Freyd (p :: k +-> k)) => Freyd (StateT s p)
+
 instance (Strong Tensor p, Ob (s :: k), SymMonoidal k) => Strong Tensor (StateT s p) where
   act @a (StateT p) = StateT (act @Tensor @_ @a p)
 
-instance (Ob (s :: k), Monoidal k, Strong Tensor p, Promonad p) => Promonad (StateT s p) where
-  id @a = withOb2 @k @s @a $ StateT (Reader id :.: act @Tensor @p @s (id @p @a) :.: Writer id)
+instance (Strong RightTensor p, Ob (s :: k), Monoidal k) => Strong RightTensor (StateT s p) where
+  act @(R a) (StateT p) = StateT (act @RightTensor @_ @(R a) p)
+
+instance (Ob (s :: k), Monoidal k, Promonad p) => Promonad (StateT s p) where
+  id @a = withOb2 @k @s @a $ StateT (Reader id :.: id @p @(s ** a) :.: Writer id)
   StateT (r1 :.: p1 :.: w1) . StateT (r2 :.: p2 :.: w2) = StateT (r2 :.: (p1 . arr (Adj.counit (w2 :.: r1)) . p2) :.: w1)
 
 instance (Monoidal k, Ob s) => Functor (StateT s :: k +-> k -> k +-> k) where
