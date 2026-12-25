@@ -5,47 +5,58 @@
 module Proarrow.Tools.SMC.Internal.Pattern where
 
 import Data.Kind (Constraint, Type)
-import Data.Type.Equality (type (~~))
 import GHC.TypeNats (Nat, type (+))
-import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
+import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Chirality (Chirality (..))
 import Proarrow.Category.Monoidal.Dialogue (Pole)
-import Proarrow.Category.Monoidal.Strength (Strong (..))
-import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), arr, type (+->))
+import Proarrow.Category.Monoidal.Rev (RightTensor)
+import Proarrow.Category.Monoidal.Strength (Strong, first', second')
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), arr)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Restricted
   ( Plain
-  , Restricted
+  , Restricted (..)
   , ViaForget
-  , plain
   , pattern ViaForget
   )
 import Prelude (($), type (~))
 
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
-import Proarrow.Profunctor.Instance.Induced (Induced (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..))
+import Proarrow.Profunctor.Representable (Representable)
 import Proarrow.Tools.SMC.Internal.Context
+import Proarrow.Tools.SMC.Internal.Sequent
 import Proarrow.Tools.SMC.Internal.Syntax
 import Proarrow.Tools.SMC.Internal.Term
 
--- A computation bind needs a negative continuation. First infer the
--- body's formula with ToExpr, then introduce Up only for a value.
-type AsComputation :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv). SYN p s -> SYN p N -> Constraint
-class AsComputation @p a b | a -> b where
-  asComputation :: Expr @p d g a -> Expr @p d g b
+-- Assemble the body before deciding whether it needs a shift. Values
+-- return through Up, stacks resume through Dn, and commands pass through.
+class AsComputation term command | term -> command where
+  asComputation :: term -> command
 
-instance (Corepresentable p, Profunctor vv, b ~ Up a) => AsComputation @p (a :: SYN (p :: Model @c @v cc vv) P) b where
+instance
+  (Corepresentable p, Profunctor vv, b ~ Up a)
+  => AsComputation (Expr @p d g (a :: SYN (p :: Model cc vv) P)) (Expr @p d g (b :: SYN p N))
+  where
   asComputation = give
 
-instance (b ~ a) => AsComputation @p (a :: SYN (p :: Model @c @v cc vv) N) b where
+instance
+  (Representable p, Profunctor cc, a ~ Dn b)
+  => AsComputation (Coexpr @p d g (b :: SYN (p :: Model cc vv) N)) (Coexpr @p d g (a :: SYN p P))
+  where
+  asComputation = receive
+
+instance AsComputation (Judgement p d (g :: Interface p P) (h :: Interface p N)) (Judgement p d g h) where
   asComputation x = x
 
--- Infer the formula before deciding whether to introduce Up.
+type ToComputation p side d t result command =
+  (Assemble p side d t result, AsComputation result command)
+
 toComputation
-  :: forall p t d g b a. (ToExpr t d g a, AsComputation a b) => t -> Expr @p d g b
-toComputation t = asComputation @p @a (toExpr t)
+  :: forall p side d t result command. (ToComputation p side d t result command) => t -> command
+toComputation t = asComputation (assemble @p @side @d t)
 
 -- Both compilers use exactly the same input pattern and return rule.
 type Proc
@@ -61,8 +72,7 @@ type Proc
   , Monoidal k
   , KnownObj a
   , Match 0 a t h '[]
-  , ToExpr body (Next 0 t) h result
-  , AsComputation result neg
+  , ToComputation (ViaForget p) P (Next 0 t) body result (Expr @(ViaForget p) (Next 0 t) h (neg :: SYN (ViaForget p) N))
   , C neg ~ V b
   )
 
@@ -86,7 +96,7 @@ proc
   => (t -> body)
   -> p (V a) (V b)
 proc k =
-  case runExpr @(ViaForget p) @a @neg (toComputation @(ViaForget p) . k) of
+  case runExpr @(ViaForget p) @a @neg (toComputation @(ViaForget p) @P @(Next 0 t) . k) of
     ViaForget f -> f
 
 -- | Compile a positive input pattern and a polarised body. A positive
@@ -95,11 +105,11 @@ proc k =
 {-# INLINE runExpr #-}
 runExpr
   :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) (a :: SYN p P) (b :: SYN p s) t h body
-   . (Monoidal v, KnownObj a, Profunctor (Arrow p P s), Match 0 a t h '[], ToExpr body (Next 0 t) h b)
+   . (Monoidal v, KnownObj a, IsArrow (Arrow p P s), Profunctor (Arrow p P s), Match 0 a t h '[], ToExpr body (Next 0 t) h b)
   => (t -> body)
-  -> Arrow p P s (V a) (Interp b)
+  -> Native (Arrow p P s) (V a) (Interp b)
 runExpr k =
-  unSequent (muTilde @a (toExpr @p . k) :: Judgement p 0 (Single a) (Single b))
+  unSequent (muTilde @a (assemble @p @P @(Next 0 t) . k) :: Judgement p 0 (Single a) (Single b))
 
 -- | Compile a value morphism with both endpoints embedded by 'F'.
 -- The surrounding morphism type determines both objects. Use 'runExpr'
@@ -111,23 +121,40 @@ runExpr1
   => (t -> body) -> vv a b
 runExpr1 = runExpr @p @(F a) @(F b)
 
--- | Compile a positive input and result to a base arrow. Only operations
--- that use dialogue structure require it.
--- Equivalent to @unId . runExpr \@(Plain Pole) \@a \@b@.
+-- | Compile a positive input and result to a base arrow.
+-- Equivalent to @unId . runExpr \@(Plain Id) \@a \@b@.
 {-# INLINE toSMC #-}
 toSMC
   :: forall {k} (a :: POS k) (b :: POS k) t h body
    . (Monoidal k, KnownObj a, Match 0 a t h '[], ToExpr body (Next 0 t) h b)
   => (t -> body) -> V a ~> V b
-toSMC k = unId (runExpr @(Plain Pole) @a @b k)
+toSMC k = unId (runExpr @(Plain Id) @a @b k)
 
 -- | 'toSMC' with both endpoints embedded by 'F'.
 {-# INLINE toSMC1 #-}
 toSMC1
   :: forall {k} (a :: k) b t h body
-   . (Monoidal k, Ob a, Match @(Plain Pole) 0 (F a) t h '[], ToExpr @(Plain Pole) body (Next 0 t) h (F b))
+   . (Monoidal k, Ob a, Match @(Plain Id) 0 (F a) t h '[], ToExpr @(Plain Id) body (Next 0 t) h (F b))
   => (t -> body) -> a ~> b
 toSMC1 = toSMC @(F a) @(F b)
+
+-- | Compile a positive input and result to a base arrow. Only operations
+-- that use dialogue structure require it.
+-- Equivalent to @unId . runExpr \@(Plain Pole) \@a \@b@.
+{-# INLINE toPole #-}
+toPole
+  :: forall {k} (a :: DialogueForm k P) (b :: DialogueForm k P) t h body
+   . (Monoidal k, KnownObj a, Match 0 a t h '[], ToExpr body (Next 0 t) h b)
+  => (t -> body) -> V a ~> V b
+toPole k = unId (runExpr @(Plain Pole) @a @b k)
+
+-- | 'toPole' with both endpoints embedded by 'F'.
+{-# INLINE toPole1 #-}
+toPole1
+  :: forall {k} (a :: k) b t h body
+   . (Monoidal k, Ob a, Match @(Plain Pole) 0 (F a) t h '[], ToExpr @(Plain Pole) body (Next 0 t) h (F b))
+  => (t -> body) -> a ~> b
+toPole1 = toPole @(F a) @(F b)
 
 -- | Bind an output pattern and interpret a coexpression. A positive
 -- input gives a command and a negative input gives a stack arrow.
@@ -137,84 +164,18 @@ runCoexpr
   :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) (a :: SYN p s) (b :: SYN p N) t h body
    . ( Monoidal c
      , KnownObj b
+     , IsArrow (Arrow p s N)
      , Profunctor (Arrow p s N)
      , Match 0 b t h '[]
      , Assemble p N (Next 0 t) body (Coexpr @p (Next 0 t) h a)
      )
   => (t -> body)
-  -> Arrow p s N (Interp a) (C b)
+  -> Native (Arrow p s N) (Interp a) (C b)
 runCoexpr k =
   unSequent (mu @b (assemble @p @N @(Next 0 t) . k) :: Judgement p 0 (Single a) (Single b))
 
-infixr 2 -<
-
--- The input and result agree on the interpretation. Assemble the
--- arguments once, then choose the arrow from the model of the result.
-type ApplyArrow
-  :: forall {c} {v} {j} {hh} {ii} {q :: Model @j @v ii hh} {s}. (c +-> v) -> c -> SYN q P -> SYN q s -> Constraint
-class ApplyArrow (p :: c +-> v) (y :: c) (b :: SYN (q :: Model @j @v ii hh) P) (r :: SYN q s) where
-  applyArrow :: forall (a :: SYN q P) d g e. p (V a) y -> Expr e g a -> Expr d g r
-
-instance
-  (p ~ Hom k, CategoryOf k, y ~ V b, r ~~ b)
-  => ApplyArrow (p :: CAT k) y (b :: POS k) r
-  where
-  applyArrow f (Sequent u) = Sequent (rmap f u)
-
--- An explicitly wrapped arrow is already in the identity promonad.
-instance
-  {-# INCOHERENT #-}
-  (CategoryOf k, y ~ V b, r ~~ Up b)
-  => ApplyArrow (Id :: CAT k) y (b :: SYN (ViaForget Id) P) r
-  where
-  applyArrow @a f = liftExpr @(Up b) @a (ViaForget f)
-
-instance
-  {-# OVERLAPPING #-}
-  (CategoryOf k, p ~~ Hom k, y ~~ V b, r ~~ Up b)
-  => ApplyArrow p y (b :: SYN (ViaForget (Id :: CAT k)) P) r
-  where
-  applyArrow @a f = liftExpr @(Up b) @a (ViaForget (Id f))
-
-instance
-  {-# INCOHERENT #-}
-  (Promonad p, q ~~ p, y ~~ V b, r ~~ Up b)
-  => ApplyArrow q y (b :: SYN (ViaForget p) P) r
-  where
-  applyArrow @a f = liftExpr @(Up b) @a (ViaForget f)
-
-instance
-  (Corepresentable p, y ~ (p %% V b), r ~~ Up b)
-  => ApplyArrow p y (b :: SYN (Plain p) P) r
-  where
-  applyArrow @a f = liftExpr @(Up b) @a (plain f)
-
--- A closed action has no input variable to identify the model.
-type ClosedAction :: forall {c} {v} {j} {hh} {ii}. Type -> (c +-> v) -> Model @j @v ii hh -> Constraint
-type family ClosedAction t p q where
-  ClosedAction () (p :: CAT k) q = (q ~~ ViaForget p)
-  ClosedAction t p q = ()
-
--- | Specify the positive formula returned by an arrow. For example,
--- @lift \@(F b :** F c) f x@ exposes both factors of a tensor.
--- 'liftExpr' specifies the whole result, including its polarity.
-{-# INLINE lift #-}
-lift
-  :: forall {c} {v} {j} {hh} {ii} {q :: Model @j @v ii hh} (b :: SYN q P) (p :: c +-> v) x y t r d g e (a :: SYN q P)
-   . (ClosedAction t p q, ToExpr @q t e g a, x ~ V a, ApplyArrow p y b r)
-  => p x y -> t -> Expr @q d g r
-lift f t = applyArrow @p @y @b @r @a f (toExpr @q @t @e @g @a t)
-
--- | @f -< x@ is @lift \@(F _) f x@. Disable @Arrows@ to use this syntax.
-{-# INLINE (-<) #-}
-(-<)
-  :: forall {c} {v} (p :: c +-> v) x y t {j} {hh} {ii} {q :: Model @j @v ii hh} {b} r d g e (a :: SYN q P)
-   . (ClosedAction t p q, ToExpr @q t e g a, x ~ V a, ApplyArrow p y (F b :: SYN q P) r)
-  => p x y -> t -> Expr @q d g r
-(-<) = lift @(F b :: SYN q P) @p @x @y @t @r @d @g @e @a
-
 -- | The identity morphism, named as in Haskell's arrow notation.
--- An alias for 'Proarrow.Core.id'; @returnA -< x@ embeds the input by 'F'.
+-- An alias for 'Proarrow.Core.id'; @returnA -< x@ returns a computation of type @Up (F _)@.
 {-# INLINE returnA #-}
 returnA :: (Promonad p, Ob a) => p a a
 returnA = id
@@ -248,7 +209,7 @@ boundSequent
   -> Arrow p P s (Env r ** V a) (ObjectOf delta)
 boundSequent body =
   let (vars, wiring) = patternWiring @p @d @a @t @h @r
-  in lmap wiring (unSequent (body vars))
+  in case body vars of Judged f -> lmap wiring f
 
 {-# INLINE muTilde #-}
 muTilde
@@ -258,7 +219,18 @@ muTilde
   -> Judgement p depth (Focused a h) e
 muTilde body =
   let f = boundSequent @p @depth @h @a @e @t @hs body
-  in Sequent (ctxCase @p @h (withSynOb @p @a (lmap leftUnitorInv f)) f)
+  in Judged (ctxCase @p @h (withSynOb @p @a (lmap leftUnitorInv f)) f)
+
+-- Expose the bound outputs on the left of the captured outputs.
+{-# INLINE boundCosequent #-}
+boundCosequent
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) d r b (g :: Interface p s) t h
+   . (Match d b t h r, Profunctor (Arrow p s N))
+  => (t -> Judgement p (Next d t) g (Open h))
+  -> Arrow p s N (ObjectOf g) (C b ** Env r)
+boundCosequent body =
+  let (stacks, wiring) = patternWiring @p @d @b @t @h @r
+  in case body stacks of Judged f -> rmap wiring f
 
 -- | Abstract a stack pattern over an open output context. The body
 -- can still use its value inputs and any other outputs in scope.
@@ -269,9 +241,8 @@ mu
   => (t -> Judgement p (Next depth t) g (Open ds))
   -> Judgement p depth g (Focused b d)
 mu body =
-  let (stacks, wiring) = patternWiring @p @depth @b @t @ds @d
-      f = rmap wiring (unSequent (body stacks))
-  in Sequent (ctxCase @p @d (withSynOb @p @b (rmap rightUnitor f)) f)
+  let f = boundCosequent @p @depth @d @b @g @t @ds body
+  in Judged (ctxCase @p @d (withSynOb @p @b (rmap rightUnitor f)) f)
 
 -- A pair pattern must wait for the focus formula before choosing
 -- between a tensor and an embedded pair. Otherwise the single-port
@@ -395,7 +366,17 @@ boundExpr
   => (t -> body)
   -> Arrow p P s (Env r ** V a) (Interp b)
 boundExpr body =
-  boundSequent @p @d @r @a @(Single b) @t @h (toExpr @p . body)
+  boundSequent @p @d @r @a @(Single b) @t @h (assemble @p @P @(Next d t) . body)
+
+-- Collect the bound outputs before the captured outputs.
+{-# INLINE boundCoexpr #-}
+boundCoexpr
+  :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv) d r b (a :: SYN p s) t h body
+   . (Match d b t h r, Profunctor (Arrow p s N), Assemble p N (Next d t) body (Coexpr @p (Next d t) h a))
+  => (t -> body)
+  -> Arrow p s N (Interp a) (C b ** Env r)
+boundCoexpr body =
+  boundCosequent @p @d @r @b @(Single a) @t @h (assemble @p @N @(Next d t) . body)
 
 -- Polarised sequencing
 
@@ -407,7 +388,18 @@ thenClosed m k = rmap (coindex k) m
 -- The result may be any negative object, including a command.
 {-# INLINE thenOpen #-}
 thenOpen
-  :: forall {v} {c} (p :: c +-> v) x a g b
-   . (Corepresentable p, Strong Tensor (Induced p), Ob x, Ob a)
-  => p g (p %% a) -> p (x ** a) b -> p (x ** g) b
-thenOpen m = thenClosed (unInduced (act @Tensor @(Induced p) @x (Induced @a m)))
+  :: forall {v} {c} {vv} {cc} (p :: Model @c @v cc vv) x a g b
+   . (Corepresentable p, Strong Tensor (Restricted (Induced p)), Ob x)
+  => Restricted (Induced p) g a -> Restricted p (x ** a) b -> Restricted p (x ** g) b
+thenOpen m (Restricted k) = case second' @x m of
+  Restricted (Induced f) -> Restricted (thenClosed f k)
+
+-- | Feed the first output to a suspended input, carrying the others on the right.
+-- After carrying the outputs, sequencing is exactly thenClosed in Op p.
+{-# INLINE beforeOpen #-}
+beforeOpen
+  :: forall {v} {c} {vv} {cc} (p :: Model @c @v cc vv) y b delta a
+   . (Representable p, Strong RightTensor (Restricted (Coinduced p)), Ob y)
+  => Restricted p a (b ** y) -> Restricted (Coinduced p) b delta -> Restricted p a (delta ** y)
+beforeOpen (Restricted m) k = case first' @y k of
+  Restricted (Coinduced f) -> Restricted (unOp (thenClosed (Op f) (Op m)))

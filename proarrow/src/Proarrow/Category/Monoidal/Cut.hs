@@ -6,6 +6,8 @@
 module Proarrow.Category.Monoidal.Cut
   ( PositiveCut (..)
   , NegativeCut (..)
+  , CutUp
+  , CutDn
   , UpAt
   , DnAt
   , PositiveAction (..)
@@ -36,10 +38,48 @@ import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, 
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
-import Proarrow.Profunctor.Instance.Restricted (OnC (..), OnV (..), Restricted (..), Stacks, Values)
+import Proarrow.Profunctor.Instance.Restricted
+  ( Plain
+  , Restricted
+  , ViaForget
+  , ViaFree
+  , plain
+  , unPlain
+  , pattern ViaForget
+  , pattern ViaFree
+  )
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 import Proarrow.Tools.Laws (ProEquation, ProLaw (..), ProLaws (..), (=:=))
 import Prelude (Applicative, String, fst, ($), (<$>))
+
+-- | Object shifts for the two cut identities. They need not represent
+-- the profunctor on the categories where the residual tensors live.
+type CutUp :: forall {c} {v}. (c +-> v) -> v -> c
+type family CutUp p a
+
+type CutDn :: forall {c} {v}. (c +-> v) -> c -> v
+type family CutDn p b
+
+-- | Connect a returned value to a value input. Cutting against 'var'
+-- on either side is the identity up to unitors.
+type PositiveCut :: forall {c} {v}. (c +-> v) -> Constraint
+class (Profunctor p, Monoidal v, Monoidal c) => PositiveCut (p :: c +-> v) where
+  var :: forall a. (Ob a) => p a (CutUp p a)
+  cutP
+    :: forall a x y z w
+     . (Ob a, Ob x, Ob y, Ob z, Ob w)
+    => p x (CutUp p a ** y) -> p (z ** a) w -> p (z ** x) (w ** y)
+
+-- | Connect a computation to a suspended input. Cutting against 'covar'
+-- on either side is the identity up to unitors. Negative then positive
+-- cuts associate along a chain.
+type NegativeCut :: forall {c} {v}. (c +-> v) -> Constraint
+class (Profunctor p, Monoidal v, Monoidal c) => NegativeCut (p :: c +-> v) where
+  covar :: forall b. (Ob b) => p (CutDn p b) b
+  cutN
+    :: forall b x y z w
+     . (Ob b, Ob x, Ob y, Ob z, Ob w)
+    => p x (b ** y) -> p (z ** CutDn p b) w -> p (z ** x) (w ** y)
 
 -- | Shift at the original profunctor, then strip the object wrapper.
 -- Shifting at 'Restricted' itself would also shift through an endpoint.
@@ -48,52 +88,33 @@ type UpAt p a = UN KL (p %% KL a)
 -- | The input object of a suspended computation, in the value base.
 type DnAt p b = UN KL (p % KL b)
 
--- | Connect a returned value to a value input. All tensors are in the
--- base categories. The identity is @Restricted corepUniv@. With
--- no residual ports cut agrees with @rmap (coindex g) f@ inside @p@.
-type PositiveCut :: forall {j} {k} {v :: CAT j} {c :: CAT k}. (KLEISLI c +-> KLEISLI v) -> Constraint
-class
-  (Corepresentable p, Promonad v, Promonad c, Monoidal j, Monoidal k) =>
-  PositiveCut (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))
-  where
-  cutP
-    :: forall a x y z w
-     . (Ob a, Ob x, Ob y, Ob z, Ob w)
-    => Restricted p x (UpAt p a ** y) -> Restricted p (z ** a) w -> Restricted p (z ** x) (w ** y)
+type instance CutUp (Restricted p) a = UpAt p a
+type instance CutDn (Restricted p) b = DnAt p b
 
--- | Connect a computation to a suspended input. The identity is
--- @Restricted repUniv@. With no residual ports cut agrees with
--- @lmap (index f) g@ inside @p@. Negative then positive cuts associate.
-type NegativeCut :: forall {j} {k} {v :: CAT j} {c :: CAT k}. (KLEISLI c +-> KLEISLI v) -> Constraint
-class
-  (Representable p, Promonad v, Promonad c, Monoidal j, Monoidal k) =>
-  NegativeCut (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))
-  where
-  cutN
-    :: forall b x y z w
-     . (Ob b, Ob x, Ob y, Ob z, Ob w)
-    => Restricted p x (b ** y) -> Restricted p (z ** DnAt p b) w -> Restricted p (z ** x) (w ** y)
-
-instance (Freyd (q :: CAT k)) => PositiveCut (OnV (KleisliForget q)) where
-  cutP @a @_ @y @z (Restricted (OnV (KleisliForget f))) (Restricted (OnV (KleisliForget g))) =
-    Restricted (OnV (KleisliForget (orderedCut @q @a @y @z f g)))
-instance (Freyd (q :: CAT k)) => NegativeCut (OnC (KleisliFree q)) where
-  cutN @b @_ @y @z (Restricted (OnC (KleisliFree f))) (Restricted (OnC (KleisliFree g))) =
-    Restricted (OnC (KleisliFree (orderedCut @q @b @y @z f g)))
+instance (Freyd (q :: CAT k)) => PositiveCut (Restricted (ViaForget q)) where
+  var = ViaForget id
+  cutP @a @_ @y @z (ViaForget f) (ViaForget g) =
+    ViaForget (orderedCut @q @a @y @z f g)
+instance (Freyd (q :: CAT k)) => NegativeCut (Restricted (ViaFree q)) where
+  covar = ViaFree id
+  cutN @b @_ @y @z (ViaFree f) (ViaFree g) =
+    ViaFree (orderedCut @q @b @y @z f g)
 
 -- Ordinary endpoints already have structural tensors on both sides.
 instance
   (Monoidal v, Monoidal c, PositiveAction RightTensor (p :: c +-> v))
-  => PositiveCut (OnV (OnC p))
+  => PositiveCut (Restricted (Plain p))
   where
-  cutP @a @x @y @z @w (Restricted (OnV (OnC f))) (Restricted (OnV (OnC g))) =
-    Restricted (OnV (OnC (cutWithP @RightTensor @p @a @x @y @z @w f g)))
+  var = plain corepUniv
+  cutP @a @x @y @z @w f g =
+    plain (cutWithP @RightTensor @p @a @x @y @z @w (unPlain f) (unPlain g))
 instance
   (Monoidal v, Monoidal c, NegativeAction Tensor (p :: c +-> v))
-  => NegativeCut (OnV (OnC p))
+  => NegativeCut (Restricted (Plain p))
   where
-  cutN @b @x @y @z @w (Restricted (OnV (OnC f))) (Restricted (OnV (OnC g))) =
-    Restricted (OnV (OnC (cutWithN @Tensor @p @b @x @y @z @w f g)))
+  covar = plain repUniv
+  cutN @b @x @y @z @w f g =
+    plain (cutWithN @Tensor @p @b @x @y @z @w (unPlain f) (unPlain g))
 
 -- | Cut at a value object @a@. The residual output acts on the right.
 -- Its maps must be natural across the consumer. Use 'RightTensor' for
@@ -153,16 +174,14 @@ orderedCut
   => p x (a ** y) -> p (z ** a) w -> p (z ** x) (w ** y)
 orderedCut f g = first' @y g . rmap (associatorInv @k @z @a @y) (second' @z f)
 
--- Adapt the action-based SMC interface at its single Kleisli endpoint.
+-- Both presentations use the same order of effects.
 instance (Freyd p) => PositiveAction (FreydRight p) (KleisliForget p) where
-  cutWithP @a @x @y @z @w f g =
-    case cutP @(Values (KleisliForget p)) @a @x @y @z @(UN KL w) (Restricted (OnV f)) (Restricted (OnV g)) of
-      Restricted (OnV h) -> h
+  cutWithP @a @_ @y @z (KleisliForget f) (KleisliForget g) =
+    KleisliForget (orderedCut @p @a @y @z f g)
 
 instance (Freyd p) => NegativeAction (FreydLeft p) (KleisliFree p) where
-  cutWithN @b @x @y @z @w f g =
-    case cutN @(Stacks (KleisliFree p)) @b @(UN KL x) @y @z @w (Restricted (OnC f)) (Restricted (OnC g)) of
-      Restricted (OnC h) -> h
+  cutWithN @b @_ @y @z (KleisliFree f) (KleisliFree g) =
+    KleisliFree (orderedCut @p @b @y @z f g)
 
 instance (Monoidal k) => PositiveAction RightTensor (Id :: CAT k) where
   cutWithP @a @_ @y @z (Id f) (Id g) = Id (first @y g . associatorInv @k @z @a @y . second @z f)
@@ -233,13 +252,11 @@ newtype CutAt (p :: c +-> v) (a :: v) (b :: c)
 -- The tensor need not determine either factor.
 atP :: forall p a. (PositiveAction RightTensor p, Ob a) => CutAt p a (p %% a)
 atP = CutAt \ @x @y @z @w f g ->
-  case cutP @(Values (Stacks p)) @a @x @y @z @w (Restricted (OnV (OnC f))) (Restricted (OnV (OnC g))) of
-    Restricted (OnV (OnC h)) -> h
+  unPlain (cutP @(Restricted (Plain p)) @a @x @y @z @w (plain f) (plain g))
 
 atN :: forall p b. (NegativeAction Tensor p, Ob b) => CutAt p (p % b) b
 atN = CutAt \ @x @y @z @w f g ->
-  case cutN @(Values (Stacks p)) @b @x @y @z @w (Restricted (OnV (OnC f))) (Restricted (OnV (OnC g))) of
-    Restricted (OnV (OnC h)) -> h
+  unPlain (cutN @(Restricted (Plain p)) @b @x @y @z @w (plain f) (plain g))
 
 -- The laws need commands with connected ports. Draw arbitrary arrows
 -- between their transposes so the middle objects agree by construction.
@@ -295,11 +312,13 @@ instance ProLaws (PositiveAction RightTensor) where
     [ ProLaw "left identity" \ @p @z @w @a _ _ mc ->
         withObCorep @p @a $ withOb2 @_ @z @a $ do
           g <- positive @p @(z ** a) @w mc "g"
-          g =:= rmap rightUnitor (cutWithP @RightTensor @p @a @a @Unit @z @w (rmap rightUnitorInv (corepUniv @p @a)) g)
+          case atP @p @a of
+            CutAt cut -> g =:= rmap rightUnitor (cut @a @Unit @z @w (rmap rightUnitorInv (unPlain (var @(Restricted (Plain p)) @a))) g)
     , ProLaw "right identity" \ @p @x @y @a _ _ mc ->
         withObCorep @p @a $ withOb2 @_ @(p %% a) @y $ do
           f <- positive @p @x @((p %% a) ** y) mc "f"
-          f =:= lmap leftUnitorInv (cutWithP @RightTensor @p @a @x @y @Unit @(p %% a) f (lmap leftUnitor (corepUniv @p @a)))
+          case atP @p @a of
+            CutAt cut -> f =:= lmap leftUnitorInv (cut @x @y @Unit @(p %% a) f (lmap leftUnitor (unPlain (var @(Restricted (Plain p)) @a))))
     , ProLaw "closed composition" \ @p @x @w @a _ _ mc ->
         withObCorep @p @a $ do
           f <- positive @p @x @(p %% a) mc "f"
@@ -338,11 +357,14 @@ instance ProLaws (NegativeAction Tensor) where
     [ ProLaw "left identity" \ @p @z @w @_ @b _ mv _ ->
         withObRep @p @b $ withOb2 @_ @z @(p % b) $ do
           g <- negative @p @(z ** (p % b)) @w mv "g"
-          g =:= rmap rightUnitor (cutWithN @Tensor @p @b @(p % b) @Unit @z @w (rmap rightUnitorInv (repUniv @p @b)) g)
+          case atN @p @b of
+            CutAt cut ->
+              g =:= rmap rightUnitor (cut @(p % b) @Unit @z @w (rmap rightUnitorInv (unPlain (covar @(Restricted (Plain p)) @b))) g)
     , ProLaw "right identity" \ @p @x @y @_ @b _ mv _ ->
         withObRep @p @b $ withOb2 @_ @b @y $ do
           f <- negative @p @x @(b ** y) mv "f"
-          f =:= lmap leftUnitorInv (cutWithN @Tensor @p @b @x @y @Unit @b f (lmap leftUnitor (repUniv @p @b)))
+          case atN @p @b of
+            CutAt cut -> f =:= lmap leftUnitorInv (cut @x @y @Unit @b f (lmap leftUnitor (unPlain (covar @(Restricted (Plain p)) @b))))
     , ProLaw "closed composition" \ @p @x @w @_ @b _ mv _ ->
         withObRep @p @b $ do
           f <- negative @p @x @b mv "f"

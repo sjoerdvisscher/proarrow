@@ -58,7 +58,8 @@ import Proarrow.Category.Instance.Simulator (SIMULATOR (..), Simulator (..), run
 import Proarrow.Category.Instance.Unit ()
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Costrong (..), trace)
 import Proarrow.Core (CAT, CategoryOf (..), Is, Profunctor (..), Promonad (..), UN, dimapDefault, type (+->))
 import Proarrow.Functor (FunctorForRep (..))
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
@@ -200,6 +201,9 @@ instance (KnownWires a) => Comonoid a where
   comult = Circuit \a -> pure (BPair a a)
 instance (KnownWires a) => CocommutativeComonoid a
 instance CopyDiscard Wires
+instance Costrong RightTensor Circuit where
+  coact @(R u) = trace @Circuit @u
+
 instance Costrong Tensor Circuit where
   coact @a (Circuit f) = Circuit \x -> do
     feedback <- freshBundle Input (shape @a)

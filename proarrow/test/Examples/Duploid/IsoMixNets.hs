@@ -21,7 +21,7 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), tripleNeg)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Core (Ob, Promonad (..))
 import Proarrow.Testing (check)
-import Proarrow.Tools.SMC (Receiver, SYN ((:**)), cont, cut, toSMC, type F)
+import Proarrow.Tools.SMC (Receiver, SYN ((:**)), cont, cut, toPole, type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Proarrow.Tools.SMC.Examples (combineDualT)
 import Test.Tasty (TestTree, testGroup)
@@ -379,7 +379,7 @@ test =
                 (applyDual @Syntax @(Block ** Block) . associator)
             hidden = invoke . (w ** id) . leftUnitorInv
             separated = curryDual @Syntax @Unit @Block (dualUnitInv . e . leftUnitor) . e
-            crossed = toSMC @(Receiver (F X) :** F X) @(Receiver (Receiver (F X) :** F X)) \(k, x) ->
+            crossed = toPole @(Receiver (F X) :** F X) @(Receiver (Receiver (F X) :** F X)) \(k, x) ->
               SMC.thunk
                 ( cont \(h, y) -> SMC.do
                     cut (SMC.force h) x

@@ -23,12 +23,12 @@
 --
 -- @
 -- game = toSMC \@I \\() -> SMC.do
---   a <- choose "Alice" [Cooperate, Defect] -< SMC.unit
---   b <- choose "Bob" [Cooperate, Defect] -< SMC.unit
---   finish (\\(a, b) -> (alicePayoff a b, bobPayoff a b)) -< (a, b)
+--   a <- choose "Alice" [Cooperate, Defect] -$ SMC.unit
+--   b <- choose "Bob" [Cooperate, Defect] -$ SMC.unit
+--   finish (\\(a, b) -> (alicePayoff a b, bobPayoff a b)) -$ (a, b)
 -- @
 --
--- Use @OverloadedLists@ and @QualifiedDo@, import @toSMC@, 'I' (through @SYN (I)@) and @(-<)@
+-- Use @OverloadedLists@ and @QualifiedDo@, import @toSMC@, 'I' (through @SYN (I)@) and @(-$)@
 -- from "Proarrow.Tools.SMC", and import that module qualified as @SMC@.
 -- The payoff lambda receives ordinary Haskell values, so it can freely reuse
 -- them. At the SMC level, use 'observe' when a later decision observes an
@@ -100,10 +100,10 @@ import Proarrow.Category.Instance.OpenGame
   )
 import Proarrow.Category.Instance.OpenGame qualified as Generic
 import Proarrow.Category.Monoidal.Strictified (Fold)
-import Proarrow.Core (CAT, CategoryOf (..))
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor, Promonad)
 import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
-import Proarrow.Tools.SMC (Expr, SYN ((:**)), Values, liftExpr, type F)
+import Proarrow.Tools.SMC (Expr, Model, SYN ((:**)), liftExpr, type F)
 
 type GAME = Generic.GAME Type
 
@@ -209,7 +209,7 @@ decision name xs actions@(fallback :| _) = OpenGame policies (\policy -> Strateg
 choose :: (Ord y, Show y) => String -> NonEmpty y -> Game (G () ()) (G y Payoff)
 choose name = decide name [()]
 
--- | A decision as a categorical 'Game', ready for SMC's @(-<)@.
+-- | A decision as a categorical 'Game', ready for SMC's @(-$)@.
 -- Supply complete finite observation and action domains, as for 'decision'.
 decide :: (Ord x, Show x, Ord y, Show y) => String -> NonEmpty x -> NonEmpty y -> Game (G x ()) (G y Payoff)
 decide name xs ys = Game (decision name xs ys)
@@ -232,14 +232,15 @@ finish f = Game (fromLens (lens (P.const ()) (\(x, ()) -> f x)))
 --
 -- @
 -- (retained, seen) <- observe action
--- response <- decide "Follower" observations actions -< seen
--- payoffs jointReturns -< (retained, response)
+-- response <- decide "Follower" observations actions -$ seen
+-- payoffs jointReturns -$ (retained, response)
 -- @
 --
 -- This is explicit observation sharing, not a global copying or feedback
 -- structure on games. Both returned wires must be used by the SMC program.
 observe
-  :: forall {p} x s d g d'
-   . Expr @(Values p) d g (F (G x s))
+  :: forall {cc} {vv} {p :: Model cc (vv :: CAT GAME)} x s d g d'
+   . (Profunctor p, Promonad vv)
+  => Expr @p d g (F (G x s))
   -> Expr d' g (F (G x s) :** F (G x ()))
 observe value = liftExpr @(F (G x s) :** F (G x ())) (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s)))) value

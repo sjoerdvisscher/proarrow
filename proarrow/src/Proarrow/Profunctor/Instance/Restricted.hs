@@ -4,11 +4,14 @@
 module Proarrow.Profunctor.Instance.Restricted where
 
 import Proarrow.Category.Instance.Kleisli (KLEISLI (KL), Kleisli (..), KleisliForget (..), KleisliFree (..), arr)
-import Proarrow.Category.Monoidal.Strength (PremonoidalProfunctor (..))
-import Proarrow.Core (CAT, Profunctor (..), Promonad (..), UN, type (+->), type (:~>))
+import Proarrow.Category.Instance.Prof (Prof (..))
+import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor (..))
+import Proarrow.Core (CAT, Profunctor (..), Promonad (..), UN, lmap, rmap, type (+->), type (:~>))
+import Proarrow.Functor (Functor (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 import Proarrow.Promonad (Comonad, Monad)
 
@@ -45,79 +48,92 @@ fromComposition (KleisliForget l :.: f :.: KleisliFree r) = Restricted (dimap (K
 toComposition :: (Promonad v, Promonad c, Profunctor p) => Restricted p :~> (KleisliForget v :.: p :.: KleisliFree c)
 toComposition (Restricted f) = (KleisliForget id :.: f :.: KleisliFree id) \\ f
 
--- | Present the input category of @p@ as the Kleisli category of 'Id'.
-type Values (p :: c +-> v) = OnV p
+-- | Left adjoint to 'Restricted' between the two categories of profunctors.
+type Extend v c p = KleisliFree v :.: p :.: KleisliForget c
 
-type OnV :: forall {v} {c}. (c +-> v) -> c +-> KLEISLI (Id :: CAT v)
-data OnV p a b where
-  OnV :: p a b -> OnV p (KL a) b
-instance (Profunctor (p :: c +-> v)) => Profunctor (OnV p) where
-  dimap (Kleisli (Id f)) g (OnV h) = OnV (dimap f g h)
-  r \\ OnV h = r \\ h
-instance (Representable (p :: c +-> v)) => Representable (OnV p) where
-  type OnV p % b = KL (p % b)
-  index (OnV f) = Kleisli (Id (index f))
-  repUniv = OnV repUniv
-instance (Corepresentable (p :: c +-> v)) => Corepresentable (OnV p) where
-  type OnV p %% a = p %% UN KL a
-  coindex (OnV f) = coindex f
-  corepUniv = OnV corepUniv
+instance (Promonad v, Promonad c) => Functor (Restricted :: (KLEISLI c +-> KLEISLI v) -> k +-> j) where
+  map (Prof h) = Prof \(Restricted f) -> Restricted (h f)
 
--- | Dually, present the output category as the Kleisli category of 'Id'.
-type Stacks (p :: c +-> v) = OnC p
+instance (Promonad v, Promonad c) => Corepresentable (Star (Restricted :: (KLEISLI c +-> KLEISLI v) -> k +-> j)) where
+  type Star (Restricted :: (KLEISLI c +-> KLEISLI v) -> k +-> j) %% p = Extend v c p
+  coindex (Star (Prof h)) = Prof \(KleisliFree l :.: f :.: KleisliForget r) -> dimap (Kleisli l) (Kleisli r) (unRestricted (h f))
+  corepUniv = Star (Prof \f -> Restricted (KleisliFree id :.: f :.: KleisliForget id) \\ f)
 
-type OnC :: forall {c} {v}. (c +-> v) -> KLEISLI (Id :: CAT c) +-> v
-data OnC p a b where
-  OnC :: p a b -> OnC p a (KL b)
-instance (Profunctor (p :: c +-> v)) => Profunctor (OnC p) where
-  dimap f (Kleisli (Id g)) (OnC h) = OnC (dimap f g h)
-  r \\ OnC h = r \\ h
-instance (Representable (p :: c +-> v)) => Representable (OnC p) where
-  type OnC p % b = p % UN KL b
-  index (OnC f) = index f
-  repUniv = OnC repUniv
-instance (Corepresentable (p :: c +-> v)) => Corepresentable (OnC p) where
-  type OnC p %% a = KL (p %% a)
-  coindex (OnC f) = Kleisli (Id (coindex f))
-  corepUniv = OnC corepUniv
+-- | Present both ordinary categories as Kleisli categories of 'Id'.
+type Plain :: forall {c} {v}. (c +-> v) -> KLEISLI (Id :: CAT c) +-> KLEISLI (Id :: CAT v)
+data Plain p a b where
+  Plain :: p a b -> Plain p (KL a) (KL b)
 
--- | Present two ordinary endpoints using 'Id'.
-type Plain p = Values (Stacks p)
+instance (Profunctor p) => Profunctor (Plain p) where
+  dimap (Kleisli (Id f)) (Kleisli (Id g)) (Plain h) = Plain (dimap f g h)
+  r \\ Plain h = r \\ h
+instance (Representable p) => Representable (Plain p) where
+  type Plain p % KL b = KL (p % b)
+  index (Plain f) = Kleisli (Id (index f))
+  repUniv @(KL b) = Plain (repUniv @p @b)
+instance (Corepresentable p) => Corepresentable (Plain p) where
+  type Plain p %% KL a = KL (p %% a)
+  coindex (Plain f) = Kleisli (Id (coindex f))
+  corepUniv @(KL a) = Plain (corepUniv @p @a)
+instance (PremonoidalProfunctor p) => PremonoidalProfunctor (Plain p) where
+  preone = Plain preone
+  premon (Plain f) (Plain g) = Plain (premon f g)
 
-pattern Plain :: p a b -> Plain p (KL a) (KL b)
-pattern Plain f = OnV (OnC f)
-{-# COMPLETE Plain #-}
-
--- | Embed an ordinary command at two ordinary endpoints.
 plain :: p a b -> Restricted (Plain p) a b
 plain f = Restricted (Plain f)
 
--- | Recover the original command on plain objects.
 unPlain :: Restricted (Plain p) a b -> p a b
 unPlain (Restricted (Plain f)) = f
 
 -- | Ordinary values and Kleisli stacks. This is the model used by @proc@.
-type ViaForget p = Values (KleisliForget p)
+type ViaForget :: forall {k}. forall (p :: CAT k) -> KLEISLI p +-> KLEISLI (Id :: CAT k)
+data ViaForget p a b where
+  MkViaForget :: p a b -> ViaForget p (KL a) (KL b)
 
 pattern ViaForget :: p a b -> Restricted (ViaForget p) a b
-pattern ViaForget f = Restricted (OnV (KleisliForget f))
+pattern ViaForget f = Restricted (MkViaForget f)
 {-# COMPLETE ViaForget #-}
 
+instance (Promonad p) => Profunctor (ViaForget p) where
+  dimap (Kleisli (Id l)) (Kleisli r) (MkViaForget f) = MkViaForget (r . lmap l f)
+  r \\ MkViaForget f = r \\ f
+instance (Promonad p) => Corepresentable (ViaForget p) where
+  type ViaForget p %% KL a = KL a
+  coindex (MkViaForget f) = Kleisli f
+  cotabulate (Kleisli f) = MkViaForget f
+  corepMap (Kleisli (Id f)) = arr f
+instance (Monad p) => Representable (ViaForget p) where
+  type ViaForget p % KL b = KL (p % b)
+  index (MkViaForget f) = Kleisli (Id (index f))
+  repUniv @(KL b) = MkViaForget (repUniv @p @b)
+instance (Freyd p) => PremonoidalProfunctor (ViaForget p) where
+  preone = MkViaForget preone
+  premon (MkViaForget f) (MkViaForget g) = MkViaForget (premon f g)
+
 -- | Kleisli values and ordinary stacks.
-type ViaFree p = Stacks (KleisliFree p)
+type ViaFree :: forall {k}. forall (p :: CAT k) -> KLEISLI (Id :: CAT k) +-> KLEISLI p
+data ViaFree p a b where
+  MkViaFree :: p a b -> ViaFree p (KL a) (KL b)
 
 pattern ViaFree :: p a b -> Restricted (ViaFree p) a b
-pattern ViaFree f = Restricted (OnC (KleisliFree f))
+pattern ViaFree f = Restricted (MkViaFree f)
 {-# COMPLETE ViaFree #-}
 
--- Adding a hom endpoint leaves the order of effects unchanged.
-instance (PremonoidalProfunctor (p :: c +-> v)) => PremonoidalProfunctor (OnV p) where
-  preone = OnV preone
-  premon (OnV f) (OnV g) = OnV (premon f g)
-
-instance (PremonoidalProfunctor (p :: c +-> v)) => PremonoidalProfunctor (OnC p) where
-  preone = OnC preone
-  premon (OnC f) (OnC g) = OnC (premon f g)
+instance (Promonad p) => Profunctor (ViaFree p) where
+  dimap (Kleisli l) (Kleisli (Id r)) (MkViaFree f) = MkViaFree (rmap r f . l)
+  r \\ MkViaFree f = r \\ f
+instance (Promonad p) => Representable (ViaFree p) where
+  type ViaFree p % KL b = KL b
+  index (MkViaFree f) = Kleisli f
+  tabulate (Kleisli f) = MkViaFree f
+  repMap (Kleisli (Id f)) = arr f
+instance (Comonad p) => Corepresentable (ViaFree p) where
+  type ViaFree p %% KL a = KL (p %% a)
+  coindex (MkViaFree f) = Kleisli (Id (coindex f))
+  corepUniv @(KL a) = MkViaFree (corepUniv @p @a)
+instance (Freyd p) => PremonoidalProfunctor (ViaFree p) where
+  preone = MkViaFree preone
+  premon (MkViaFree f) (MkViaFree g) = MkViaFree (premon f g)
 
 instance (Promonad v, Promonad c, PremonoidalProfunctor p) => PremonoidalProfunctor (Restricted (p :: KLEISLI c +-> KLEISLI v)) where
   preone = Restricted preone

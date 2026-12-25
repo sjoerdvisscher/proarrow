@@ -40,6 +40,7 @@ import Proarrow.Tools.SMC
   , Thunk
   , Up
   , applyC
+  , assemble
   , caseOf
   , cont
   , cut
@@ -53,8 +54,7 @@ import Proarrow.Tools.SMC
   , runClosed
   , runExpr
   , thunk
-  , toExpr
-  , (-<)
+  , (-$)
   , type F
   , type G
   , type (:##)
@@ -105,7 +105,7 @@ type Sell = Neg Details :## Up Result
 type Buy = Details :** Receiver Result
 
 seller :: Expr @(Plain Pole) d '[] Sell
-seller = lamC @Details \details -> give (computeByHand -< details)
+seller = lamC @Details \details -> give (computeByHand -$ details)
 
 deal :: Unit ~> Dual (Dual Receipt)
 deal = runClosed @(Plain Pole) @(Up Result) (applyC seller (tea, card))
@@ -121,7 +121,7 @@ type Shop = F Name :** Receiver (F Price)
 type Quote = Neg (F Name) :## Up (F Price)
 
 quoter :: Expr @(Plain Pole) d '[] Quote
-quoter = lamC @(F Name) \name -> give (lookupPrice -< name)
+quoter = lamC @(F Name) \name -> give (lookupPrice -$ name)
 
 ask :: Unit ~> Dual (Dual Price)
 ask = runClosed @(Plain Pole) @(Up (F Price)) (applyC quoter tea)
@@ -141,11 +141,11 @@ choice = cont @Select \x ->
 
 selectBuy :: Unit ~> Dual (Dual Receipt)
 selectBuy = runClosed @(Plain Pole) @(Neg (Receiver Result)) $ cont \r ->
-  cut choice (inl (toExpr @(Plain Pole) (tea, card, r)))
+  cut choice (inl (assemble (tea, card, r)))
 
 selectShop :: Unit ~> Dual (Dual Price)
 selectShop = runClosed @(Plain Pole) @(Neg (Receiver (F Price))) $ cont \r ->
-  cut choice (inr (toExpr @(Plain Pole) (tea, r)))
+  cut choice (inr (assemble (tea, r)))
 
 -- * A broker
 
@@ -157,7 +157,7 @@ type Ports = Thunk Buy :** Receiver Buy
 broker :: Expr @(Plain Pole) 0 '[] (Neg Ports)
 broker = cont \(fromBuyer, toSeller) -> SMC.do
   (name, credit, toBuyer) <- force fromBuyer
-  forward <- thunk (cont \receipt -> cut (force toBuyer) (annotate -< receipt))
+  forward <- thunk (cont \receipt -> cut (force toBuyer) (annotate -$ receipt))
   cut (force toSeller) (name, credit, forward)
 
 brokeredDeal :: Unit ~> Dual (Dual Receipt)
@@ -176,7 +176,7 @@ brokerDirect
   -> p Receipt b
   -> p (Name ** Credit) b
 brokerDirect sell reply = unPlain $ runExpr @(Plain p) @(F Name :** F Credit) @(G b) \(name, credit) -> SMC.do
-  receipt <- sell -< (name, credit)
+  receipt <- liftExpr @(Up Result) (plain sell) (name, credit)
   liftExpr @(G b) (plain (lmap annotate reply)) receipt
 
 order :: Unit ~> Name ** Credit

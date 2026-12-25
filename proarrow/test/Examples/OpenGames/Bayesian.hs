@@ -96,13 +96,13 @@ import Proarrow.Category.Instance.OpenGame
   )
 import Proarrow.Category.Instance.OpenGame qualified as Generic
 import Proarrow.Category.Monoidal.Strictified (Fold)
-import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN)
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor, Promonad (..), UN)
 import Proarrow.Functor qualified as F
 import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Proarrow.Promonad.Pure (WithPure (Pure), liftWithPure, lowerWithPure)
-import Proarrow.Tools.SMC (Expr, SYN ((:**)), Values, liftExpr, type F)
+import Proarrow.Tools.SMC (Expr, Model, SYN ((:**)), liftExpr, type F)
 
 type Stochastic = KLEISLI (WithPure (Star (F.Prelude Distribution)))
 
@@ -343,8 +343,9 @@ finish :: (x -> s) -> Game (G x s) (G () ())
 finish f = Game (fromLens (lens (const ()) (\(x, ()) -> f x)))
 
 observe
-  :: forall {p} x s d g d'
-   . Expr @(Values p) d g (F (G x s))
+  :: forall {cc} {vv} {p :: Model cc (vv :: CAT BAYESIAN)} x s d g d'
+   . (Profunctor p, Promonad vv)
+  => Expr @p d g (F (G x s))
   -> Expr d' g (F (G x s) :** F (G x ()))
 observe value =
   liftExpr @(F (G x s) :** F (G x ()))

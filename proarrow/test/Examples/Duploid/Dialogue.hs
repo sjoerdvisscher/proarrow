@@ -29,7 +29,7 @@ import Proarrow.Profunctor.Instance.Restricted (Plain, pattern Plain)
 import Proarrow.Profunctor.Representable (Representable (..))
 import Proarrow.Tools.SMC (cont, cut, give, thunk)
 import Proarrow.Tools.SMC qualified as S
-import Proarrow.Tools.SMC.Internal.Term (Judgement (..))
+import Proarrow.Tools.SMC.Internal.Sequent (Judgement (..))
 import Prelude (Bool (..), all, not, uncurry, ($), (&&), (==))
 
 -- The two negations change side. Neither applies Dual.
@@ -115,7 +115,7 @@ poleWith = Refl
 polePlus :: S.C @(Plain Pole) (S.Neg a S.:|| S.Neg b) :~: OP (S.V (a S.:&& b))
 polePlus = Refl
 
-poleTerminal :: S.V (S.CoNeg S.Zero :: S.POS k) :~: S.V (S.Top :: S.POS k)
+poleTerminal :: S.V (S.CoNeg S.Zero :: S.DialogueForm k S.P) :~: S.V (S.Top :: S.DialogueForm k S.P)
 poleTerminal = Refl
 
 -- Down (Up Bit) admits computations which are not returned bits.
@@ -149,7 +149,7 @@ relay x = S.runClosed @(Plain Pole) @(S.Up BitP) $ S.doubleNegC $ cont @(S.CoNeg
           (cont @(S.Receiver BitP) @2 \k -> cut (S.force k) v)
           (thunk (cont @BitP @2 \w -> S.cutN (give w) out))
     )
-    (Cps (\() -> x) S.-< S.unit)
+    (Cps (\() -> x) S.-$ S.unitV)
 
 relayChecks :: Bool
 relayChecks = all (\(x, k) -> unCps (relay x) () k == k x) [(x, k) | x <- bits, k <- tables bits]
@@ -165,7 +165,7 @@ effects = [\x k -> t x (k False) (k True) | t <- tables (tables (tables bits))]
 
 -- The wire for a negative result is the representing object of Pole.
 -- This equality concerns the target alone, independently of the source profunctor.
-indexedObject :: forall {k} (b :: S.NEG k). S.V (S.Dn b) :~: (Pole % S.C @(Plain Pole) b)
+indexedObject :: forall {k} (b :: S.DialogueForm k S.N). S.V (S.Dn b) :~: (Pole % S.C @(Plain Pole) b)
 indexedObject = Refl
 
 -- Carry the second input across a computation on the first. Convert
@@ -174,16 +174,16 @@ type Two = BitP S.:** BitP
 type Program = S.V @(Plain Pole) Two ~> S.V @(Plain Pole) (S.Thunk Two)
 
 ordinary :: Effect -> Program
-ordinary f = S.toSMC @Two @(S.Thunk Two) \(x, y) -> thunk S.do
+ordinary f = S.toPole @Two @(S.Thunk Two) \(x, y) -> thunk S.do
   z <- S.liftExpr @(S.Up BitP) (S.plain (tabulate @Pole (Cps f))) x
   give (z, y)
 
 viaPole :: Effect -> Program
-viaPole f = S.toSMC @Two @(S.Thunk Two) \(x, y) ->
+viaPole f = S.toPole @Two @(S.Thunk Two) \(x, y) ->
   thunk
     ( S.do
         z <- S.force (S.liftExpr @(S.Thunk BitP) @BitP (Cps f) x)
-        (z, S.value @(Plain Pole) y)
+        (z, y)
     )
 
 indexedBind :: Bool
@@ -197,13 +197,13 @@ indexedBind = all agrees effects
 
 -- Co-Yoneda on the right. Only Pole has to be representable.
 fromPoleTerm
-  :: forall {j} {k} (b :: S.NEG j) (p :: j +-> k) d g
+  :: forall {j} {k} (b :: S.DialogueForm j S.N) (p :: j +-> k) d g
    . (Dialogue j, Profunctor p)
   => (p :.: Pole) (S.Env @(Plain p) g) (S.C @(Plain Pole) b) -> S.Expr @(Plain p) d g (S.G (Pole % S.C @(Plain Pole) b))
 fromPoleTerm (m :.: k) = Sequent (S.plain (rmap (index k) m))
 
 toPoleTerm
-  :: forall {j} {k} (b :: S.NEG j) (p :: j +-> k) d g
+  :: forall {j} {k} (b :: S.DialogueForm j S.N) (p :: j +-> k) d g
    . (Dialogue j, Ob (S.C @(Plain Pole) b))
   => S.Expr @(Plain p) d g (S.G (Pole % S.C @(Plain Pole) b)) -> (p :.: Pole) (S.Env @(Plain p) g) (S.C @(Plain Pole) b)
 toPoleTerm (Sequent m) = S.unPlain m :.: repUniv

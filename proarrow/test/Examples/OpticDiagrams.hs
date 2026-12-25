@@ -57,7 +57,7 @@ import Proarrow.Profunctor.Representable (Rep (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
 import Proarrow.Tools.Optic (OPTICS, optic, opticLegs, runOptics)
-import Proarrow.Tools.SMC (Receiver, SYN ((:**)), annihilate, create, lift, liftExpr, toSMC1, (**), (-<), type F)
+import Proarrow.Tools.SMC (Receiver, SYN ((:**)), annihilate, create, lift, liftExpr, toSMC1, (**), (-$), (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.Mat ()
 
@@ -117,7 +117,7 @@ encoded = do
 running :: Either String Running
 running = do
   graph <- encoded
-  pure $ SMC.toSMC @(F (Wires '[AF]) :** Receiver (F (Wires '[CB])))
+  pure $ SMC.toPole @(F (Wires '[AF]) :** Receiver (F (Wires '[CB])))
     @(F (Wires '[CF]) :** Receiver (F (Wires '[AB])))
     \(a, dc) -> SMC.do
       (da, da') <- create @(F (Wires '[AB]))
@@ -204,7 +204,7 @@ sine :: Number ~> Number
 sine = opticLegs @Double (\x -> (cos x, sin x)) (uncurry (*))
 
 parallel :: Number ** Number ~> Number ** Number
-parallel = SMC.toSMC @(F Number :** F Number) \(x, y) -> (square -< x, sine -< y)
+parallel = SMC.toSMC @(F Number :** F Number) \(x, y) -> (square -$ x, sine -$ y)
 
 -- Keep both branches visible in the SMC example.
 {- HLINT ignore parallel "Use bimap" -}
@@ -213,7 +213,7 @@ type Logged = KLEISLI (Star (Functor.Prelude ((,) [String])))
 type LoggedWire = Wires '[ '(KL Double, KL Double)] :: OPTICS Logged
 
 loggedProgram :: LoggedWire ~> LoggedWire
-loggedProgram = toSMC1 \x -> g -< f -< x
+loggedProgram = toSMC1 \x -> g -$ f -$ x
   where
     logged :: String -> (a -> b) -> (KL a :: Logged) ~> KL b
     logged name f' = Kleisli (Star (\a -> Functor.Prelude ([name], f' a)))
@@ -222,7 +222,7 @@ loggedProgram = toSMC1 \x -> g -< f -< x
     g = opticLegs @(KL Double) (logged "sin" (\x -> (cos x, sin x))) (logged "sin backward" (uncurry (*)))
 
 derivativeProgram :: Number ~> Number
-derivativeProgram = toSMC1 \x -> sine -< square -< x
+derivativeProgram = toSMC1 \x -> sine -$ square -$ x
 
 reference :: Diff.Diff (Diff.DF '[1]) (Diff.DF '[1])
 reference = Diff.pointwise @1 sin cos . Diff.pointwise @1 (\x -> x * x) (2 *)
@@ -370,9 +370,9 @@ test =
         let duplicate :: Number ~> Number ** Number
             duplicate = opticLegs @() (\x -> ((), (x, x))) (\((), (dx, dy)) -> dx + dy)
             program = SMC.toSMC @(F Number) \x -> SMC.do
-              (u, v) <- duplicate -< x
-              a <- square -< u
-              b <- sine -< v
+              (u, v) <- duplicate -$ x
+              a <- square -$ u
+              b <- sine -$ v
               a ** b
         f <- either testFailed pure (runOptics program)
         let ((y, z), dx) = f (2, (1, 1))

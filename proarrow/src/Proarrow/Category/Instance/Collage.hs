@@ -57,8 +57,7 @@ import Proarrow.Core
 import Proarrow.Functor (FunctorForRep (..))
 import Proarrow.Limit.Terminal (HasTerminalObject (..), terminate')
 import Proarrow.Object (ListOf (..))
-import Proarrow.Optic (iso)
-import Proarrow.Optic.Iso (Iso')
+import Proarrow.Optic (Optic', iso)
 import Proarrow.Profunctor.Instance.Direp (Direp (..))
 
 type COLLAGE :: forall {j} {k}. k +-> j -> Kind
@@ -151,7 +150,7 @@ instance (Profunctor p) => FunctorForRep (InjR p) where
   type InjR p @ a = R a
   fmap = InR
 
-collageUniv :: forall {j} {k} (p :: k +-> j). (Profunctor p) => Iso' p (Direp (InjL p) (InjR p))
+collageUniv :: forall {j} {k} (p :: k +-> j) {c}. (Profunctor p) => Optic' c p (Direp (InjL p) (InjR p))
 collageUniv = iso (Prof \p -> Direp (L2R p) \\ p) (Prof \case Direp (L2R q) -> q)
 
 data family CollageAsCoprod :: COLLAGE (p :: k +-> j) +-> C.COPRODUCT j k

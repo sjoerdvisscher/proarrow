@@ -29,7 +29,7 @@ import Proarrow.Optic.Lens (lens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Promonad.Pure (WithPure (Pure))
 import Proarrow.Testing (check, expect, testEq)
-import Proarrow.Tools.SMC (SYN (I), toSMC, (-<), type F)
+import Proarrow.Tools.SMC (SYN (I), toSMC, (-$), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.OpenGame ()
 
@@ -39,33 +39,33 @@ data Action = Cooperate | Defect deriving (Eq, Ord, Show)
 prisonersDilemma
   :: Game (G () ()) (G (Action, Action) ())
 prisonersDilemma = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [Cooperate, Defect] -< SMC.unit
-  b <- choose "Bob" [Cooperate, Defect] -< SMC.unit
-  payoffs pdPayoff -< (a, b)
+  a <- choose "Alice" [Cooperate, Defect] -$ SMC.unit
+  b <- choose "Bob" [Cooperate, Defect] -$ SMC.unit
+  payoffs pdPayoff -$ (a, b)
 
 -- The same empty boundary as the upstream [opengame| ... |] example.
 prisonersDilemmaClosed :: Game (G () ()) (G () ())
 prisonersDilemmaClosed = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [Cooperate, Defect] -< SMC.unit
-  b <- choose "Bob" [Cooperate, Defect] -< SMC.unit
-  finish pdPayoff -< (a, b)
+  a <- choose "Alice" [Cooperate, Defect] -$ SMC.unit
+  b <- choose "Bob" [Cooperate, Defect] -$ SMC.unit
+  finish pdPayoff -$ (a, b)
 
 -- Replacing just the ordinary payoff function changes the strategic game.
 simultaneous :: ((Bool, Bool) -> (Payoff, Payoff)) -> Game (G () ()) (G () ())
 simultaneous returns = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [False, True] -< SMC.unit
-  b <- choose "Bob" [False, True] -< SMC.unit
-  finish returns -< (a, b)
+  a <- choose "Alice" [False, True] -$ SMC.unit
+  b <- choose "Bob" [False, True] -$ SMC.unit
+  finish returns -$ (a, b)
 
 -- Observe an older variable after another decision has introduced a binder.
 -- This exercises SMC's depth adaptation as well as independent payoff wires.
 delayedObservation :: Game (G () ()) (G ((Bool, Bool), Bool) ())
 delayedObservation = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Leader" [False, True] -< SMC.unit
-  b <- choose "Independent" [False, True] -< SMC.unit
+  a <- choose "Leader" [False, True] -$ SMC.unit
+  b <- choose "Independent" [False, True] -$ SMC.unit
   (retained, seen) <- observe a
-  c <- decide "Follower" [False, True] [False, True] -< seen
-  payoffs delayedReturns -< (retained, b, c)
+  c <- decide "Follower" [False, True] [False, True] -$ seen
+  payoffs delayedReturns -$ (retained, b, c)
 
 delayedReturns :: ((Bool, Bool), Bool) -> ((Payoff, Payoff), Payoff)
 delayedReturns ((a, b), c) = ((if a == c then 1 else 0, if b then 2 else -1), if c then 3 else -2)
@@ -90,10 +90,10 @@ pdPayoff (Defect, Defect) = (1, 1)
 sequentialGame
   :: Game (G () ()) (G (Bool, Bool) Payoff)
 sequentialGame = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Leader" [False, True] -< SMC.unit
+  a <- choose "Leader" [False, True] -$ SMC.unit
   (retained, seen) <- observe a
-  b <- decide "Follower" [False, True] [False, True] -< seen
-  sharedPayoff -< (retained, b)
+  b <- decide "Follower" [False, True] [False, True] -$ seen
+  sharedPayoff -$ (retained, b)
   where
     sharedPayoff = Game (fromFunctions id (\r -> (r, r)))
 
@@ -274,19 +274,19 @@ coin = uniform [False, True]
 -- Both the fair mixture and its pure deviations are explicit candidates.
 matchingPennies :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
 matchingPennies = toSMC @I @(F _) \() -> SMC.do
-  a <- B.chooseMixed "Alice" [False, True] [pure False, pure True, coin] -< SMC.unit
-  b <- B.chooseMixed "Bob" [False, True] [pure False, pure True, coin] -< SMC.unit
-  B.payoffs (\(alice, bob) -> if alice == bob then (1, 0) else (0, 1)) -< (a, b)
+  a <- B.chooseMixed "Alice" [False, True] [pure False, pure True, coin] -$ SMC.unit
+  b <- B.chooseMixed "Bob" [False, True] [pure False, pure True, coin] -$ SMC.unit
+  B.payoffs (\(alice, bob) -> if alice == bob then (1, 0) else (0, 1)) -$ (a, b)
 
 -- A chance variable is retained for settlement, while the player sees only
 -- a noisy signal. Correct inference earns 3/4, rather than clairvoyant B.payoff 1.
 privateSignal :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
 privateSignal = toSMC @I @(F _) \() -> SMC.do
-  truth <- B.nature coin -< SMC.unit
+  truth <- B.nature coin -$ SMC.unit
   (retained, unseen) <- B.observe truth
-  signal <- B.liftStochastic noisy -< unseen
-  guess <- B.decide "Guesser" [False, True] [False, True] -< signal
-  B.payoffs (\(actual, prediction) -> ((), if actual == prediction then 1 else 0)) -< (retained, guess)
+  signal <- B.liftStochastic noisy -$ unseen
+  guess <- B.decide "Guesser" [False, True] [False, True] -$ signal
+  B.payoffs (\(actual, prediction) -> ((), if actual == prediction then 1 else 0)) -$ (retained, guess)
   where
     noisy truth = either (error . show) id (weighted [(truth, 3), (not truth, 1)])
 
@@ -295,22 +295,22 @@ sharedReturn (a, b) = if a == b then (if a then 2 else 1) else 0
 
 sequentialResponses :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
 sequentialResponses = toSMC @I @(F _) \() -> SMC.do
-  a <- B.choose "Leader" [False, True] -< SMC.unit
+  a <- B.choose "Leader" [False, True] -$ SMC.unit
   (retained, seen) <- B.observe a
-  b <- B.decideMixed "Follower" [False, True] [False, True] [pure False, pure True, coin] -< seen
-  B.payoffs (\ab -> (sharedReturn ab, sharedReturn ab)) -< (retained, b)
+  b <- B.decideMixed "Follower" [False, True] [False, True] [pure False, pure True, coin] -$ seen
+  B.payoffs (\ab -> (sharedReturn ab, sharedReturn ab)) -$ (retained, b)
 
 purePD :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
 purePD = toSMC @I @(F _) \() -> SMC.do
-  a <- B.choose "Alice" [False, True] -< SMC.unit
-  b <- B.choose "Bob" [False, True] -< SMC.unit
-  B.payoffs pdReturns -< (a, b)
+  a <- B.choose "Alice" [False, True] -$ SMC.unit
+  b <- B.choose "Bob" [False, True] -$ SMC.unit
+  B.payoffs pdReturns -$ (a, b)
 
 deterministicPD :: Game (G () ()) (G (Bool, Bool) ())
 deterministicPD = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [False, True] -< SMC.unit
-  b <- choose "Bob" [False, True] -< SMC.unit
-  payoffs pdReturns -< (a, b)
+  a <- choose "Alice" [False, True] -$ SMC.unit
+  b <- choose "Bob" [False, True] -$ SMC.unit
+  payoffs pdReturns -$ (a, b)
 
 pdReturns :: (Bool, Bool) -> (B.Payoff, B.Payoff)
 pdReturns (False, False) = (3, 3)
@@ -484,8 +484,8 @@ bayesianTest =
     , testProperty "finish closes a mixed game and preserves diagnostics" $ do
         let g :: B.Game (B.G () ()) (B.G () ())
             g = toSMC @I @(F _) \() -> SMC.do
-              a <- B.chooseMixed "Player" [False, True] [coin] -< SMC.unit
-              B.finish (const 4) -< a
+              a <- B.chooseMixed "Player" [False, True] [coin] -$ SMC.unit
+              B.finish (const 4) -$ a
             c = B.context () (const ())
         expect "closed payoff" [[4]] [map B.payoff (B.evaluateStrategy s c) | s <- B.equilibria g c]
     ]

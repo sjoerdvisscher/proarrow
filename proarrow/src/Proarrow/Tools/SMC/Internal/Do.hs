@@ -5,25 +5,26 @@
 module Proarrow.Tools.SMC.Internal.Do where
 
 import Data.Kind (Constraint, Type)
+
 import GHC.TypeNats (Nat)
-import Proarrow.Category.Instance.Kleisli qualified as K
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
 import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..), Strong, first', second')
 import Proarrow.Core (CAT, CategoryOf (Ob), Profunctor (..), Promonad (..), type (+->))
-import Proarrow.Profunctor.Instance.Identity (Id)
-import Proarrow.Profunctor.Instance.Restricted (OnV (..), Plain, Restricted (..), pattern ViaForget)
+import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted)
 import Prelude (type (~))
 import Prelude qualified as P
 
 import Proarrow.Category.Monoidal.Cut (NegativeCut, PositiveCut)
-import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
-import Proarrow.Profunctor.Instance.Induced (Induced (..))
+import Proarrow.Profunctor.Corepresentable (Corepresentable)
+import Proarrow.Profunctor.Instance.Induced (Coinduced, Induced)
+import Proarrow.Profunctor.Representable (Representable)
 import Proarrow.Tools.SMC.Internal.Context
 import Proarrow.Tools.SMC.Internal.Dialogue (mix)
 import Proarrow.Tools.SMC.Internal.Pattern
+import Proarrow.Tools.SMC.Internal.Sequent
 import Proarrow.Tools.SMC.Internal.Syntax
 import Proarrow.Tools.SMC.Internal.Term
 
@@ -72,7 +73,7 @@ consume
 consume body = input (muTilde @(Dn b) body)
 
 instance
-  ( PositiveCut p
+  ( PositiveCut (Restricted p)
   , Wiring p g d h e
   , KnownObj a
   , Match depth a pat hs h
@@ -84,7 +85,7 @@ instance
   Selected f >>= body = cutPositive @p @depth @g @d @h @e f (muTilde @a body)
 
 instance
-  ( NegativeCut p
+  ( NegativeCut (Restricted p)
   , Wiring p g d h e
   , KnownObj b
   , Match depth b pat ds d
@@ -102,17 +103,6 @@ type ExprBind p d g a t r h b rest =
   , r ~ Expr @p d (Union rest g) b
   )
 
--- A value can be substituted into either a value or a command.
-type Substitute :: forall {j} {k} {cc :: CAT k} {vv :: CAT j}. Model cc vv -> SIDE -> Constraint
-class (Profunctor (Arrow p P s)) => Substitute (p :: Model cc vv) s where
-  substitute :: vv x y -> Arrow p P s y z -> Arrow p P s x z
-
-instance (Promonad vv, Profunctor vv) => Substitute (p :: Model cc vv) P where
-  substitute x k = k . x
-
-instance (Promonad vv, Promonad cc, Profunctor p) => Substitute (p :: Model cc vv) N where
-  substitute x (Restricted k) = Restricted (lmap (K.Kleisli x) k)
-
 -- Pass a unit statement on the left of the remaining context. Moving it
 -- to the right as a pattern argument introduces a swap across a cap.
 instance
@@ -121,16 +111,17 @@ instance
   , Monoidal v
   , Merge g h
   , ToExpr cont d h (b :: SYN (p :: Model @c @v cc vv) s)
-  , Substitute p s
+  , Profunctor p
+  , Profunctor (Arrow p P s)
   , r ~ Expr @p d (Union g h) b
   )
   => Bind (Expr @p d g (I :: SYN (p :: Model @c @v cc vv) P)) () cont r
   where
   {-# INLINE (>>=) #-}
-  Sequent u >>= body = case toExpr @p @cont @d @h @b (body ()) of
-    Sequent f ->
+  Sequent u >>= body = case assemble @p @P @d (body ()) of
+    Judged f ->
       let inputs = first' @(Env h) u \\ f
-      in Sequent (lmap (merge @p @g @h) (substitute @p @s (rmap (leftUnitor @v @(Env h)) inputs) f)) \\ f
+      in Judged (lmap (merge @p @g @h) (compose (Value (rmap (leftUnitor @v @(Env h)) inputs)) f)) \\ f
 
 -- Substitution acts on the inputs of either kind of body.
 instance
@@ -138,55 +129,114 @@ instance
   , ToExpr cont (Next d t) h b
   , Strong Tensor vv
   , Monoidal v
-  , Substitute p s
+  , Profunctor p
+  , Profunctor (Arrow p P s)
   )
   => Bind (Expr @p d g (a :: SYN (p :: Model @c @v cc vv) P)) t cont r
   where
   (Sequent x) >>= body =
     let k = boundExpr @p @d @rest @a @b @t @h body
-    in Sequent (mergeInputs @p @rest @g (substitute @p @s (second' @(Env rest) x) k))
+    in Judged (mergeInputs @p @rest @g (compose (Value (second' @(Env rest) x)) k))
 
--- Strength carries the captured values across the computation.
+-- The shift belongs to p. Restrict its induced promonad only after
+-- forming the computation, so neither endpoint adds another shift.
+induce
+  :: forall p d g a
+   . (Corepresentable p, KnownObj a)
+  => Monadic @p d g a -> Restricted (Induced p) (Env g) (V a)
+induce (Sequent m) = withSynOb @p @a (induceAt @p @(V a) m)
+
+coinduce
+  :: forall p d delta b
+   . (Representable p, KnownObj b)
+  => Coexpr @p d delta (Dn b) -> Restricted (Coinduced p) (C b) (Env delta)
+coinduce (Sequent k) = withSynOb @p @b (coinduceAt @p @(C b) k)
+
+-- Carry the captured inputs through the computation. A positive cut
+-- supplies this strength by taking the residual output to be the unit.
 instance
-  ( ExprBind p d g a t r h (b :: SYN (p :: Model @c @v cc Id) N) rest
-  , ToExpr cont (Next d t) h result
-  , AsComputation @p result b
-  , p ~ OnV q
+  ( ExprBind p d g a t r h (b :: SYN (p :: Model @c @v cc vv) N) rest
+  , ToComputation p P (Next d t) cont result (Expr @p (Next d t) h b)
+  , Corepresentable p
+  , Promonad vv
   , Promonad cc
-  , Corepresentable q
-  , Strong Tensor (Induced q)
+  , Strong Tensor (Restricted (Induced p))
   , Monoidal v
   , KnownObj a
   )
   => Bind (Monadic @p d g a) t cont r
   where
-  Sequent (Restricted (OnV m)) >>= body =
-    withSynOb @p @a P.$
-      case boundExpr @p @d @rest @a @b @t @h (toComputation @p . body) of
-        Restricted (OnV k) ->
-          withObCorep @q @(V a) P.$
-            Sequent (Restricted (OnV (mergeInputs @p @rest @g (thenOpen @q @(Env rest) @(V a) m k))))
+  m >>= body =
+    let Command k = boundExpr @p @d @rest @a @b @t @h (toComputation @p @P @(Next d t) . body)
+    in Sequent (mergeInputs @p @rest @g (thenOpen @p @(Env rest) (induce m) k))
 
--- Wait for both components before exposing a tensor to Match. In a rec
--- block a component may itself be a tuple whose shape is still unknown.
-type family PairUp (a :: SYN p N) (b :: SYN p N) :: SYN p N where
-  PairUp (Up a) (Up b) = Up (a :** b)
+-- The body produces the input of the bound stack. Its other outputs
+-- pass on the right, so the stack's outputs precede them in the union.
+type CoexprBind p d delta b t r h a rest =
+  ( Match d b t h rest
+  , Unmerge delta rest
+  , r ~ Coexpr @p d (Union delta rest) a
+  )
 
--- Preserve shifts and tensor patterns. For other formulas, infer the
--- embedded value from the result object. In every case the proposed
--- return formula must denote exactly the original computation object.
-class (C m ~ C a) => Returns (m :: SYN p N) (a :: SYN p N)
-instance (a ~ Up b) => Returns (Up b) a
-instance (C (m :** n) ~ C a, a ~ PairUp x y, Returns m x, Returns n y) => Returns (m :** n) a
-instance {-# OVERLAPPABLE #-} (a ~ Up (F x), C m ~ C a) => Returns m a
+instance
+  ( CoexprBind p d delta b t r h (a :: SYN (p :: Model @c @v cc vv) s) rest
+  , Assemble p N (Next d t) cont (Coexpr @p (Next d t) h a)
+  , Strong RightTensor cc
+  , Monoidal c
+  , Profunctor p
+  , Profunctor (Arrow p s N)
+  )
+  => Bind (Coexpr @p d delta (b :: SYN (p :: Model @c @v cc vv) N)) t cont r
+  where
+  Sequent k >>= body =
+    withCtxOb @p @rest P.$
+      let f = boundCoexpr @p @d @rest @b @a @t @h body
+      in Judged (rmap (unmerge @p @delta @rest) (compose f (Stack (first' @(Env rest) k))))
+
+-- Cobinding composes in the coinduced promonad. As for monadic
+-- binding, carry the captured ports before composing the commands.
+instance
+  ( CoexprBind p d delta b t r h (a :: SYN (p :: Model @c @v cc vv) P) rest
+  , ToComputation p N (Next d t) cont result (Coexpr @p (Next d t) h a)
+  , Representable p
+  , Promonad vv
+  , Promonad cc
+  , Strong RightTensor (Restricted (Coinduced p))
+  , Monoidal c
+  , KnownObj b
+  )
+  => Bind (Coexpr @p d delta (Dn b)) t cont r
+  where
+  k >>= body =
+    withCtxOb @p @rest P.$
+      let Command f = boundCoexpr @p @d @rest @b @a @t @h (toComputation @p @N @(Next d t) . body)
+      in Sequent (rmap (unmerge @p @delta @rest) (beforeOpen @p @(Env rest) f (coinduce k)))
+
+-- Infer the pattern formula on the opposite side of the shift. Preserve
+-- tensor structure even when the underlying tensor is not injective.
+-- Reindex only when the whole shifted object agrees with the original.
+class (Interp m ~ Interp (Shift a :: SYN p s)) => Returns (m :: SYN p s) (a :: SYN p (Flip s))
+instance (a ~ b) => Returns (Shift b) a
+instance
+  (Interp (m :** n) ~ Interp (Shift a :: SYN p s), a ~ (x :** y), Returns m x, Returns n y)
+  => Returns (m :** n :: SYN p s) a
+instance {-# OVERLAPPABLE #-} (a ~ Atom x, Interp m ~ Interp (Shift a :: SYN p s)) => Returns (m :: SYN p s) a
 
 instance
   {-# OVERLAPPABLE #-}
-  (Returns m a, Bind (Expr @p d g a) t cont r)
+  (Returns m a, Bind (Monadic @p d g a) t cont r)
   => Bind (Expr @p d g (m :: SYN p N)) t cont r
   where
   {-# INLINE (>>=) #-}
-  x >>= k = (reindexTerm x :: Expr @p d g a) >>= k
+  x >>= k = (reindexTerm x :: Monadic @p d g a) >>= k
+
+instance
+  {-# OVERLAPPABLE #-}
+  (Returns m b, Bind (Coexpr @p d delta (Dn b)) t cont r)
+  => Bind (Coexpr @p d delta (m :: SYN p P)) t cont r
+  where
+  {-# INLINE (>>=) #-}
+  x >>= k = (reindexTerm x :: Coexpr @p d delta (Dn b)) >>= k
 
 -- Only the dialogue pole with IsoMix can close a negative unit as a value.
 instance
@@ -219,14 +269,20 @@ type family StatementPattern m variable where
   => m -> cont -> r
 m >> rest = m >>= \(_ :: StatementPattern m (Expr @p d g (a :: SYN (p :: Model @c @k cc vv) P))) -> rest
 
--- A bare constant of the promonad runs at the point where it is bound.
+-- A bare action in a bind is applied to the empty input.
 instance
   {-# OVERLAPPABLE #-}
-  (a ~ Unit, Bind (TermP q d '[] (F b)) t cont r)
-  => Bind (q a b) t cont r
+  ( a ~ C (Up (I :: SYN (p :: Model @c @v cc vv) P))
+  , b ~ C (Up (F y :: SYN p P))
+  , Monoidal v
+  , Promonad vv
+  , Corepresentable p
+  , Bind (Monadic @p d '[] (F y)) t cont r
+  )
+  => Bind (cc a b) t cont r
   where
   {-# INLINE (>>=) #-}
-  f >>= k = (Sequent (ViaForget f) :: TermP q d '[] (F b)) >>= k
+  f >>= k = (f -< () :: Monadic @p d '[] (F y)) >>= k
 
 instance
   {-# INCOHERENT #-}
@@ -234,7 +290,7 @@ instance
   => Bind (x, y) t cont r
   where
   {-# INLINE (>>=) #-}
-  xy >>= k = (toExpr xy :: Expr d g a) >>= k
+  xy >>= k = (assemble @_ @P xy :: Expr d g a) >>= k
 
 instance {-# INCOHERENT #-} (Bind ((x, y), z) t cont r) => Bind (x, y, z) t cont r where
   {-# INLINE (>>=) #-}
@@ -261,7 +317,7 @@ instance
   , r ~ Ret tt r'
   , e ~ NextId d (Vars p tt)
   )
-  => Bind (Monadic @(p :: Model @j @k cc Id) e g a) t (Ret tt cont) r
+  => Bind (Monadic @(p :: Model @j @k cc vv) e g a) t (Ret tt cont) r
   where
   {-# INLINE (>>=) #-}
   x >>= k = Ret ((reindexTerm x :: Monadic @p d g a) >>= \p -> unRet (k p))
@@ -354,12 +410,12 @@ instance
 -- | The end of a @rec@ block: all its variables, as the tensor of their context.
 {-# INLINE return #-}
 return
-  :: forall {k} {j} {cc} (p :: Model @j @k cc Id) t d
+  :: forall {k} {j} {cc} {vv} (p :: Model @j @k cc vv) t d
    . (Monoidal k, Corepresentable p, KnownCtx (Vars p t))
   => t -> Ret t (Monadic @p d (Vars p t) (F (Env (Vars p t))))
 return _ =
   withCtxOb @p @(Vars p t) P.$
-    withObCorep @p @(K.KL (Env (Vars p t))) (Ret (Sequent (Restricted corepUniv)))
+    Ret (Sequent (returnV @p @(Env (Vars p t))))
 
 -- | A @rec@ block before tracing: its body, from its context @g@ to all its variables. Which of them
 -- are fed back and which are passed on is only known with the rest of the block, see the 'Bind'
@@ -370,7 +426,7 @@ newtype Rec p d t g = Rec (Monadic @p d g (F (Env (Vars p t))))
 -- | The body of a @rec@ block, to be traced by the bind after it.
 {-# INLINE mfix #-}
 mfix
-  :: forall {k} {j} {cc} (p :: Model @j @k cc Id) t d (g :: Context p)
+  :: forall {k} {j} {cc} {vv} (p :: Model @j @k cc vv) t d (g :: Context p)
    . (RecVars p t)
   => (t -> Ret t (Monadic @p d g (F (Env (Vars p t))))) -> Rec p d t g
 mfix f = Rec (unRet (f (recVars @p @t)))
@@ -380,17 +436,17 @@ mfix f = Rec (unRet (f (recVars @p @t)))
 -- both use is copied, and one that neither uses is discarded. The rest gets the variables anew,
 -- with the same ids, so that it can use them at its own depth.
 instance
-  ( p ~ OnV (q :: K.KLEISLI cc +-> k)
-  , Corepresentable q
-  , Strong Tensor (Induced q)
-  , Costrong Tensor (Induced q)
+  ( Corepresentable p
+  , Promonad vv
+  , Promonad cc
+  , Strong Tensor (Restricted (Induced p))
+  , Costrong Tensor (Restricted (Induced p))
   , SymMonoidal k
   , AnyDepth t t'
   , AnyDepth t' t
   , RecVars p t'
   , vars ~ Vars p t
-  , ToExpr cont (NextId d vars) gc result
-  , AsComputation result b
+  , ToComputation p P (NextId d vars) cont result (Expr @p (NextId d vars) gc (b :: SYN p N))
   , feedback ~ Inter g vars
   , inputs ~ Minus g vars
   , outputs ~ Inter gc vars
@@ -404,33 +460,32 @@ instance
   , Unmerge captured outputs
   , Union captured outputs ~ gc
   )
-  => Bind (Rec (p :: Model @j @k cc Id) d t g) t' cont r
+  => Bind (Rec (p :: Model @j @k cc vv) d t g) t' cont r
   where
   {-# INLINE (>>=) #-}
-  Rec (Sequent (Restricted (OnV body))) >>= k =
-    case toComputation @p @cont @(NextId d vars) @gc @b
+  Rec body >>= k =
+    case toComputation @p @P @(NextId d vars)
       (k (recVars @p @t')) of
-      Sequent (Restricted (OnV rest)) ->
+      Sequent rest ->
         withCtxOb @p @feedback P.$
           withCtxOb @p @inputs P.$
             withCtxOb @p @outputs P.$
               withCtxOb @p @vars P.$
-                withObCorep @q @(Env vars) P.$
-                  let block = rmap (thin @p @vars @(Union feedback outputs)) (Induced @(Env vars) body)
-                      -- Vanishing at the unit. With no feedback, tracing can
-                      -- otherwise force a recursive unit in lazy models.
-                      traced :: Induced q (Env inputs) (Env outputs)
-                      traced =
-                        ctxCase @p @feedback
-                          block
-                          ( coact @Tensor @(Induced q) @(Env feedback) @(Env inputs) @(Env outputs)
-                              (dimap (unmerge @p @feedback @inputs) (merge @p @feedback @outputs) block)
-                          )
-                      after = lmap (unmerge @p @captured @outputs) rest
-                      command =
-                        mergeInputs @p @captured @inputs P.$
-                          thenOpen @q @(Env captured) @(Env outputs) (unInduced traced) after
-                  in Sequent (Restricted (OnV command))
+                let block = rmap (thin @p @vars @(Union feedback outputs)) (induce body)
+                    -- Vanishing at the unit. With no feedback, tracing can
+                    -- otherwise force a recursive unit in lazy models.
+                    traced :: Restricted (Induced p) (Env inputs) (Env outputs)
+                    traced =
+                      ctxCase @p @feedback
+                        block
+                        ( coact @Tensor @(Restricted (Induced p)) @(Env feedback) @(Env inputs) @(Env outputs)
+                            (dimap (unmerge @p @feedback @inputs) (merge @p @feedback @outputs) block)
+                        )
+                    after = lmap (unmerge @p @captured @outputs) rest
+                    command =
+                      mergeInputs @p @captured @inputs P.$
+                        thenOpen @p @(Env captured) traced after
+                in Sequent command
 
 -- | GHC's translation of @rec@ refers to @fail@, but pairs of variables always match.
 fail :: a

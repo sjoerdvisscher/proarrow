@@ -34,14 +34,14 @@ import Proarrow.Category.Instance.ZX (Bitstring (..), ZX (..))
 import Proarrow.Category.Instance.ZX qualified as ZX
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Colimit.BinaryCoproduct (HasBiproducts (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)
 import Proarrow.Monoid (Comonoid (..))
+import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (Expr, Merge, SYN (..), Union, toSMC, (-<), type F)
+import Proarrow.Tools.SMC (Expr, Merge, SYN (..), Union, toSMC, (-$), type F)
 import Proarrow.Tools.SMC qualified as SMC
 
 -- * The circuit
@@ -57,16 +57,16 @@ data Gates q = Gates
 
 toffoliWith :: forall {k} (q :: k). (SymMonoidal k, Ob q) => Gates q -> q ** q ** q ~> q ** q ** q
 toffoliWith (Gates h t t' controlledNot) = toSMC @(F q :** F q :** F q) @(F q :** F q :** F q) \(a0, b0, x0) -> SMC.do
-  (a1, x1) <- cnot a0 (h -< x0)
-  (b1, x2) <- cnot b0 (t' -< x1)
-  (a2, x3) <- cnot a1 (t -< x2)
-  (b2, x4) <- cnot b1 (t' -< x3)
-  (b3, a3) <- cnot b2 (t -< a2)
-  (b4, a4) <- cnot (t -< b3) (t' -< a3)
-  (a4, b4, h -< t -< x4)
+  (a1, x1) <- cnot a0 (h -$ x0)
+  (b1, x2) <- cnot b0 (t' -$ x1)
+  (a2, x3) <- cnot a1 (t -$ x2)
+  (b2, x4) <- cnot b1 (t' -$ x3)
+  (b3, a3) <- cnot b2 (t -$ a2)
+  (b4, a4) <- cnot (t -$ b3) (t' -$ a3)
+  (a4, b4, h -$ t -$ x4)
   where
-    cnot :: (Merge g1 g2) => Expr @(Plain Pole) d g1 (F q) -> Expr d g2 (F q) -> Expr d (Union g1 g2) (F (q ** q))
-    cnot c x = controlledNot -< (c, x)
+    cnot :: (Merge g1 g2) => Expr @(Plain Id) d g1 (F q) -> Expr d g2 (F q) -> Expr d (Union g1 g2) (F (q ** q))
+    cnot c x = controlledNot -$ (c, x)
 
 -- | The same circuit written directly with the monoidal structure, for comparison. The wires are
 -- @a ** b ** x@, and each two-qubit gate needs its two wires moved next to each other by hand.

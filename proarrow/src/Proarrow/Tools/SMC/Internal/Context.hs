@@ -18,11 +18,9 @@ import Proarrow.Category.Monoidal
   , swapInner
   )
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
 import Proarrow.Object (Obj)
-import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Prelude (Ordering (..), type (~))
 
 import Proarrow.Tools.SMC.Internal.Syntax
@@ -37,21 +35,12 @@ type Context p = Ports p P
 -- appears here as 'Up', just as a negative input appears as 'Dn'.
 type CoContext p = Ports p N
 
--- | Ordinary wires use the dialogue interpretation.
-type Ctx k = Context (Plain (Pole @k))
-
 -- | Interpret variables as embedded objects, preserving their ids.
 type Reindex
   :: forall {v} {c} {j} {cc} {vv} {dd} {ww} {p :: Model @c @v cc vv} {q :: Model @j @v dd ww}. Context p -> Context q
 type family Reindex g where
   Reindex '[] = '[]
   Reindex ('(n, a) ': g) = '(n, F (V a)) ': Reindex g
-
-type Wires :: forall {v} {c} {cc} {vv} (p :: Model @c @v cc vv). Context p -> Ctx v
-type Wires g = Reindex g
-
-type Atoms :: forall {v} {j} {dd} {ww} {q :: Model @j @v dd ww}. Ctx v -> Context q
-type Atoms g = Reindex g
 
 -- | A single bound port.
 type Local d a = '[ '(d, a)]

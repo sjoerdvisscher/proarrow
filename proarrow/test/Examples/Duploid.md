@@ -2,12 +2,12 @@
 
 > The SMC design notes below record intermediate experiments. The current
 > [SMC guide](../../SMC.md) uses one `Expr` representation. The old `WireP`
-> cases are now positive `Expr @(Plain Pole)` terms, `TermP p` actions and
+> cases are now positive `Expr @(Plain Id)` terms, `TermP p` actions and
 > `Expr @p` terms at an embedded `G` result.
 > The formula kind `SYN p s` determines the interpretation of `Expr d g a`.
 > Here `p :: Model c v` fixes both promonads and their object kinds.
 > The earlier examples below use the notation of their respective experiments.
-> Dialogue examples now use `runExpr @(Plain Pole)` and explicit computation binds.
+> Dialogue examples use `toPole` for values and `runExpr @(Plain Pole)` for commands.
 
 For the experiment that interprets both cuts over the current SMC
 representation, see [Direct-style terms and CBPV](Duploid/Direct.md).
@@ -687,20 +687,20 @@ does not by itself supply linDist.
 ### Polarised syntax at the SMC boundary
 
 [SMC syntax](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs) now
-separates the two sorts before interpretation. Given A of kind `POS k`,
-both `Neg A` and `Up A` have kind `NEG k`. Given B of kind
-`NEG k`, both `CoNeg B` and `Dn B` have kind `POS k`.
+separates the two sorts before interpretation. Given A of kind `SYN p P`,
+both `Neg A` and `Up A` have kind `SYN p N`. Given B of kind
+`SYN p N`, both `CoNeg B` and `Dn B` have kind `SYN p P`.
 The kinds rule out `Up (Up A)`. Even `CoNeg (Neg A)`
 remains a distinct syntax tree until interpretation.
 
 Use `V a` for positive formulas and `C b` for negative ones.
-The shifts use the object maps of the adjunction of `Pole`.
+At `DialogueForm k s`, the shifts use the object maps of the adjunction of `Pole`.
 The Boolean tests in [Dialogue.hs](Duploid/Dialogue.hs) check cancellation
 of both logical negations and exhibit extra computations under both
 double shifts.
 
 An `SMC.do` bind executes a term of type `Up A`. Binding a term of
-type `Dn (Up A)` keeps it stored. Both interpret as D D A at the
+type `Dn (Up A)` keeps it stored. At the pole both interpret as D D A at the
 term level. [Cbpv.hs](Cbpv.hs) tests the evaluation order.
 
 Pass positive values directly. To store a negative computation at B,
@@ -713,7 +713,8 @@ of A at the pole.
 
 SMC uses
 [one grammar](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs).
-`POS k` is `SYN (Plain (Pole @k)) P` and `NEG k` is `SYN (Plain (Pole @k)) N`.
+`POS k` and `NEG k` use `Plain Id` at positive and negative polarity.
+`DialogueForm k s` is `SYN (Plain (Pole @k)) s`.
 `Interp` selects `V` or `C` according to the polarity of the formula.
 Both categories stay fixed as a shift changes the
 side. This avoids forming the opposite of the opposite. The side
@@ -751,42 +752,29 @@ provide introduction rules, elimination rules or laws for cuts.
 
 ### Terms over an adjunction
 
-The [SMC examples](../../src/Proarrow/Tools/SMC/Examples.hs) keep the
-variable context Γ in v.
-For `adj :: c +-> v`, a formula's side determines the judgement.
+[Internal.Sequent](../../src/Proarrow/Tools/SMC/Internal/Sequent.hs)
+represents expressions, coexpressions and open commands with one newtype.
 
-| Result | Denotation | Underlying SMC type |
-| --- | --- | --- |
-| Positive A | Γ → V A in v | `Wire d (Wires adj g) (F (V adj a))` |
-| Negative B | adj Γ (C B) | `WireP adj d (Wires adj g) (F (C adj b))` |
+    newtype Judgement p depth (g :: Interface p i) (delta :: Interface p s)
+      = Sequent {unSequent :: Arrow p i s (ObjectOf g) (ObjectOf delta)}
 
-[Internal.Term](../../src/Proarrow/Tools/SMC/Internal/Term.hs) uses one
-newtype for ordinary wires and polarised terms. The closed type family
-`Denote` determines the type of the stored arrow.
+    type Expr @p d g a = Judgement p d (Open g) (Single a)
+    type Coexpr @p d delta a = Judgement p d (Single a) (Open delta)
 
-    newtype TermAt sem d g a = MkTerm (Denote sem g a)
+The polarities of the two interfaces select the arrow. For a model
+`p :: Model cc vv`, a positive expression stores a value arrow of `vv`
+and a negative coexpression stores a stack arrow of `cc`. Both a negative
+expression and a positive coexpression store a command of `Restricted p`.
 
-    type WireTerm p = TermAt (Direct p)
-    type WireP p d g a = WireTerm p d g (WireForm a)
-    type CBPV adj = TermAt adj
-
-The shared `BuildTerm` class takes the same interpretation, `Direct p` or
-`adj`. This lets the tuple binder select the conversion from its
-first non-unit component and leave the tensor and unit to that interpretation.
-
-`Env g` interprets the tensor of the variables in g.
-At P, `Arrow` selects the hom of v and `Result` selects V. At N they
-select adj and C. When two terms have the same arrow type, `reindexTerm`
-can change the indices while keeping the arrow. This implements `recast` and
-`value`. A wire bind with a polarised continuation uses the same operation
-internally to expose the body as a wire and restore its result formula.
-The wire index lets GHC distinguish a tensor from an embedded object
-with the same interpretation.
+The [SMC examples](../../src/Proarrow/Tools/SMC/Examples.hs) use
+[Internal.Term](../../src/Proarrow/Tools/SMC/Internal/Term.hs) to assemble
+tuples and lift arrows. For example, `x |> k` assembles an expression
+and a coexpression at the same formula before calling `plug` in
+`Internal.Sequent`.
 
 ### What determines a context?
 
     type Context p = [(Nat, SYN p P)]
-    type Ctx k = Context (Plain (Pole @k))
     type Term d g (a :: POS k) = Expr d g a
     type TermP p d g a = Expr @(ViaForget p) d g (Up a)
 
@@ -809,9 +797,8 @@ into two inputs, copying the value of a shared variable. `Thin` and
 `toSMC` checks the result formula directly. In `proc`, an action of type
 `TermP p d g a` returns a value at `a` in the Kleisli interpretation.
 `procId` selects `Id` for this promonad, as in the `throughFeedback` example.
-The two interpretations give different meanings to `Up`. At the dialogue
-pole a computation receives a continuation, while in `ViaForget Id` it
-returns an ordinary value.
+At the dialogue pole a computation receives a continuation. In both
+`Plain Id` and `ViaForget Id` it returns an ordinary value.
 
 [The state experiment](Cbpv.hs) runs the same `stateTrace` under
 `BitState` and `KleisliForget (Induced BitState)`. The first uses
@@ -830,24 +817,30 @@ on the right likewise agrees with flipping first.
 Reversing the binds while keeping the result positions fixed changes
 the bit observed by the read.
 
-The public `proc` compiles the body with `cbpv @(KleisliForget p)`
+The public `proc` compiles the body with `runExpr @(ViaForget p)`
 and unwraps the resulting arrow. A pure result enters through `give`.
 [Contexts.hs](Duploid/Contexts.hs) compares wire application with
 `(-<)` applying promonad arrows through `KleisliForget p`.
 Both examples use the same `proc`. A suspended input can also be
 forced directly or passed to a wire as its underlying reader function.
 
+    ask :: S.TermP ReadBit d '[] Bit
+    ask = S.operation (S.ViaForget readBit)
+
     native = S.proc @Bit @(Bit :** Bit) \x -> S.do
-      y <- readBit -< ()
-      z <- Reader snd -< x
+      y <- ask
+      z <- (Reader snd :: ReadBit Bool Bool) -< x
       (y, z)
 
 The example tests both this route and a mixed block against the ordinary
 Reader program. The Writer example uses explicit binds to determine the
 order of effects before constructing a tuple.
 
+    rightT :: S.TermP Log d '[] Bit
+    rightT = right -< ()
+
     nativeOrder = S.proc @Bit @(F Inputs) \x -> S.do
-      r <- right -< ()
+      r <- rightT
       l <- tick "left" -< x
       finish -< ((l, x), ((), r))
 
@@ -1031,11 +1024,10 @@ inferred.
 Ordinary `proc` uses the same computation binder as CBPV.
 
     type TermP p d g a = Monadic @(ViaForget p) d g a
-    type ViaForget p = Values (KleisliForget p)
 
 A command at this interpretation wraps a single arrow of `p`. When
 the continuation needs a captured input `x`, `thenOpen` uses the
-strength of `Induced (KleisliForget p)`. For an action `m :: p g a`,
+strength of `Restricted (Induced (ViaForget p))`. For an action `m :: p g a`,
 this amounts to applying `act @Tensor @p @x m` to obtain
 `p (x ** g) (x ** a)`. The binder then merges the captured inputs
 with the inputs of the action. Feedback uses the same sequencing rule

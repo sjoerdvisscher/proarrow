@@ -202,6 +202,9 @@ class (MonoidalAction t, Profunctor p) => Costrong t p where
 instance Costrong Tensor (->) where
   coact f x = let (u, y) = f (u, x) in y
 
+instance Costrong RightTensor (->) where
+  coact @(R u) = trace @(->) @u
+
 instance (MonoidalAction t, Costrong t (Hom k)) => Costrong t (Id :: CAT k) where
   coact @a (Id g) = Id (coact @t @(Hom k) @a g)
 
@@ -244,10 +247,19 @@ instance ProLaws (Costrong Tensor) where
           coact @Tensor @p @e @d @f (lmap (k ** obj @d) q) =:= coact @Tensor @p @c @d @f (rmap (k ** obj @f) q)
     ]
 
+-- | Feed back the right wire using left costrength and symmetry.
+-- The costrength counterpart of 'firstViaSwap'. A 'RightTensor' instance
+-- can use @coact \@(R u) = trace \@p \@u@.
 trace
   :: forall {k} (p :: k +-> k) u x y
    . (Costrong Tensor p, Ob x, Ob y, Ob u, SymMonoidal k) => p (x ** u) (y ** u) -> p x y
 trace p = coact @Tensor @p @u @x @y (dimap (swap @k @u @x) (swap @k @y @u) p) \\ p
+
+-- | Feed back the left wire using right costrength and symmetry.
+traceL
+  :: forall {k} (p :: k +-> k) u x y
+   . (Costrong RightTensor p, Ob x, Ob y, Ob u, SymMonoidal k) => p (u ** x) (u ** y) -> p x y
+traceL p = coact @RightTensor @p @(R u) @x @y (dimap (swap @k @x @u) (swap @k @u @y) p) \\ p
 
 class (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
 instance (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
@@ -274,6 +286,9 @@ instance (WithShow a) => P.Show (Struct TracedMonoidal a b) where
 
 instance (TracedStructures `Elems` cs) => Costrong Tensor (Free :: CAT (FREE cs p)) where
   coact @u body = St (CoactTensor @u body) Nil
+
+instance (TracedStructures `Elems` cs) => Costrong RightTensor (Free :: CAT (FREE cs p)) where
+  coact @(R u) = trace @Free @u
 
 -- | The trace laws, for 'trace' over @u@ of @f : x ** u ~> y ** u@: natural in @x@ and @y@,
 -- dinatural in @u@ (sliding), trivial over the unit and iterated over a tensor (vanishing),

@@ -54,14 +54,13 @@ import Proarrow.Tools.SMC
   , opSequent
   , runExpr
   , thunk
-  , (-<)
   , (<|)
   , type F
   , type G
   , type (:##)
   )
 import Proarrow.Tools.SMC.Internal.Model (OpModel, Rot, rotate, unRotArrow, unrotate)
-import Proarrow.Tools.SMC.Internal.Term (Judgement (Sequent), unSequent)
+import Proarrow.Tools.SMC.Internal.Sequent (Judgement (Sequent), unSequent)
 import Prelude (Bool (..), Eq, all, const, not, ($), (&&), (==))
 import Prelude qualified as P
 
@@ -366,7 +365,7 @@ muEta = all check effects
     check t =
       let f = tabulate @Pole (Cps t) :: Pole Bit (OP (Dual Bit))
           g = runExpr @(Plain Pole) @(F Bit) @(Up (F Bit)) \x ->
-            mu \k -> k <| f -< x
+            mu \k -> k <| liftExpr @(Up (F Bit)) (plain f) x
       in sameOn bits (tables bits) (unCps (index (unPlain g))) t
 
 -- Each endpoint reads its own bit. Record both environments and both

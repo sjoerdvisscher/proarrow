@@ -7,7 +7,7 @@
 -- a 'Proarrow.Monoid.CocommutativeComonoid' on its type, and one that its binder's body does not use is discarded,
 -- which needs a 'Proarrow.Monoid.Comonoid'. So the types ask for copying and discarding only where a term does it.
 --
--- 'toSMC' binds positive patterns and returns a base arrow. Its variables
+-- 'toSMC' uses @Plain Id@ and returns a base arrow. Its variables
 -- have type @'Term' d g a@. 'proc' runs a promonad program, and 'procId'
 -- specialises it to the identity promonad for feedback.
 -- A helper on embedded values can accept @'Expr' d g ('F' a)@ for any @p@.
@@ -31,12 +31,12 @@
 -- descending order. 'Env' puts the newest input last and newest output first.
 -- Merging compares ids, so it only reduces where the depths are known, which is
 -- the case for terms built directly inside 'runExpr'. A reusable piece is compiled on its own with
--- 'toSMC' and used with '(-<)' or 'liftExpr'; a piece without inputs takes 'unit'. 'runExpr' starts again at depth 0, so it
+-- 'toSMC' and used with '(-$)' or 'liftExpr'; a piece without inputs takes 'unit'. 'runExpr' starts again at depth 0, so it
 -- must not be used inside another term: a variable of that term used in it could be taken for one
 -- of its own. Inside a term, bind with @do@ notation instead.
 --
 -- The module also provides @do@ notation, for use with @QualifiedDo@, and with @RecursiveDo@ a
--- @rec@ block traces a 'Monadic' computation. For @Values q@, feedback uses
+-- @rec@ block traces a 'Monadic' computation. For @Plain q@, feedback uses
 -- the costrength of @Induced q@. In 'proc' this is the costrength of the
 -- underlying promonad. In 'procId' this is the trace of the
 -- base category. Composition in "Proarrow.Category.Instance.IntConstruction"
@@ -87,6 +87,7 @@ module Proarrow.Tools.SMC
   , SIDE (..)
   , POS
   , NEG
+  , DialogueForm
   , Interp
   , KnownObj
   , V
@@ -101,13 +102,20 @@ module Proarrow.Tools.SMC
   , Term
   , toSMC
   , toSMC1
+  , toPole
+  , toPole1
   , proc
   , procId
   , lift
   , liftExpr
   , liftCoexpr
+  , liftUp
+  , liftDn
   , contraLiftAs
+  , (-$)
   , (-<)
+  , ($-)
+  , (>-)
   , returnA
   , unit
   , TensorTerms
@@ -132,8 +140,6 @@ module Proarrow.Tools.SMC
   , (|>)
   , (<|)
   , Plain
-  , Values
-  , Stacks
   , ViaForget
   , pattern ViaForget
   , ViaFree
@@ -143,7 +149,7 @@ module Proarrow.Tools.SMC
   , unPlain
   , Monadic
   , ToExpr
-  , toExpr
+  , Assemble (..)
   , runExpr
   , runExpr1
   , runCoexpr
@@ -169,6 +175,7 @@ module Proarrow.Tools.SMC
 
     -- ** Traced monoidal categories
   , loop
+  , coLoop
 
     -- * Inputs and outputs
     -- $inout
@@ -222,9 +229,7 @@ module Proarrow.Tools.SMC
   , OpSyn
   , withOpSyn
   , Mirrored
-  , Ctx
-  , Wires
-  , Atoms
+  , Reindex
   , Local
   , Env
   , KnownCtx
@@ -253,8 +258,6 @@ module Proarrow.Tools.SMC
 import Proarrow.Profunctor.Instance.Restricted
   ( Plain
   , Restricted (..)
-  , Stacks
-  , Values
   , ViaForget
   , ViaFree
   , plain
@@ -264,12 +267,12 @@ import Proarrow.Profunctor.Instance.Restricted
   )
 import Proarrow.Tools.SMC.Internal.Additive
 import Proarrow.Tools.SMC.Internal.Closed
-import Proarrow.Tools.SMC.Internal.Collage ((<|), (|>))
 import Proarrow.Tools.SMC.Internal.Context
 import Proarrow.Tools.SMC.Internal.Dialogue
 import Proarrow.Tools.SMC.Internal.Do
 import Proarrow.Tools.SMC.Internal.Frobenius
 import Proarrow.Tools.SMC.Internal.Pattern
+import Proarrow.Tools.SMC.Internal.Sequent
 import Proarrow.Tools.SMC.Internal.Syntax
 import Proarrow.Tools.SMC.Internal.Term
 
@@ -279,8 +282,8 @@ import Proarrow.Tools.SMC.Internal.Term
 -- 'F' and 'G' name objects of those bases directly. 'Env' tensors them
 -- there, so input and output patterns use only structural maps.
 --
--- For an ordinary profunctor @q@, choose @p = Plain q@. Use 'Values'
--- or 'Stacks' when just one endpoint is ordinary. 'TermP' chooses
+-- For an ordinary profunctor @q@, choose @p = Plain q@. For a promonad
+-- choose 'ViaForget' or 'ViaFree' for the two Kleisli models. 'TermP' chooses
 -- @ViaForget q@ for a promonad @q@.
 --
 -- 'Expr' has a value context and one output. 'Coexpr' has one input
@@ -358,7 +361,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- of formula @F a@. An @Up a@ result keeps the original formula @a@.
 
 -- $patterns
--- Wherever a function on terms receives an input, that is the function given to @runExpr \@(Plain Pole)@, 'lam',
+-- Wherever a function on terms receives an input, that is the function given to 'runExpr', 'lam',
 -- 'loop' and 'cont', the alternatives of 'with' and 'caseOf', and the left of a bind in @do@
 -- notation, the input arrives through a pattern: a variable, @()@, or a tuple of patterns. A
 -- variable stands for the whole input, whatever its type, and is discarded if it is not used. @()@
@@ -380,9 +383,9 @@ import Proarrow.Tools.SMC.Internal.Term
 -- The empty tuple @()@ is a value. Use @give ()@ for a computation returning unit.
 -- @g -< (x, ())@ supplies a variable alongside a unit.
 -- A tuple can also be returned directly from a binder: @toSMC \@(F _ :** F _) \(x, y) -> (y, x)@.
--- On the right of @<-@, SMC converts the entire tuple with 'toExpr'
+-- On the right of @<-@, SMC assembles the entire tuple
 -- before binding it. A pure constant can appear on either side of a term.
--- In @rec@, bind an 'Up' computation. In 'proc', @f -< ()@ is a closed action.
+-- In @rec@, bind an 'Up' computation. Give a closed action a 'TermP' signature if its model is ambiguous.
 -- In @(a, later) <- (x, thunk m)@ with an 'Expr' value @x@, @later@ retains
 -- its 'Dn' formula and stays suspended until resumed with 'force'.
 -- A constant arrow @c :: Unit ~> a@ can be used directly alongside variables:
@@ -390,8 +393,8 @@ import Proarrow.Tools.SMC.Internal.Term
 -- and has the embedded type @'F' a@. In 'procId', @y <- Id c@ computes the constant
 -- once and binds its result. Each unbound occurrence computes it independently.
 -- A bare bind @x <- c@ selects the Kleisli interpretation of the arrow.
--- In 'toSMC', use @x <- c -< unit@ for a pure constant.
--- @c -< ()@ remains an explicit way to construct a term in the constant's own promonad.
+-- In 'toSMC', use @x <- c -$ unit@ for a pure constant.
+-- @c -< ()@ uses the model determined by the result.
 -- The operator '(**)' takes concrete terms, giving their types directly when inference needs help.
 --
 -- '(-<)' mirrors arrow application in Haskell's arrow notation. The wiring of
@@ -402,7 +405,7 @@ import Proarrow.Tools.SMC.Internal.Term
 --
 -- can be written as
 --
--- > toSMC @(F _ :** F _) \(x, y) -> SMC.do
+-- > proc @(F _ :** F _) \(x, y) -> SMC.do
 -- >   z <- f -< x
 -- >   (z, y)
 --
@@ -416,33 +419,27 @@ import Proarrow.Tools.SMC.Internal.Term
 -- again taking the result formula first.
 --
 -- > liftExpr @(F _) f x                -- an embedded value
--- > liftExpr @(Up (F b)) sell x        -- a computation returning a value
+-- > liftExpr @(Up (F b)) (plain sell) x        -- a computation returning a value
 -- > lift @(F b) f x                  -- a promonad action returning b
 --
--- In 'proc' or 'procId', @f -< x@ applies a promonad arrow and embeds
--- its result with 'F'. In 'proc', use @liftExpr \@(F _) f x@ for a pure
--- value or @'Proarrow.Core.arr' f -< x@ to embed a base arrow as an action.
--- For a closed action use @f -< ()@. To apply
--- a morphism to a wire in @runExpr \@(Plain Pole)@, supply a wire input or 'unit'.
--- Use 'thunk' to store a negative input.
--- A tensor result can also be taken apart directly with a pattern.
--- When the tensor does not determine its factors, specify them with 'lift'
--- as in @traceT@ in "Proarrow.Tools.SMC.Examples".
+-- @f -< x@ uses 'liftUp' and returns @Up (F _)@. Supply a stack endpoint
+-- arrow or a base arrow, which is embedded with 'Proarrow.Core.arr'.
+-- Dually, @k >- f@ uses 'liftDn' and expects @Dn (G _)@.
+-- For pure value and stack arrows use @f -$ x@ and @k $- f@ respectively.
+-- To specify a pure tensor result use 'liftExpr'.
 --
 -- > toSMC @(F _) \z -> SMC.do
--- >   (x, y) <- f -< z
+-- >   (x, y) <- liftExpr @(F _ :** F _) f z
 -- >   (y, x)
 --
--- The assembled input and the result of 'lift' share a model. At @Plain p@,
--- applying an arrow of @p@ with @f -< x@ gives @Up (F b)@. For example, given
--- @sell :: p (Name ** Credit) (p %% Receipt)@:
+-- The assembled input and the result of 'lift' share a model. In @Plain p@,
+-- use 'liftExpr' with 'plain' for a command. For example, given
+-- @sell :: p (Name ** Credit) (p %% Receipt)@, specify the shifted result.
 --
--- > receipt <- sell -< (name, credit)
+-- > receipt <- liftExpr @(Up (F Receipt)) (plain sell) (name, credit)
 --
--- The continuation can determine @b@ even when @p %% b@ alone cannot.
--- Use @lift \@(F b)@ to specify @b@ directly.
--- @f -< ()@ selects the Kleisli model of @f@. Use 'unitV' to select
--- another model. If the input contains only constants, the kind of
+-- @f -< ()@ uses the surrounding model. Use 'unitV' to select
+-- a model explicitly. If the input contains only constants, the kind of
 -- the result formula can specify the model, as in @lift \@(F b :: POS k)@.
 --
 -- 'proc' specialises 'runExpr' to the Kleisli embedding of a promonad @p@, such as an
@@ -456,10 +453,11 @@ import Proarrow.Tools.SMC.Internal.Term
 -- backwards on covalues via 'contraLiftAs' with representable negation.
 --
 -- Bind an effectful sum before using 'caseOf'. Each branch may produce a
--- value or a computation, provided the two result formulas agree. The
--- operations 'loop' and @rec@ blocks need 'Proarrow.Category.Monoidal.Strength.Costrong'
--- 'Proarrow.Category.Monoidal.Tensor' @(Induced q)@ at @Values q@. A @rec@ block
--- also needs strength to continue with its outputs. For 'proc', 'Control.Arrow.ArrowLoop'
+-- value or a computation, provided the two result formulas agree.
+-- At @Plain q@, 'loop' uses @Costrong RightTensor (Induced q)@ and
+-- 'coLoop' uses @Costrong Tensor (Coinduced q)@. Neither needs symmetry.
+-- A @rec@ block uses @Costrong Tensor (Induced q)@ and strength to
+-- continue with its outputs. For 'proc', 'Control.Arrow.ArrowLoop'
 -- supplies feedback for 'Proarrow.Profunctor.Instance.Arrow.Arr'.
 
 -- $index
@@ -484,7 +482,9 @@ import Proarrow.Tools.SMC.Internal.Term
 -- @cut k x@. Use @thunk k@ to pass the consumer as a value
 -- and @force@ to resume it.
 --
--- 'POS' and 'NEG' specialise the 'SYN' grammar.
+-- 'POS' and 'NEG' use @Plain Id@, so both sides live in the same category
+-- and the two shifts act as identities. Use 'toPole' or 'toPole1' for
+-- dialogue programs, with formulas of kind @DialogueForm k s@.
 -- For the dialogue pole, the positive category is @k@ and the negative
 -- category is @OPPOSITE k@. The structural connectives have their
 -- usual meanings in the category of their side. Thus a negative
@@ -501,7 +501,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- V (Receiver a)    = Dual (V a)
 -- @
 --
--- For @b :: NEG k@, 'thunk' curries
+-- For @b :: DialogueForm k N@, 'thunk' curries
 -- a computation into a value at @'Dn' b@. A negative formula
 -- can describe several outputs, as in @'Neg' a ':##' 'Up' b@.
 --

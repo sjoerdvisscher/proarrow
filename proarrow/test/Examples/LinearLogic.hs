@@ -18,7 +18,7 @@ module Examples.LinearLogic (test, snakePicture) where
 
 import Data.List (isInfixOf)
 import Data.Type.Nat (Nat (..))
-import Proarrow.Profunctor.Instance.Identity (unId)
+import Proarrow.Profunctor.Instance.Identity (Id, unId)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (fst, id, snd, (**), (.))
@@ -27,7 +27,7 @@ import Proarrow.Adjunction (Adjunction)
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.FinRel (FINREL (..))
 import Proarrow.Category.Instance.IntConstruction (INT (..), IntConstruction (..))
-import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliForget)
+import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
 import Proarrow.Category.Instance.Linear (LINEAR (..), unLinear)
 import Proarrow.Category.Instance.Linear qualified as Lin
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
@@ -62,9 +62,9 @@ import Proarrow.Testing (check, genNamed)
 import Proarrow.Tools.Diagrams.Svg qualified as Svg
 import Proarrow.Tools.SMC
   ( CoNeg
+  , DialogueForm
   , Dn
   , Neg
-  , POS
   , Receiver
   , SYN ((:&&), (:**))
   , Thunk
@@ -74,8 +74,10 @@ import Proarrow.Tools.SMC
   , cut
   , force
   , give
+  , toPole
   , toSMC
   , (##)
+  , (-$)
   , (-<)
   , type F
   , type (:##)
@@ -128,7 +130,7 @@ resources =
           "differs from comult . h"
           ( toSMC @(F F2) @(F F3 :** F F3)
               ( \x -> SMC.do
-                  y <- h -< x
+                  y <- h -$ x
                   (y, y)
               )
               == comult . h
@@ -137,7 +139,7 @@ resources =
         h <- genNamed @(F2 ~> F3) "h"
         check
           "differs from (h ** h) . comult"
-          ( toSMC @(F F2) @(F F3 :** F F3) (\x -> (h -< x, h -< x))
+          ( toSMC @(F F2) @(F F3 :** F F3) (\x -> (h -$ x, h -$ x))
               == (h ** h) . comult
           )
     , testProperty "a fed back variable of a rec block that is also used after it is copied" $
@@ -173,7 +175,7 @@ bindPole
   :: forall {k} (x :: k) a y g
    . (Dialogue k, Ob x, Ob a, Ob y, Ob g)
   => (g ~> Dual (Dual a)) -> (x ** a ~> Dual y) -> g ** x ~> Dual y
-bindPole m k = toSMC @(F g :** F x) @(Receiver (F y)) \(input, env) -> SMC.thunk SMC.do
+bindPole m k = toPole @(F g :** F x) @(Receiver (F y)) \(input, env) -> SMC.thunk SMC.do
   z <- force (SMC.liftExpr @(Thunk (F a)) m input)
   SMC.liftExpr @(Neg (F y)) (SMC.plain (tabulate @Pole k)) (env, z)
 
@@ -277,20 +279,20 @@ nks = [($ 2), \g -> g 0 + g 9]
 
 -- | Give an @a@ to its consumer and keep the @b@: needs only isomix.
 annihilateT :: forall {k} (a :: k) b. (IsoMix k, SymMonoidal k, Ob a, Ob b) => Dual a ** a ** b ~> b
-annihilateT = toSMC @(Receiver (F a) :** F a :** F b) @(F b) \(na, a, b) -> SMC.do
+annihilateT = toPole @(Receiver (F a) :** F a :** F b) @(F b) \(na, a, b) -> SMC.do
   annihilate na a
   b
 
 -- Use an ordinary output after a command, without assuming that either
 -- the command or its inputs have a discard map.
 commandT :: forall {k} (a :: k) b. (IsoMix k, Ob a, Ob b) => Dual a ** a ** b ~> b
-commandT = toSMC @(CoNeg (Up (F a)) :** F a :** F b) @(F b) \(na, a, b) -> SMC.do
+commandT = toPole @(CoNeg (Up (F a)) :** F a :** F b) @(F b) \(na, a, b) -> SMC.do
   SMC.cutN (give a) na
   b
 
 -- Running an Up against a unit-valued body uses both directions of mix.
 runConsumer :: forall {k} (a :: k). (IsoMix k, Ob a) => Dual (Dual a) ** Dual a ~> Unit
-runConsumer = toSMC @(Thunk (F a) :** Receiver (F a)) @(SMC.I :: POS k) \(m, k) -> SMC.mix SMC.do
+runConsumer = toPole @(Thunk (F a) :** Receiver (F a)) @(SMC.I :: DialogueForm k SMC.P) \(m, k) -> SMC.mix SMC.do
   x <- force m
   SMC.unmix (annihilate k x)
 
@@ -301,10 +303,10 @@ isoMix =
     [ testProperty "mix and unmix are inverse at both units" $ do
         check
           "I"
-          (toSMC @(SMC.I :: POS FINREL) @(SMC.I :: POS FINREL) (\u -> SMC.mix (SMC.unmix u)) == id)
+          (toPole @(SMC.I :: DialogueForm FINREL SMC.P) @(SMC.I :: DialogueForm FINREL SMC.P) (\u -> SMC.mix (SMC.unmix u)) == id)
         check
           "Bottom"
-          ( toSMC @(Dn SMC.Bottom :: POS FINREL) @(Dn SMC.Bottom)
+          ( toPole @(Dn SMC.Bottom :: DialogueForm FINREL SMC.P) @(Dn SMC.Bottom)
               (\c -> SMC.thunk (SMC.unmix (SMC.mix (force c))))
               == id
           )
@@ -312,13 +314,13 @@ isoMix =
         check "FinRel" (commandT @F2 @F3 == annihilateT @F2 @F3)
         check "LINEAR" (unLinear (commandT @(L ()) @(L Bool)) ((\() -> (), ()), True))
     , testProperty "independent commands commute and agree with explicit unmix" $ do
-        let together = toSMC @(Receiver (F F2) :** Receiver (F F3)) @(Receiver (F F2 :** F F3)) \(ka, kb) ->
+        let together = toPole @(Receiver (F F2) :** Receiver (F F3)) @(Receiver (F F2 :** F F3)) \(ka, kb) ->
               SMC.thunk
                 ( SMC.cont \(a, b) -> SMC.unmix SMC.do
                     annihilate ka a
                     annihilate kb b
                 )
-        let statements = toSMC @(Receiver (F F2) :** Receiver (F F3)) @(Receiver (F F2 :** F F3)) \(ka, kb) ->
+        let statements = toPole @(Receiver (F F2) :** Receiver (F F3)) @(Receiver (F F2 :** F F3)) \(ka, kb) ->
               SMC.thunk
                 ( cont \(a, b) -> SMC.do
                     cut (force kb) b
@@ -328,7 +330,7 @@ isoMix =
         check "reverse order" (statements == together)
     , testProperty "an Up bind can return the unit" $ do
         check "run" (runConsumer @F2 == dualityCounit @FINREL @(Dual F2))
-        let pair = toSMC @(Thunk (F F2 :** F F3) :** CoNeg (Up (F F2)) :** CoNeg (Up (F F3))) @SMC.I \(m, kx, ky) -> SMC.mix SMC.do
+        let pair = toPole @(Thunk (F F2 :** F F3) :** CoNeg (Up (F F2)) :** CoNeg (Up (F F3))) @SMC.I \(m, kx, ky) -> SMC.mix SMC.do
               (x, y) <- force m
               SMC.unmix SMC.do
                 SMC.cutN (give x) kx
@@ -339,7 +341,7 @@ isoMix =
           (pair == runConsumer @(F2 ** F3) . (id @_ @(F2 ** F3) ** combineDualT @F2 @F3) . associator @FINREL @(F2 ** F3) @F2 @F3)
         check
           "empty pattern"
-          ( toSMC @(Thunk SMC.I :: POS FINREL) @SMC.I (\m -> SMC.mix SMC.do () <- force m; SMC.unmix SMC.unit)
+          ( toPole @(Thunk SMC.I :: DialogueForm FINREL SMC.P) @SMC.I (\m -> SMC.mix SMC.do () <- force m; SMC.unmix SMC.unitV)
               == id
           )
     ]
@@ -351,7 +353,7 @@ classical =
     [ testProperty "double negation elimination after introduction is the identity" $
         check "differs" (and [run (dneT @(KL Int) . dniT) x k == k x | x <- xs, k <- ks])
     , testProperty "give hands its value to the continuation" $ do
-        let explicit = toSMC @(F (KL Int)) @(Receiver (Receiver (F (KL Int)))) \x -> SMC.thunk (cont \k -> cut (force k) x)
+        let explicit = toPole @(F (KL Int)) @(Receiver (Receiver (F (KL Int)))) \x -> SMC.thunk (cont \k -> cut (force k) x)
         check "differs" (and [run (dniT @(KL Int)) x k == run explicit x k | x <- xs, k <- nnks])
     , testProperty "double negation introduction is doubleNegInv" $
         check "differs" (and [run (dniT @(KL Int)) x k == run (doubleNegInv @K @(KL Int)) x k | x <- xs, k <- nnks])
@@ -384,9 +386,9 @@ classical =
 type Ways = Up (F F2 :** F F3) :&& Up (F F3 :** F F2)
 
 ways
-  :: forall {c} {cc :: c +-> c} (p :: KLEISLI cc +-> FINREL)
-   . (Adjunction p, Comonad cc, HasBinaryProducts c) => F2 ** F3 ~> SMC.V @(SMC.Values p) (Dn Ways)
-ways = unId $ SMC.runExpr @(SMC.Values p) @(F F2 :** F F3) @(Dn Ways) \(a, b) ->
+  :: forall {c} {cc :: c +-> c} (p :: SMC.Model @c @FINREL cc Id)
+   . (Adjunction p, Comonad cc, HasBinaryProducts c) => F2 ** F3 ~> SMC.V @p (Dn Ways)
+ways = unId $ SMC.runExpr @p @(F F2 :** F F3) @(Dn Ways) \(a, b) ->
   SMC.thunk (SMC.with (give (a, b)) (give (b, a)))
 
 additives :: TestTree
@@ -412,8 +414,8 @@ additives =
         check "differs from id" (swapEitherT @F3 @F2 . swapEitherT @F2 @F3 == id)
     , testProperty "the same alternatives under Kleisli and the dialogue pole" $ do
         let expected = bothWaysT @F2 @F3
-        check "reader" (ways @(KleisliForget (Reader (OP F2))) == index @(Reader (OP F2)) (arr expected))
-        check "pole" (ways @(SMC.Stacks (Pole @FINREL)) == expected)
+        check "reader" (ways @(SMC.ViaForget (Reader (OP F2))) == index @(Reader (OP F2)) (arr expected))
+        check "pole" (ways @(SMC.Plain (Pole @FINREL)) == expected)
     , testProperty "the projections of a pair both ways are id and swap (FinRel 2, 3)" $ do
         check "fst differs from id" (fst @_ @(F2 ** F3) @(F3 ** F2) . bothWaysT @F2 @F3 == id)
         check "snd differs from swap" (snd @_ @(F2 ** F3) @(F3 ** F2) . bothWaysT @F2 @F3 == swap @_ @F2 @F3)
@@ -464,19 +466,19 @@ parRotT
   :: forall {k} (a :: k) b c
    . (Dialogue k, Ob a, Ob b, Ob c)
   => (a `Par` b `Par` c) ~> (b `Par` c `Par` a)
-parRotT = toSMC @(Receiver (Three a b c)) @(Receiver (Three b c a)) \p -> SMC.thunk $
+parRotT = toPole @(Receiver (Three a b c)) @(Receiver (Three b c a)) \p -> SMC.thunk $
   SMC.cont \(inner, ka) -> SMC.do
     (kb, kc) <- force inner
     SMC.cut (force p) (SMC.thunk (give (ka, kb)), kc)
 
 -- | A command passed on through 'cont' with the pattern @()@.
 unitContT :: forall k. (Dialogue k) => Dual (Unit :: k) ~> Dual Unit
-unitContT = toSMC @(Dn (SMC.Bottom :: SMC.NEG k)) @(Receiver SMC.I) \c -> SMC.thunk (cont \() -> force c)
+unitContT = toPole @(Dn (SMC.Bottom :: DialogueForm k SMC.N)) @(Receiver SMC.I) \c -> SMC.thunk (cont \() -> force c)
 
 -- | Exchange the covalues using the consumer of the par's covalue.
 parSwapCutT
   :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => Par a b ~> Par b a
-parSwapCutT = toSMC @(Dn (Up (F a) :## Up (F b))) @(Receiver (CoNeg (Up (F b) :## Up (F a)))) \p -> SMC.thunk $
+parSwapCutT = toPole @(Dn (Up (F a) :## Up (F b))) @(Receiver (CoNeg (Up (F b) :## Up (F a)))) \p -> SMC.thunk $
   cont \(kb, ka) -> SMC.cutN (force p) (ka ## kb)
 
 type B = L Bool

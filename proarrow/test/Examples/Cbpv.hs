@@ -8,13 +8,13 @@
 module Examples.Cbpv (test) where
 
 import Data.Kind (Type)
-import Proarrow.Profunctor.Instance.Identity (unId)
+import Proarrow.Profunctor.Instance.Identity (Id, unId)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding ((**))
 
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
-import Proarrow.Category.Instance.Kleisli (KLEISLI, KleisliForget, KleisliFree (..))
+import Proarrow.Category.Instance.Kleisli (KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
 import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole (..))
@@ -30,8 +30,8 @@ import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Promonad.State (State, pattern State)
 import Proarrow.Testing (check, expect)
 import Proarrow.Tools.SMC
-  ( Expr
-  , POS
+  ( DialogueForm
+  , Expr
   , SYN (I, (:&&), (:**))
   , Up
   , force
@@ -41,7 +41,6 @@ import Proarrow.Tools.SMC
   , thunk
   , (!)
   , (**)
-  , (-<)
   , type F
   )
 import Proarrow.Tools.SMC qualified as SMC
@@ -51,13 +50,13 @@ import Proarrow.Tools.SMC.Examples (Bit, BitState, Choose, alternatives, bindT, 
 type K m = CPS (m () :: Type)
 
 -- | A value type.
-type V m a = F (C a) :: POS (K m)
+type V m a = F (C a) :: DialogueForm (K m) SMC.P
 
 -- | A computation that produces an @a@: a term of it is @(a -> m ()) -> m ()@.
 type Comp m a = Up (V m a)
 
 -- | A computation for its effect alone.
-type Eff m = Up (I :: POS (K m))
+type Eff m = Up (I :: DialogueForm (K m) SMC.P)
 
 -- | Suspend an action until its continuation is supplied.
 action :: forall m a. (Monad m) => m a -> Pole (C () :: K m) (OP (C (a -> m ())))
@@ -200,8 +199,10 @@ swapChoices choose = SMC.do
   ((), (z, w)) <- ((), (x, y))
   (w, z)
 
--- Pure matching does not even need a profunctor instance for p.
-swapPure :: forall {c} (p :: c +-> Type). Expr @(Plain p) 0 '[] (Bit :** Bit) -> Expr @(Plain p) 0 '[] (Bit :** Bit)
+-- Pure matching works without either representation of p.
+swapPure
+  :: forall {c} (p :: c +-> Type)
+   . (P.Profunctor p) => Expr @(Plain p) 0 '[] (Bit :** Bit) -> Expr @(Plain p) 0 '[] (Bit :** Bit)
 swapPure v = SMC.do
   (x, y) <- v
   (y, x)
@@ -216,7 +217,7 @@ constant :: Bool -> Choose (->) d
 constant b = give (bit b)
 
 bit :: Bool -> Expr @(Plain (->)) d '[] Bit
-bit b = SMC.toExpr @(Plain (->)) (\() -> b)
+bit b = SMC.assemble (\() -> b)
 
 -- The identity interpretation makes both computation and value arrows ordinary functions.
 mixed :: Choose (->) 0
@@ -245,13 +246,13 @@ chooseState = SMC.unPlain $ SMC.runExpr @(Plain BitState) @(Bit :** PlainSum) @(
 -- of its induced promonad. Suspend a read before the flip, force it after,
 -- and use the old bit twice without repeating the flip.
 stateTrace
-  :: forall {c} {cc :: P.CAT c} (p :: KLEISLI cc +-> Type)
-   . (P.Promonad cc, Corepresentable p, Representable p, Strong Tensor (Induced p))
-  => (forall d. SMC.Monadic @(SMC.Values p) d '[] Bit)
-  -> (forall d. SMC.Monadic @(SMC.Values p) d '[] Bit)
+  :: forall {c} {cc :: P.CAT c} (p :: SMC.Model @c @Type cc Id)
+   . (P.Promonad cc, Corepresentable p, Representable p, Strong Tensor (SMC.Restricted (Induced p)))
+  => (forall d. SMC.Monadic @p d '[] Bit)
+  -> (forall d. SMC.Monadic @p d '[] Bit)
   -> Bool
-  -> SMC.V @(SMC.Values p) (SMC.Thunk (Bit :** Bit :** Bit :** Bit))
-stateTrace flipIt readIt = unId $ SMC.runExpr @(SMC.Values p) @Bit \input -> thunk SMC.do
+  -> SMC.V @p (SMC.Thunk (Bit :** Bit :** Bit :** Bit))
+stateTrace flipIt readIt = unId $ SMC.runExpr @p @Bit \input -> thunk SMC.do
   later <- thunk readIt
   old <- flipIt
   new <- force later
@@ -266,8 +267,8 @@ inducedBit m = Induced (SMC.unPlain $ SMC.runExpr @(Plain BitState) @I @(Up Bit)
 -- No tensor of state transitions is needed to sequence these arrows.
 wireTrace :: Induced BitState Bool (((Bool, Bool), Bool), Bool)
 wireTrace = SMC.proc @Bit @(Bit :** Bit :** Bit :** Bit) \input -> SMC.do
-  old <- inducedBit flipBit -< ()
-  new <- inducedBit readBit -< ()
+  old <- inducedBit flipBit
+  new <- inducedBit readBit
   (input, old, old, new)
 
 kleisliBit :: Choose BitState 0 -> SMC.TermP (Induced BitState) d '[] Bit
@@ -282,13 +283,21 @@ adjunctionTests =
             ask = Reader fst
             query = SMC.operation @(SMC.ViaFree (Reader (OP Bool))) @(SMC.G Bool) (SMC.ViaFree ask)
         expect "both environments" [True, False] [SMC.runClosed query () flag | flag <- [True, False]]
-    , testProperty "thunk binding composes co-Kleisli arrows in the same environment" do
+    , testProperty "thunk binding and cobinding compose in the same environment" do
         let bump, scale :: Reader (OP Bool) Int Int
             bump = Reader \(flag, x) -> if flag then x + 1 else x
             scale = Reader \(flag, x) -> if flag then 2 * x else 3 * x
             program = runExpr @(SMC.ViaFree (Reader (OP Bool))) @(SMC.Dn (SMC.G Int)) @(SMC.G Int) \x -> SMC.do
               y <- thunk (liftExpr @(SMC.G Int) (SMC.ViaFree bump) x)
               liftExpr @(SMC.G Int) (SMC.ViaFree scale) y
+            backwards = SMC.runCoexpr @(SMC.ViaFree (Reader (OP Bool))) @(SMC.Dn (SMC.G Int)) @(SMC.G Int) \k -> SMC.do
+              j <- k SMC.>- scale
+              j SMC.>- bump
+            report :: Reader (OP Bool) Int (Int, Bool)
+            report = Reader \(flag, x) -> (if flag then x + 1 else x, flag)
+            open = SMC.runCoexpr @(SMC.ViaFree (Reader (OP Bool))) @(SMC.Dn (SMC.G Int)) @(SMC.G Int :** SMC.G Bool) \(k, l) -> SMC.do
+              j <- k SMC.>- scale
+              (j, l) SMC.>- report
             composed = Coinduced (KleisliFree scale) P.. Coinduced (KleisliFree bump)
             table :: Reader (OP Bool) Int Int -> [Int]
             table (Reader f) = [f (flag, 5) | flag <- [True, False]]
@@ -296,9 +305,40 @@ adjunctionTests =
           (SMC.ViaFree actual, KleisliFree expected) -> do
             expect "Reader" (table (scale P.. bump)) (table expected)
             expect "SMC.do" (table expected) (table actual)
+            case backwards of { SMC.ViaFree f -> expect "cobind" (table expected) (table f) }
+            case open of
+              SMC.ViaFree (Reader f) -> expect "captured output" [(12, True), (15, False)] [f (flag, 5) | flag <- [True, False]]
+    , testProperty "stack binding carries the captured output on the right" do
+        let route = SMC.runCoexpr @(Plain (->)) @(SMC.G Int :** SMC.G Bool) @(SMC.G Int :** SMC.G Bool) \(k, l) -> SMC.do
+              j <- SMC.liftCoexpr @(SMC.G Int) ((+ 1) :: Int -> Int) k
+              (j, l)
+        expect "stack" (6, True) (unId route (5, True))
+    , testProperty "cobinding receives a tuple of stacks implicitly" do
+        let route = SMC.runCoexpr @(SMC.ViaFree (->)) @(SMC.Dn (SMC.G Int :** SMC.G Bool)) @(SMC.G Int :** SMC.G Bool) \(k, l) -> SMC.do
+              j <- k SMC.>- ((+ 1) :: Int -> Int)
+              (j, l)
+        case route of
+          SMC.ViaFree f -> expect "implicit receive" (6, True) (f (5, True))
+    , testProperty "cobinding a raw and a shifted input preserves the tensor pattern" do
+        let route = SMC.runCoexpr @(SMC.ViaFree (->)) @(SMC.Dn (SMC.G Int :** SMC.G Bool)) @(SMC.G Int :** SMC.G Bool) \(k, l) -> SMC.do
+              (x, y) <- SMC.liftCoexpr @(F Int) (SMC.ViaFree ((+ 1) :: Int -> Int)) k ** (l SMC.>- not)
+              (x, y)
+        case route of
+          SMC.ViaFree f -> expect "mixed inputs" (6, False) (f (5, True))
+    , testProperty "coLoop feeds the left output back and keeps the result port open" do
+        let step :: (Int, Bool) -> (Int, Int)
+            step (u, flag) = (if flag then 6 else 3, 2 * u)
+            direct = SMC.runCoexpr @(SMC.ViaFree (->)) @(SMC.Dn (SMC.G Bool)) @(SMC.G Int) \k ->
+              SMC.coLoop @(SMC.G Int) @(SMC.G Bool) \j -> (j, k) SMC.>- step
+            stack = SMC.runCoexpr @(Plain (->)) @(SMC.Dn (SMC.G Bool)) @(SMC.G Int) \k ->
+              SMC.coLoop @(SMC.G Int) @(SMC.G Bool) \j ->
+                SMC.liftCoexpr @(SMC.G (Int, Bool)) step (j, k)
+        case direct of
+          SMC.ViaFree f -> expect "coinduced feedback" [12, 6] (map f [True, False])
+        expect "stack feedback" [12, 6] (map (SMC.unPlain stack) [True, False])
     , testProperty "state and its induced Kleisli adjunction agree on open computations" $ do
-        let direct = stateTrace @(SMC.Stacks BitState) flipBit readBit
-            kleisli = stateTrace @(KleisliForget (Induced BitState)) (kleisliBit flipBit) (kleisliBit readBit)
+        let direct = stateTrace @(Plain BitState) flipBit readBit
+            kleisli = stateTrace @(SMC.ViaForget (Induced BitState)) (kleisliBit flipBit) (kleisliBit readBit)
             table f = [f x s | x <- [False, True], s <- [False, True]]
             expected x s = (not s, (((x, s), s), not s))
         expect "product/exponential" (table expected) (table direct)
@@ -364,7 +404,7 @@ adjunctionTests =
               give x
         expect "identity" False (SMC.runClosed result ())
     , testProperty "pure patterns only rewire values" $
-        expect "swap" (True, False) (SMC.runClosed (give (swapPure (SMC.toExpr (bit False, bit True)))) ())
+        expect "swap" (True, False) (SMC.runClosed (give (swapPure (SMC.assemble (bit False, bit True)))) ())
     , testProperty "a tuple pattern runs the state computation once" $
         expect "swapped" (False, (True, False)) (SMC.runClosed (swapChoices flipBit) () False)
     , testProperty "tuple patterns preserve continuation order" $

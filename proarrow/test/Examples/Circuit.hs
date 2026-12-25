@@ -38,7 +38,7 @@ import Proarrow.Functor qualified as F
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), lift, toSMC, (-<), type F)
+import Proarrow.Tools.SMC (SYN (..), liftExpr, toSMC, (-$), (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.Hask ()
 
@@ -77,17 +77,17 @@ incrementWith
    . (CocommutativeComonoid b)
   => (Unit ~> b) -> (b ** b ~> b) -> (b ** b ~> b) -> b ** b ** b ** b ~> b ** b ** b ** b
 incrementWith high xorG andG = toSMC @(Word4S b) @(Word4S b) \(a, b, c, d) -> SMC.do
-  (a', carry1) <- lift @(F b :** F b) halfAdder (a, high)
-  (b', carry2) <- lift @(F b :** F b) halfAdder (b, carry1)
-  (c', carry3) <- lift @(F b :** F b) halfAdder (c, carry2)
-  d' <- xorG -< (d, carry3)
+  (a', carry1) <- liftExpr @(F b :** F b) halfAdder (a, high)
+  (b', carry2) <- liftExpr @(F b :** F b) halfAdder (b, carry1)
+  (c', carry3) <- liftExpr @(F b :** F b) halfAdder (c, carry2)
+  d' <- xorG -$ (d, carry3)
   (a', b', c', d')
   where
     halfAdder :: b ** b ~> b ** b
     halfAdder = toSMC @(F b :** F b) @(F b :** F b) \(a, b) ->
       SMC.do
-        bit <- xorG -< (a, b)
-        carry <- andG -< (a, b)
+        bit <- xorG -$ (a, b)
+        carry <- andG -$ (a, b)
         (bit, carry)
 
 mux4 :: Bit ** Word4 ** Word4 ~> Word4
@@ -101,10 +101,10 @@ mux4With
   => (b ** b ** b ~> b) -> b ** (b ** b ** b ** b) ** (b ** b ** b ** b) ~> b ** b ** b ** b
 mux4With select = toSMC @(F b :** Word4S b :** Word4S b) @(Word4S b) \(s, (a, b, c, d), (w, x, y, z)) ->
   SMC.do
-    a' <- select -< (s, a, w)
-    b' <- select -< (s, b, x)
-    c' <- select -< (s, c, y)
-    d' <- select -< (s, d, z)
+    a' <- select -$ (s, a, w)
+    b' <- select -$ (s, b, x)
+    c' <- select -$ (s, c, y)
+    d' <- select -$ (s, d, z)
     (a', b', c', d')
 
 register4 :: Int -> Word4 ~> Word4
@@ -117,7 +117,7 @@ zero4 = zero4With @Bit (constant False)
 
 zero4With :: forall {k} (b :: k). (CocommutativeComonoid b) => (Unit ~> b) -> Unit ~> b ** b ** b ** b
 zero4With low = toSMC @I @(Word4S b) \() -> SMC.do
-  z <- low -< SMC.unit
+  z <- low -$ SMC.unit
   (z, z, z, z)
 
 -- | Enable holds or increments the count. Synchronous reset has priority over enable.
@@ -337,14 +337,14 @@ test =
     , testProperty "multiplexer validation checks both data inputs" do
         let selectedConstant :: Empty ~> Bit
             selectedConstant = toSMC @I @(F Bit) \() -> SMC.do
-              x <- badLoop -< SMC.unit
-              mux -< (constant True, constant False, x)
+              x <- badLoop -$ SMC.unit
+              mux -$ (constant True, constant False, x)
         check
           "cycle in unselected input accepted"
           (case simulate selectedConstant [] of Left (CombinationalCycle _) -> True; _ -> False)
     , testProperty "unobservable feedback is omitted from the netlist" do
         let dead = toSMC @I @I \() -> SMC.do
-              _unused <- badLoop -< SMC.unit
+              _unused <- badLoop -$ SMC.unit
               ()
         expect "discarded loop" (Right [(), ()]) (simulate dead [(), ()])
     , testProperty "preparing composition and tensor agrees with composing prepared circuits" do

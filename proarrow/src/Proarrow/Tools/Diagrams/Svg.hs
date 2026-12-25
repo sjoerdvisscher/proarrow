@@ -42,8 +42,9 @@ import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius, Hypergraph, Sized (..), cap, cup)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), trace)
 import Proarrow.Category.Monoidal.Strictified
   ( IsList (..)
   , Strictified (Str, unStr)
@@ -497,6 +498,9 @@ instance CompactClosed SVG where
   dualityUnit @a = dualCup @a
 
 -- | The traced wires loop round the side of the diagram they are nearest to.
+instance Costrong RightTensor Svg where
+  coact @(R u) = trace @Svg @u
+
 instance Costrong Tensor Svg where
   coact @(S as) @(S xs) @(S ys) (Svg f l) =
     withEraseAppend @as @xs $

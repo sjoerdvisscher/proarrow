@@ -24,7 +24,7 @@ import Data.Kind (Type)
 import Proarrow.Adjunction (AdjComonad, AdjMonad, Adjunction)
 import Proarrow.Category.Instance.Kleisli (KLEISLI (KL), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), Tensor)
-import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
+import Proarrow.Category.Monoidal.Action (Act, MonoidalAction (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed)
 import Proarrow.Category.Monoidal.Cut
   ( DnAt
@@ -44,7 +44,14 @@ import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar)
 import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Pairing (PairingP)
-import Proarrow.Profunctor.Instance.Restricted (OnC (..), Plain, Restricted (..), plain, unPlain)
+import Proarrow.Profunctor.Instance.Restricted
+  ( Plain (..)
+  , Restricted (..)
+  , ViaForget (..)
+  , ViaFree (..)
+  , plain
+  , unPlain
+  )
 import Proarrow.Profunctor.Representable (CorepStar (..), Rep, RepCostar (..), Representable (..), repObj, withObRep)
 import Prelude (($))
 
@@ -99,8 +106,11 @@ toAdjComonad :: forall adj. (Representable adj) => Coinduced adj :~> AdjComonad 
 toAdjComonad (Coinduced @a f) = RepCostar (repObj @adj @a) :.: f
 
 -- Inducing along KleisliForget recovers the original promonad.
-instance (Promonad p, Costrong Tensor p) => Costrong Tensor (Induced (KleisliForget (p :: CAT k))) where
-  coact @u @x @y (Induced (KleisliForget f)) = Induced (KleisliForget (coact @Tensor @p @u @x @y f))
+instance (Promonad p, Costrong t p) => Costrong t (Induced (KleisliForget (p :: CAT k))) where
+  coact @u @x @y (Induced (KleisliForget f)) = Induced (KleisliForget (coact @t @p @u @x @y f))
+
+instance (Promonad p, Costrong t p) => Costrong t (Coinduced (KleisliFree (p :: CAT k))) where
+  coact @u @x @y (Coinduced (KleisliFree f)) = Coinduced (KleisliFree (coact @t @p @u @x @y f))
 
 instance (Monoidal k, Promonad p, Strong Tensor p) => Strong Tensor (Induced (KleisliForget (p :: CAT k))) where
   act @x (Induced (KleisliForget f)) =
@@ -125,8 +135,48 @@ instance (Monoidal k, Promonad p, Strong RightTensor p) => Strong RightTensor (C
 -- Form the induced promonad before restricting its endpoints. This
 -- keeps the focus of the original cut. Only structural maps use the base.
 
+-- A model can supply strength directly even without a cut with residual
+-- ports. For abstract models use the cut instance below. Where both
+-- apply the strengths must agree.
+instance {-# INCOHERENT #-} (Corepresentable p, Strong Tensor (Induced p)) => Strong Tensor (Restricted (Induced (Plain p))) where
+  act @z @_ @b (Restricted (Induced (Plain f))) =
+    case act @Tensor @(Induced p) @z (Induced @b f) of
+      Induced g -> Restricted (Induced @(KL (z ** b)) (Plain g))
+
+instance {-# INCOHERENT #-} (Representable p, Strong RightTensor (Coinduced p)) => Strong RightTensor (Restricted (Coinduced (Plain p))) where
+  act @(R y) @a (Restricted (Coinduced (Plain g))) =
+    case act @RightTensor @(Coinduced p) @(R y) (Coinduced @a g) of
+      Coinduced f -> Restricted (Coinduced @(KL (a ** y)) (Plain f))
+
+instance (Corepresentable p, Costrong t (Induced p)) => Costrong t (Restricted (Induced (Plain p))) where
+  coact @u @x @y (Restricted (Induced (Plain f))) =
+    case coact @t @(Induced p) @u @x @y (Induced @(Act t u y) f) of
+      Induced g -> Restricted (Induced @(KL y) (Plain g))
+
+instance (Representable p, Costrong t (Coinduced p)) => Costrong t (Restricted (Coinduced (Plain p))) where
+  coact @u @x @y (Restricted (Coinduced (Plain f))) =
+    case coact @t @(Coinduced p) @u @x @y (Coinduced @(Act t u x) f) of
+      Coinduced g -> Restricted (Coinduced @(KL x) (Plain g))
+
+instance {-# INCOHERENT #-} (Promonad p, Strong Tensor p) => Strong Tensor (Restricted (Induced (ViaForget p))) where
+  act @z @_ @b (Restricted (Induced (MkViaForget f))) =
+    let g = act @Tensor @p @z f in Restricted (Induced @(KL (z ** b)) (MkViaForget g)) \\ g
+
+instance {-# INCOHERENT #-} (Promonad p, Strong RightTensor p) => Strong RightTensor (Restricted (Coinduced (ViaFree p))) where
+  act @(R y) @a (Restricted (Coinduced (MkViaFree f))) =
+    let g = act @RightTensor @p @(R y) f in Restricted (Coinduced @(KL (a ** y)) (MkViaFree g)) \\ g
+
+instance (Promonad p, Costrong t p) => Costrong t (Restricted (Induced (ViaForget p))) where
+  coact @u @x @y (Restricted (Induced (MkViaForget f))) =
+    Restricted (Induced @(KL y) (MkViaForget (coact @t @p @u @x @y f)))
+
+instance (Promonad p, Costrong t p) => Costrong t (Restricted (Coinduced (ViaFree p))) where
+  coact @u @x @y (Restricted (Coinduced (MkViaFree f))) =
+    Restricted (Coinduced @(KL x) (MkViaFree (coact @t @p @u @x @y f)))
+
 instance
-  (PositiveCut p)
+  {-# OVERLAPPABLE #-}
+  (PositiveCut (Restricted p), Promonad v, Promonad c, Corepresentable p)
   => Strong Tensor (Restricted (Induced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
   where
   act @z @a @b (Restricted (Induced f@Objs)) =
@@ -134,20 +184,21 @@ instance
       withObCorep @p @(KL b) $
         withObCorep @p @(KL (z ** b)) $
           let g =
-                cutP @p @b @a @Unit @z @(UpAt p (z ** b))
+                cutP @(Restricted p) @b @a @Unit @z @(UpAt p (z ** b))
                   (rmap (rightUnitorInv @k @(UpAt p b)) (Restricted f))
-                  (Restricted (corepUniv @p @(KL (z ** b))))
+                  (var @(Restricted p) @(z ** b))
               out = unRestricted (rmap (rightUnitor @k @(UpAt p (z ** b))) g)
           in Restricted (Induced @(KL (z ** b)) out)
 
 instance
-  (PositiveCut p, SymMonoidal j)
+  (PositiveCut (Restricted p), Promonad v, Promonad c, Corepresentable p, SymMonoidal j)
   => Strong RightTensor (Restricted (Induced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
   where
   act @(R z) = firstViaSwap @z
 
 instance
-  (NegativeCut p)
+  {-# OVERLAPPABLE #-}
+  (NegativeCut (Restricted p), Promonad v, Promonad c, Representable p)
   => Strong RightTensor (Restricted (Coinduced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
   where
   act @(R y) @a @b (Restricted (Coinduced g@Objs)) =
@@ -155,13 +206,13 @@ instance
       withObRep @p @(KL a) $
         withObRep @p @(KL (a ** y)) $
           let f =
-                cutN @p @a @(DnAt p (a ** y)) @y @Unit @b
-                  (Restricted (repUniv @p @(KL (a ** y))))
+                cutN @(Restricted p) @a @(DnAt p (a ** y)) @y @Unit @b
+                  (covar @(Restricted p) @(a ** y))
                   (lmap (leftUnitor @j @(DnAt p a)) (Restricted g))
           in Restricted (Coinduced @(KL (a ** y)) (unRestricted (lmap (leftUnitorInv @j @(DnAt p (a ** y))) f)))
 
 instance
-  (NegativeCut p, SymMonoidal k)
+  (NegativeCut (Restricted p), Promonad v, Promonad c, Representable p, SymMonoidal k)
   => Strong Tensor (Restricted (Coinduced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
   where
   act @z @a @b f = dimap (swap @k @z @a) (swap @k @b @z) (act @RightTensor @_ @(R z) f) \\ f
@@ -229,22 +280,11 @@ instance (Representable p, Strong RightTensor (Coinduced p)) => Strong RightTens
     Coinduced g -> Coinduced (plain g)
 instance (Representable p, Freyd (Coinduced p)) => Freyd (Coinduced (Restricted (Plain p)))
 
--- Wrapping the computation category leaves the value action unchanged.
-instance (Corepresentable p, Strong Tensor (Induced (p :: c +-> v))) => Strong Tensor (Induced (OnC p)) where
-  act @x (Induced @b (OnC f)) = case act @Tensor @(Induced p) @x (Induced @b f) of
-    Induced g -> Induced (OnC g)
+instance (Costrong t (->)) => Costrong t (Induced (->)) where
+  coact @u @x @y (Induced f) = Induced (coact @t @(->) @u @x @y f)
 
-instance (Corepresentable p, Strong RightTensor (Induced (p :: c +-> v))) => Strong RightTensor (Induced (OnC p)) where
-  act @(R x) (Induced @b (OnC f)) = case act @RightTensor @(Induced p) @(R x) (Induced @b f) of
-    Induced g -> Induced (OnC g)
-
-instance (Corepresentable p, Costrong Tensor (Induced (p :: c +-> v))) => Costrong Tensor (Induced (OnC p)) where
-  coact @u @x @y (Induced (OnC f)) =
-    case coact @Tensor @(Induced p) @u @x @y (Induced f) of
-      Induced g -> Induced (OnC g)
-
-instance Costrong Tensor (Induced (->)) where
-  coact @u @x @y (Induced f) = Induced (coact @Tensor @(->) @u @x @y f)
+instance (Costrong t (->)) => Costrong t (Coinduced (->)) where
+  coact @u @x @y (Coinduced f) = Coinduced (coact @t @(->) @u @x @y f)
 
 instance Strong Tensor (Induced (->)) where
   act = actHask

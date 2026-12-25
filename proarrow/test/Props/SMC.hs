@@ -8,6 +8,7 @@ module Props.SMC (test) where
 
 import Control.Arrow qualified as A
 import Control.Monad.Fix (MonadFix)
+import Data.Bifunctor qualified as B
 import Data.Bool (bool)
 import Data.Type.Nat (Nat (..), Nat2, Nat3)
 import Data.Vec.Lazy (Vec (..))
@@ -27,14 +28,14 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
 import Proarrow.Category.Monoidal.Closed qualified as Closed
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (doubleNegInv), Pole (..), dualityCounitSA)
 import Proarrow.Category.Monoidal.Hypergraph (cap, cup)
-import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), obj)
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor, Promonad (..), obj)
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Instance.Arrow (Arr (..))
 import Proarrow.Profunctor.Instance.HaskValue (HaskValue (..))
 import Proarrow.Profunctor.Instance.Pairing (fromPole, toPole)
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
-import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted (..), pattern Plain)
+import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Profunctor.Instance.Star (unStar, pattern Star)
 import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Promonad.Reader (Reader (..))
@@ -51,6 +52,7 @@ import Proarrow.Tools.SMC
   , toSMC
   , toSMC1
   , (*^)
+  , (-$)
   , (-<)
   , (^*)
   , type F
@@ -59,7 +61,7 @@ import Proarrow.Tools.SMC
   )
 import Proarrow.Tools.SMC qualified as SMC
 import Proarrow.Tools.SMC.Examples (hadamardT, matMulT, traceIdxT)
-import Proarrow.Tools.SMC.Internal.Term (Judgement (..))
+import Proarrow.Tools.SMC.Internal.Sequent (Judgement (..))
 import Props.FinRel ()
 import Props.Mat ()
 
@@ -136,12 +138,12 @@ arrowRecT before body after = unArr $ SMC.proc @(F Int) @(F Int) \n -> SMC.do
 arrowRecCopyT :: (A.ArrowLoop arr) => arr (Int, [Int]) ([Int], [Int]) -> arr Int ([Int], [Int])
 arrowRecCopyT body = unArr $ SMC.proc @(F Int) @(F ([Int], [Int])) \n -> SMC.do
   rec (ys, u) <- Arr body -< (n, u)
-  Arr (A.second (A.arr (take 3))) -< (ys, u)
+  B.second (take 3) -< (ys, u)
 
 arrowRecDropT :: (A.ArrowLoop arr) => arr (Int, [Int]) (Int, [Int]) -> arr Int [Int]
 arrowRecDropT body = unArr $ SMC.proc @(F Int) @(F [Int]) \n -> SMC.do
   rec (_ignored, u) <- Arr body -< (n, u)
-  Arr (A.arr (take 3)) -< u
+  take 3 -< u
 
 arrowRecDiscardT :: (A.ArrowLoop arr) => arr Int Int -> arr Int () -> arr Int ()
 arrowRecDiscardT body after = unArr $ SMC.proc @(F Int) @(F ()) \n -> SMC.do
@@ -184,6 +186,9 @@ type NumV = F (C Int :: CPS Int)
 
 type Logged = (HaskValue [String] :*: Cps) :: CAT (CPS Int)
 
+closed :: p Unit b -> SMC.TermP p d '[] (F b)
+closed f = SMC.operation (SMC.ViaForget f)
+
 -- `\_ -> ()` binds a summed index that is not used, which is what is tested.
 {- HLINT ignore test "Use const" -}
 test :: TestTree
@@ -191,8 +196,15 @@ test =
   testGroup
     "SMC"
     [ Dual.test
+    , testProperty "ordinary SMC interprets both shifts by identity" $ do
+        let suspend = toSMC @(F Int) @(SMC.Thunk (F Int)) \x -> SMC.thunk (SMC.give x)
+            resume = toSMC @(SMC.Thunk (F Int)) @(SMC.Thunk (F Int)) \m -> SMC.thunk SMC.do
+              x <- SMC.force m
+              SMC.give ((+ 1) -$ x)
+        expect "suspend" 42 (suspend 42)
+        expect "resume" 43 (resume 42)
     , testProperty "explicit unit binds run in written order" $ do
-        let run = SMC.toSMC @(SMC.Thunk I :** SMC.Thunk I :** Dn SMC.Bottom) @(Dn (SMC.Bottom :: SMC.NEG (CPS Int))) \(m, n, k) -> SMC.thunk SMC.do
+        let run = SMC.toPole @(SMC.Thunk I :** SMC.Thunk I :** Dn SMC.Bottom) @(Dn (SMC.Bottom :: SMC.DialogueForm (CPS Int) SMC.N)) \(m, n, k) -> SMC.thunk SMC.do
               () <- SMC.force m
               () <- SMC.force n
               SMC.force k
@@ -215,15 +227,15 @@ test =
     , testProperty "giving a value is the universal element of the pole" $ do
         let wire :: Pole @(CPS Int) (C Int) (OP (C (Int -> Int)))
             wire = SMC.unPlain $ SMC.runExpr @(Plain Pole) @(F (C Int)) SMC.give
-            prefix = SMC.runExpr @(Plain Pole) @NumV \x -> SMC.lift @NumV wire x
-            viaTerm = SMC.toSMC @(F (C Int :: CPS Int)) @(SMC.Thunk (F (C Int))) \n -> SMC.thunk (SMC.give n)
+            applied = SMC.runExpr @(Plain Pole) @NumV \x -> SMC.liftExpr @(Up NumV) (SMC.plain wire) x
+            viaTerm = SMC.toPole @(F (C Int :: CPS Int)) @(SMC.Thunk (F (C Int))) \n -> SMC.thunk (SMC.give n)
             viaProc :: Reader (OP (C Bool :: CPS Int)) (C Int) (C ((Int -> Int) -> Int))
             viaProc = SMC.proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> SMC.liftExpr @(F _) viaTerm n
         x <- genNamed @Int "input"
         expect "dialogue wire" (unCps (index wire) x (+ 1)) (unCps viaTerm x (+ 1))
         case viaProc of
           Reader f -> expect "pure embedding" (x + 1) (unCps f (False, x) (+ 1))
-        expect "prefix application" (unCps (index wire) x (+ 1)) (unCps (index (SMC.unPlain prefix)) x (+ 1))
+        expect "command application" (unCps (index wire) x (+ 1)) (unCps (index (SMC.unPlain applied)) x (+ 1))
         expect "identity wire" (x + 1) (unCps (index wire) x (+ 1))
         expect "pairing round trip" (x + 1) (unCps (index (toPole (fromPole wire))) x (+ 1))
     , testProperty "a pole computation can finish a reader action" $ do
@@ -240,10 +252,10 @@ test =
             expect "incremented" (2 * (x + 1)) (unCps f (True, x) (* 2))
     , testProperty "tensoring the consumer first preserves the log order" $ do
         let t :: SMC.Expr @(Plain Logged) 2 '[ '(0, F (C Int))] (G (C Int))
-            t = Sequent (Restricted (Plain (HaskValue ["term"] :*: Cps (+ 1))))
+            t = Sequent (SMC.plain (HaskValue ["term"] :*: Cps (+ 1)))
             k :: SMC.Expr @(Plain Logged) 2 '[ '(1, F (C Int))] (G (C (Int -> Int)))
-            k = Sequent (Restricted (Plain (HaskValue ["coterm"] :*: Cps (\y x -> x - y))))
-            run (Sequent (Restricted (Plain (HaskValue events :*: f)))) xy = (events, unCps f xy ())
+            k = Sequent (SMC.plain (HaskValue ["coterm"] :*: Cps (\y x -> x - y)))
+            run (Sequent m) xy = case SMC.unPlain m of HaskValue events :*: f -> (events, unCps f xy ())
         x <- genNamed @Int "x"
         y <- genNamed @Int "y"
         expect
@@ -252,10 +264,10 @@ test =
           (run (SMC.liftExpr @(G _) (dualityCounitSA @(C Int)) (k SMC.** t)) (x, y))
     , testProperty "a suspended computation cuts against its continuation" $ do
         let t :: SMC.Expr @(Plain Logged) 1 '[ '(0, F (C Int))] (G (C ((Int -> Int) -> Int)))
-            t = Sequent (Restricted (Plain (HaskValue ["computation"] :*: Cps (\x reply -> reply (x + 1)))))
+            t = Sequent (SMC.plain (HaskValue ["computation"] :*: Cps (\x reply -> reply (x + 1))))
             k :: SMC.Expr @(Plain Logged) 1 '[] (G (C (Int -> Int)))
-            k = Sequent (Restricted (Plain (HaskValue ["continuation"] :*: Cps (\() n -> 2 * n))))
-            run (Sequent (Restricted (Plain (HaskValue events :*: f)))) n = (events, unCps f n ())
+            k = Sequent (SMC.plain (HaskValue ["continuation"] :*: Cps (\() n -> 2 * n)))
+            run (Sequent m) n = case SMC.unPlain m of HaskValue events :*: f -> (events, unCps f n ())
         x <- genNamed @Int "x"
         let stored :: SMC.Expr @(Plain Pole) 1 (SMC.Local 0 (F (C Int :: CPS Int))) (SMC.Thunk (F (C Int)))
             stored = Sequent (Id (Cps (\n k1 -> k1 (n + 1))))
@@ -308,7 +320,7 @@ test =
             run = A.runKleisli (reuseAcrossBindsT first second combine)
         expect "values and effects" (["first", "second", "combine"], ((n, n + 1), (2 * (n + 1), 1))) (run n)
     , testProperty "inputs and bound wires stay pure in an effectful proc" $ do
-        let step :: SMC.Expr @(SMC.Values p) d g (F Int) -> SMC.Expr @(SMC.Values p) d g (F Int)
+        let step :: (Profunctor p) => SMC.Expr @(p :: SMC.Model cc Id) d g (F Int) -> SMC.Expr @p d g (F Int)
             step = SMC.liftExpr @(F Int) (+ 1)
             action = Arr (A.Kleisli (\x -> (["run"], (x, x + 10))))
             run :: Int -> ([String], (Int, Int))
@@ -320,7 +332,6 @@ test =
     , testProperty "constant occurrences run independently and a bound constant runs once" $ do
         let c = Arr (A.Kleisli (\() -> (["constant"], 7 :: Int)))
             lastConstant = Arr (A.Kleisli (\() -> (["last"], 9 :: Int)))
-            pair = Arr (A.arr (\(x, y) -> (x, y)))
             independent :: () -> ([String], (Int, Int))
             independent = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> (c -< ()) SMC.** (c -< ())
             ordered :: Int -> ([String], ((Int, Int), Int))
@@ -332,7 +343,7 @@ test =
             tupleBody = A.runKleisli $
               unArr $
                 SMC.proc @(F Int) @(((F Int :** (F Int :** F Int)) :** I) :** F Int) \input -> SMC.do
-                  next <- Arr (A.arr (+ 1)) -< input
+                  next <- (+ 1) -< input
                   y <- c
                   z <- lastConstant
                   ((y, (input, next)), (), z)
@@ -343,16 +354,16 @@ test =
               x SMC.** y
             bindTensor :: Int -> ([String], ((Int, Int), Int))
             bindTensor = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F ((Int, Int), Int)) \input -> SMC.do
-              (x, y) <- (c -< ()) SMC.** (lastConstant -< ())
+              (x, y) <- closed c SMC.** closed lastConstant
               ((y, input), x)
             recursive :: () -> ([String], (Int, Int))
             recursive = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
-              rec x <- c -< ()
-              pair -< (x, x)
+              rec x <- c
+              P.id -< (x, x)
             shared :: () -> ([String], (Int, Int))
             shared = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
               x <- c
-              pair -< (x, x)
+              P.id -< (x, x)
             final :: () -> ([String], Int)
             final = A.runKleisli $ unArr $ SMC.proc @I @(F Int) \() -> SMC.do
               c
@@ -373,6 +384,7 @@ test =
             pureConstant () = 7
             effect = Arr (A.Kleisli (\() -> (["effect"], 9 :: Int)))
             before = Arr (A.Kleisli (\n -> (["before"], n + 1 :: Int)))
+            wire = SMC.toSMC @I @(F Int) (\() -> pureConstant -$ ())
             pureBody :: () -> ([String], Int)
             pureBody = A.runKleisli $ unArr $ SMC.proc @I @(F Int) \() -> pureConstant
             abstractBody :: () -> ([String], Int)
@@ -382,7 +394,7 @@ test =
             mixed :: Int -> ([String], ((Int, Int), (Int, Int)))
             mixed = A.runKleisli $ unArr $ SMC.proc @(F Int) @(F ((Int, Int), (Int, Int))) \input -> SMC.do
               x <- before -< input
-              y <- SMC.toExpr pureConstant
+              y <- SMC.assemble @_ @SMC.P pureConstant
               z <- effect
               returnA -< ((x, y), (pureConstant, z))
             tupleBind :: () -> ([String], (Int, Int))
@@ -395,6 +407,7 @@ test =
               z <- effect
               (x, y) <- (pureConstant, z)
               (x, y)
+        expect "empty input respects the value model" 7 (wire ())
         expect "pure result" ([], 7) (pureBody ())
         expect "abstract target" ([], 7) (abstractBody ())
         expect "Star target" ([], 7) (starBody ())
@@ -412,7 +425,7 @@ test =
               ((x, x), (y, z))
             afterUnits :: () -> ([String], (Int, Int))
             afterUnits = A.runKleisli $ unArr $ SMC.proc @I @(F (Int, Int)) \() -> SMC.do
-              v <- (constant -< ()) SMC.** (constant -< ())
+              v <- closed constant SMC.** closed constant
               (((), ()), (x, y)) <- (((), ()), v)
               (x, y)
             six :: () -> ([String], (((((Int, Int), ()), Int), Int), Int))
@@ -537,7 +550,7 @@ test =
         [ testProperty "application of a lifted exponential agrees with uncurrying" $ do
             f <- genNamed @((F2 ** F3) ~> F4) "f"
             let curried = Closed.curry @_ @F2 @F3 @F4 f
-                actual = SMC.toSMC @(F F2 :** F F3) @(F F4) \(x, y) -> (curried -< x) SMC.! y
+                actual = SMC.toSMC @(F F2 :** F F3) @(F F4) \(x, y) -> (curried -$ x) SMC.! y
             expect "apply lifted function" f actual
         , testProperty "computation functions agree with the star-autonomous exponential" $ do
             f <- genNamed @((F2 ** F3) ~> F4) "f"
@@ -551,18 +564,18 @@ test =
             f <- genNamed @(F2 ~> F3) "f"
             g <- genNamed @(F3 ~> F4) "g"
             let actual = toSMC @(F F2 :** F F3) @(F (F3 ** F4)) \(x, y) ->
-                  (f ** g) -< (x, y)
+                  (f ** g) -$ (x, y)
             expect "tensor application" (f ** g) actual
-            expect "term application" f (toSMC1 (\x -> f -< x))
+            expect "term application" f (toSMC1 (\x -> f -$ x))
             let pipeline = toSMC1 \x -> SMC.do
-                  y <- f -< x
-                  g -< y
+                  y <- f -$ x
+                  g -$ y
             expect "inferred intermediate result" (g . f) pipeline
         , testProperty "arrow application accepts the empty tuple as the unit" $ do
             f <- genNamed @(Unit @FINREL ~> F2) "f"
             scalar <- genNamed @(Unit @FINREL ~> Unit @FINREL) "scalar"
-            expect "empty tuple input" f (SMC.procId @I @(F F2) (\() -> Id f -< ()))
-            expect "scalar input" scalar (SMC.procId @I @(F (Unit @FINREL)) (\() -> Id scalar -< ()))
+            expect "empty tuple input" f (SMC.procId @I @(F F2) (\() -> f -< ()))
+            expect "scalar input" scalar (SMC.procId @I @(F (Unit @FINREL)) (\() -> scalar -< ()))
         , testProperty "tuple bodies recursively convert their components" $ do
             c <- genNamed @(Unit @FINREL ~> F3) "c"
             expect "empty tuple body" (obj @(Unit @FINREL)) (toSMC @I @I (\() -> ()))
@@ -576,7 +589,7 @@ test =
             expect
               "constant argument"
               (f . (obj @F2 ** c) . rightUnitorInv)
-              (toSMC1 @F2 @F4 (\x -> f -< (x, c)))
+              (toSMC1 @F2 @F4 (\x -> f -$ (x, c)))
             expect "constant body" c (constantResultT c)
             expect "independent constant tensor" ((c ** c) . leftUnitorInv) (constantPairT c)
             expect
@@ -585,16 +598,16 @@ test =
               (toSMC @(F F2) @(F F2 :** F F3) (,c))
         , testProperty "arrow application accepts empty tuples nested with variables" $ do
             f <- genNamed @(((Unit @FINREL ** F2) ** Unit @FINREL) ~> F3) "f"
-            let actual = toSMC @(F F2) @(F F3) \x -> f -< (((), x), ())
+            let actual = toSMC @(F F2) @(F F3) \x -> f -$ (((), x), ())
             expect "nested unit inputs" (f . rightUnitorInv . leftUnitorInv) actual
         , testProperty "arrow application binds tensor results" $ do
             f <- genNamed @(F2 ~> (F2 ** F3)) "f"
             g <- genNamed @(F2 ~> F4) "g"
             h <- genNamed @(F3 ~> F2) "h"
             let actual = toSMC @(F F2) \z -> SMC.do
-                  (x, y) <- f -< z
-                  u <- g -< x
-                  v <- h -< y
+                  (x, y) <- f -$ z
+                  u <- g -$ x
+                  v <- h -$ y
                   (u, v)
             expect "process both components" ((g ** h) . f) actual
         , testProperty "matrix multiplication is composition (2, 3, 4)" $ do

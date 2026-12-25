@@ -34,7 +34,7 @@ import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Proarrow.Testing (expect)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
 import Proarrow.Tools.Diagrams.Svg qualified as Svg
-import Proarrow.Tools.SMC (toSMC1, (-<))
+import Proarrow.Tools.SMC (toSMC1, (-$))
 import Proarrow.Tools.SMC qualified as SMC
 
 -- In GHCi (requires ghc, haddock and tar on PATH):
@@ -61,13 +61,13 @@ buildGraph
   -> (HG.Wires '[workspace] :: HG.SIMPLIFY k) ~> HG.Wires '[package]
 buildGraph prepare@Objs model@Objs view@Objs main@Objs link@Objs document@Objs package@Objs =
   toSMC1 \workspace -> SMC.do
-    sources <- HG.prim1 prepare -< workspace
-    modelObject <- HG.prim1 model -< sources
-    viewObject <- HG.prim1 view -< sources
-    app <- HG.prim2 main -< (modelObject, viewObject)
-    executable <- HG.prim1 link -< app
-    docs <- HG.prim1 document -< sources
-    HG.prim2 package -< (executable, docs)
+    sources <- HG.prim1 prepare -$ workspace
+    modelObject <- HG.prim1 model -$ sources
+    viewObject <- HG.prim1 view -$ sources
+    app <- HG.prim2 main -$ (modelObject, viewObject)
+    executable <- HG.prim1 link -$ app
+    docs <- HG.prim1 document -$ sources
+    HG.prim2 package -$ (executable, docs)
 
 newtype Workspace = Workspace FilePath
 newtype Sources = Sources FilePath

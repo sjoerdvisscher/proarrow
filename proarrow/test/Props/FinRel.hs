@@ -56,7 +56,7 @@ import Proarrow.Testing
   )
 import Proarrow.Testing.Laws
 import Proarrow.Tools.SMC qualified as S
-import Proarrow.Tools.SMC.Internal.Term (Judgement (..))
+import Proarrow.Tools.SMC.Internal.Sequent (Judgement (..))
 import Props.Hask ()
 import Props.Mat ()
 

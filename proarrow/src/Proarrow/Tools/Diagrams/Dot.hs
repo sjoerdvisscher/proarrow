@@ -33,8 +33,9 @@ import Proarrow.Category.Monoidal.Hypergraph
   , linDistInvHG
   )
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), trace)
 import Proarrow.Category.Monoidal.Strictified (IsList (..), type (++))
 import Proarrow.Core (CAT, CategoryOf (..), Is, Kind, Profunctor (..), Promonad (..), UN, dimapDefault)
 import Proarrow.Monoid (CocommutativeComonoid, CommutativeMonoid, Comonoid (..), Monoid (..))
@@ -293,6 +294,9 @@ instance IsoMix DOT where
 instance CompactClosed DOT where
   distribDual @a @b = withOb2 @DOT @a @b id
   dualityUnit @a = cup @a
+instance Costrong RightTensor Dot where
+  coact @(R u) = trace @Dot @u
+
 instance Costrong Tensor Dot where
   coact @(D as) @(D xs) @(D ys) (Dot f) = Dot \n ->
     case f n of

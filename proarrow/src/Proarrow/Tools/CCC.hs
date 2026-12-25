@@ -56,7 +56,7 @@ module Proarrow.Tools.CCC
   , absurd
 
     -- * Contexts
-  , Ctx
+  , Context
   , KnownCtx
   , Union
   , Merge
@@ -92,7 +92,7 @@ import Prelude (uncurry)
 
 -- | Assemble a value from a term, a constant or a tuple.
 toTerm :: forall {k} t d g (a :: POS k). (ToExpr t d g a) => t -> Term d g a
-toTerm = toExpr
+toTerm = assemble @_ @P
 
 -- | A base-category object in the SMC syntax over 'PROD' @k@.
 type F :: k -> POS (PROD k)

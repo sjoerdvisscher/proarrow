@@ -12,6 +12,7 @@ module Proarrow.Tools.SMC.Examples
   , rotT
   , traceT
   , loopT
+  , coLoopT
   , loopCC
   , snakeT
   , combineDualT
@@ -49,10 +50,11 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Par)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
+import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Strong, TracedMonoidal)
+import Proarrow.Category.Monoidal.Strength (Costrong, Strong, TracedMonoidal)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
-import Proarrow.Core (CategoryOf (..), type (+->))
+import Proarrow.Core (CategoryOf (..), Hom, type (+->))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
@@ -110,13 +112,24 @@ traceT h = procId @(F a) @(F b) \a -> SMC.do
 -- >>> import Prelude (Int, take)
 -- >>> loopT @Int @[Int] @[Int] (\(a, u) -> (take 3 u, a : u)) 1
 -- [1,1,1]
-loopT :: forall {k} (a :: k) b u. (TracedMonoidal k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
+loopT
+  :: forall {k} (a :: k) b u. (Monoidal k, Costrong RightTensor (Hom k), Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
 loopT h = procId @(F a) @(F b) \a -> loop @(F u) @(F b) \u -> h -< (a, u)
+
+-- | Feed back the left output with 'coLoop'. Like 'loopT', this needs no swap.
+--
+-- >>> import Prelude (Int, take)
+-- >>> coLoopT @Int @[Int] @[Int] (\(u, a) -> (a : u, take 3 u)) 1
+-- [1,1,1]
+coLoopT
+  :: forall {k} (a :: k) b u. (Monoidal k, Costrong Tensor (Hom k), Ob a, Ob b, Ob u) => (u ** a ~> u ** b) -> a ~> b
+coLoopT h = case runCoexpr @(ViaFree (Hom k)) @(Dn (G a)) @(G b) (\b -> coLoop @(G u) @(G a) \u -> (u, b) >- h) of
+  ViaFree f -> f
 
 -- | A trace from the duality alone, so for any compact closed category: feed @u@ in along one
 -- end of a new pair and join its new value with the other end.
 loopCC :: forall {k} (a :: k) b u. (CompactClosed k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
-loopCC h = toSMC1 \a -> SMC.do
+loopCC h = toPole1 \a -> SMC.do
   (u, u') <- create
   (b, v) <- liftExpr @(F b :** F u) h (a, u)
   annihilate u' v
@@ -126,7 +139,7 @@ loopCC h = toSMC1 \a -> SMC.do
 -- zigzag law it is the identity. The input is older than the pair, so it sits to the left of it,
 -- and the join needs a swap.
 snakeT :: forall {k} (a :: k). (CompactClosed k, Ob a) => a ~> a
-snakeT = toSMC @(F a) \x -> SMC.do
+snakeT = toPole @(F a) \x -> SMC.do
   (a, a') <- create
   annihilate a' x
   a
@@ -134,7 +147,7 @@ snakeT = toSMC @(F a) \x -> SMC.do
 -- | Combine two consumers by giving each its input. In a compact
 -- closed category this is the inverse of 'distribDual'.
 combineDualT :: forall {k} (a :: k) b. (IsoMix k, Ob a, Ob b) => Dual a ** Dual b ~> Dual (a ** b)
-combineDualT = toSMC @(Receiver (F a) :** Receiver (F b)) @(Receiver (F a :** F b)) \(da, db) ->
+combineDualT = toPole @(Receiver (F a) :** Receiver (F b)) @(Receiver (F a :** F b)) \(da, db) ->
   thunk
     ( cont \(a, b) -> SMC.do
         send da a
@@ -172,31 +185,31 @@ bothWaysT = toSMC @(F a :** F b) \(x, y) -> (x ** y) `with` (y ** x)
 
 -- | Double negation introduction. 'give' hands the input to its consumer.
 dniT :: forall {k} (a :: k). (Dialogue k, Ob a) => a ~> Dual (Dual a)
-dniT = toSMC @(F a) \x -> thunk (give x)
+dniT = toPole @(F a) \x -> thunk (give x)
 
 -- | Double negation elimination, the classical direction: a computation is its value. Binding its
 -- consumer with 'cont' and cutting would only give the computation back.
 dneT :: forall {k} (a :: k). (StarAutonomous k, Ob a) => Dual (Dual a) ~> a
-dneT = toSMC @(Thunk (F a)) \nn -> classical (force nn)
+dneT = toPole @(Thunk (F a)) \nn -> classical (force nn)
 
 -- | Sequencing: run the input computation, and continue with @f@ on its value. In a category with
 -- @'Dual' a = a ~~> r@ this is the bind of the continuation monad.
 bindT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> Dual (Dual b)) -> Dual (Dual a) ~> Dual (Dual b)
-bindT f = toSMC @(Thunk (F a)) \m -> thunk SMC.do
+bindT f = toPole @(Thunk (F a)) \m -> thunk SMC.do
   x <- force m
   force (liftExpr @(Thunk (F b)) f x)
 
 -- | Contraposition: a consumer of @b@ consumes @a@ through @f@.
 contraT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> b) -> Dual b ~> Dual a
-contraT f = toSMC \nb ->
-  thunk (cont @(F a) \x -> send nb (f -< x))
+contraT f = toPole \nb ->
+  thunk (cont @(F a) \x -> send nb (f -$ x))
 
 -- A stored consumer accepts a value when forced. A consumer of a pair
 -- of consumers represents a par.
 type Outputs a b = Receiver (Receiver a :** Receiver b)
 
 send
-  :: forall {k} (a :: POS k) d g h t e d'
+  :: forall {k} (a :: DialogueForm k P) d g h t e d'
    . (Dialogue k, Merge g h, KnownObj a, ToExpr t e h a)
   => Expr d g (Receiver a) -> t -> Expr d' (Union g h) Bottom
 send k x = cut @a @d @g @h @t @e (force k) x
@@ -204,7 +217,7 @@ send k x = cut @a @d @g @h @t @e (force k) x
 -- | Par is symmetric: bind both outputs and hand them to the input the other way round. This is
 -- 'Proarrow.Category.Monoidal.Dialogue.parSwap'.
 parSwapT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => Par a b ~> Par b a
-parSwapT = toSMC @(Dn (Up (F a) :## Up (F b))) @(Dn (Up (F b) :## Up (F a))) \p ->
+parSwapT = toPole @(Dn (Up (F a) :## Up (F b))) @(Dn (Up (F b) :## Up (F a))) \p ->
   thunk (mu \(kb, ka) -> (ka, kb) <| force p)
 
 -- | Linear (weak) distributivity, @a ⊗ (b ⅋ c) ⊸ (a ⊗ b) ⅋ c@: the @b@ the input emits is paired
@@ -214,7 +227,7 @@ weakDistT
   :: forall {k} (a :: k) b c
    . (Dialogue k, Ob a, Ob b, Ob c)
   => a ** Par b c ~> Par (a ** b) c
-weakDistT = toSMC @(F a :** Outputs (F b) (F c)) @(Outputs (F a :** F b) (F c)) \(a, bc) ->
+weakDistT = toPole @(F a :** Outputs (F b) (F c)) @(Outputs (F a :** F b) (F c)) \(a, bc) ->
   thunk
     ( cont \(kab, kc) -> SMC.do
         kb <- thunk (cont \b -> send kab (a, b))
@@ -239,7 +252,7 @@ hadamardT f g = toSMC1 \i -> sumOver @(F b) \j ->
 -- | The snake on the dual: join the input with the first end of a new pair, and continue with the
 -- second. Here the wires meet in the order they come, so no swap is needed.
 snakeDualT :: forall {k} (a :: k). (CompactClosed k, Ob a) => Dual a ~> Dual a
-snakeDualT = toSMC @(Receiver (F a)) \x -> SMC.do
+snakeDualT = toPole @(Receiver (F a)) \x -> SMC.do
   (a, a') <- create
   annihilate x a
   a'

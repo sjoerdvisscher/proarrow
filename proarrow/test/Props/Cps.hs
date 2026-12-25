@@ -29,8 +29,8 @@ import Proarrow.Testing
   )
 import Proarrow.Testing.Laws
 import Proarrow.Tools.SMC.Internal.Context (Local, merge, unmerge)
+import Proarrow.Tools.SMC.Internal.Sequent (In, Judgement (..), Out, Sequent, cutNegative, cutPositive, reindexTerm)
 import Proarrow.Tools.SMC.Internal.Syntax (Dn, SIDE (N, P), SYN, Up, type F, type G)
-import Proarrow.Tools.SMC.Internal.Term (In, Judgement (..), Out, Sequent, cutNegative, cutPositive)
 import Props.Hask ()
 
 type Answer = Pole @(CPS Bool)
@@ -112,9 +112,9 @@ test =
                 midN = Sequent (command g) :: In Session 5 (Arg 2) '[ '(3, Up A), '(2, B)] (Dn B)
                 midP = Sequent (command g) :: Out Session 5 '[ '(3, Dn B), '(2, A)] (Reply 2) (Up A)
                 afterN :: Out Session 5 '[ '(4, A), '(2, A)] '[ '(2, B), '(0, B)] (Up A)
-                afterN = Sequent (unSequent (cutNegative first midN))
+                afterN = reindexTerm (cutNegative first midN)
                 afterP :: In Session 5 '[ '(2, A), '(0, A)] '[ '(4, B), '(2, B)] (Dn B)
-                afterP = Sequent (unSequent (cutPositive midP lastCmd))
+                afterP = reindexTerm (cutPositive midP lastCmd)
                 left = cutPositive afterN lastCmd
                 right = cutNegative first afterP
                 expected (((t, z), x), (u, (w, y))) = g ((z, \b -> f (x, (b, y))), (\a -> h ((t, a), u), w))

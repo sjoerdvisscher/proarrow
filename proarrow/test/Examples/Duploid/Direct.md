@@ -59,7 +59,7 @@ positive result `a` use `Monadic d g a`, which is `Expr d g (Up a)`.
 For a direct negative result `b` use `Expr d g b`. Their representations
 can coincide. The syntax of the cut retains the distinction.
 
-[Internal.Term](../../../src/Proarrow/Tools/SMC/Internal/Term.hs) stores
+[Internal.Sequent](../../../src/Proarrow/Tools/SMC/Internal/Sequent.hs) stores
 all three kinds of arrows in `Judgement`. Each interface has a
 single polarity. The two polarities select the homs of the
 [collage](../../../src/Proarrow/Category/Instance/Collage.hs) of `p :: Model c v`.
@@ -82,15 +82,14 @@ type Expr   @p d g a     = Judgement p d (Open g) (Single a)
 type Coexpr @p d delta a = Judgement p d (Single a) (Open delta)
 ~~~
 
-`NoInputs` fixes an empty context to P and `NoOutputs` fixes it to N.
+For an open sequent, annotate an empty input as `'[] :: Context p` and an empty output as `'[] :: CoContext p`.
 With both contexts empty, `Sequent preone` is the unit for pairing commands.
 A computation can go directly into a cut. Values and stacks
 can be used independently of either representation of `p`.
 
 Values and stacks are arbitrary arrows in their categories. For example,
-`thunk` at `Stacks (KleisliFree q)` produces the value arrow `f` from
-`Restricted (OnC (KleisliFree f))`. Dually, at `Values (KleisliForget q)`
-the computation `Restricted (OnV (KleisliForget g))` has the stack
+`thunk` at `ViaFree q` produces the value arrow `f` from
+`ViaFree f`. Dually, at `ViaForget q` the computation `ViaForget g` has the stack
 arrow `g` as its cotranspose. Both retain the original effects. The [logged cut tests](../../Props/Kleisli.hs)
 check that plugging these arrows agrees with cutting the commands.
 Port permutations and the wiring for sharing are structural. We can
@@ -98,14 +97,15 @@ build them in the base category and lift them with `arr`.
 
 ### Ordinary composition in the collage
 
-[Internal.Collage](../../../src/Proarrow/Tools/SMC/Internal/Collage.hs)
-provides a view of a sequent as an arrow of the collage
-category `COLLAGE p`. The constructors `InL`, `L2R` and
-`InR` correspond to values, commands and stacks. The view lets us use
-the existing category's composition.
+[Internal.Sequent](../../../src/Proarrow/Tools/SMC/Internal/Sequent.hs)
+composes sequents using the four cases of composition in `COLLAGE p`.
+Positive ports map to `L (KL a)` and negative ports to `R (KL b)`. Two values use the value
+promonad and two stacks use the stack promonad. A value before a command
+uses `lmap`, and a stack after a command uses `rmap`.
 
 ~~~haskell
-plug f k = fromCollage (toCollage k . toCollage f)
+plug (Judged f) (Judged k) = Judged (compose f k)
+compose (Arrow f) (Arrow g) = Arrow (g . f)
 ~~~
 
 The output interface of the first judgement must match the input
@@ -117,7 +117,7 @@ For a value `x`, command `m` and stack `k`, this computes
 `dimap (Kleisli x) (Kleisli k) (unRestricted m)` on the underlying arrows.
 In [Jermaine](Jermaine.hs), `liftCoexpr` extends the stack and the final
 `<|` applies it to the stream producer. SMC exports `mu`, `<|` and `|>`.
-Import `plug` from `Internal.Collage` for composition at a general interface.
+Import `plug` from `Internal.Sequent` for composition at a general interface.
 Use `cut k x` to supply a value to a dialogue consumer.
 
 A value can feed a value or a command. A command can feed a stack,
@@ -201,7 +201,7 @@ have any number of positive or negative outputs of one polarity.
 For instance, this swaps two values and matches a unit.
 
 ~~~haskell
-swap = muTilde \(x, (), y) -> S.toExpr @(Plain Log) (y, x)
+swap = muTilde \(x, (), y) -> y S.** x
 ~~~
 
 The body can use a value directly, as in `ask g x` below, or return it
@@ -454,41 +454,43 @@ carry residual ports while preserving those choices.
 ### Restricting only the wiring
 
 We can keep the original shifts while using base arrows for wiring.
-In the [cut classes](../../../src/Proarrow/Category/Monoidal/Cut.hs),
-both endpoints of `p` have the form `KLEISLI q`.
-An ordinary category `k` enters as `KLEISLI (Hom k)`. Its arrows are
-just `Kleisli f` for `f :: a ~> b` in `k`.
-
-Write `Values p` for wrapping the input endpoint of `p` this way,
-and `Stacks p` for wrapping its output endpoint. Each adapter stores
-one arrow of `p`. The implementation uses an endpoint parameter `h` and
-an instance constraint `h ~ Hom k` because GHC rejects the type family
-`Hom k` in an instance head.
+In an SMC model both endpoints of `p` have the form `KLEISLI q`.
+An ordinary category `k` enters as `KLEISLI (Id :: CAT k)`. Its arrows
+are `Kleisli (Id f)` for `f :: a ~> b` in `k`. Each model below stores
+one command directly.
 
 | Interpretation | Input promonad | Output promonad |
 | --- | --- | --- |
-| `Values (KleisliForget q)` | `Hom k` | `q` |
-| `Stacks (KleisliFree q)` | `q` | `Hom k` |
-| `Plain (Pole @k)` | `Hom k` | `Hom (OPPOSITE k)` |
+| `ViaForget q` | `Id` | `q` |
+| `ViaFree q` | `q` | `Id` |
+| `Plain (Pole @k)` | `Id :: CAT k` | `Id :: CAT (OPPOSITE k)` |
 
-For `p :: KLEISLI c +-> KLEISLI v` the cut signatures, omitting
-object constraints, are
+The [cut classes](../../../src/Proarrow/Category/Monoidal/Cut.hs) take
+a profunctor `q` between monoidal categories. Omitting object constraints, we have
 
 ~~~haskell
+var   :: q a (CutUp q a)
+cutP  :: q x (CutUp q a ** y) -> q (z ** a) w -> q (z ** x) (w ** y)
+
+covar :: q (CutDn q b) b
+cutN  :: q x (b ** y) -> q (z ** CutDn q b) w -> q (z ** x) (w ** y)
+~~~
+
+SMC chooses `q = Restricted p` for `p :: KLEISLI c +-> KLEISLI v`.
+
+~~~haskell
+type instance CutUp (Restricted p) a = UpAt p a
+type instance CutDn (Restricted p) b = DnAt p b
+
 type UpAt p a = UN KL (p %% KL a)
 type DnAt p b = UN KL (p % KL b)
-
-cutP :: Restricted p x (UpAt p a ** y) -> Restricted p (z ** a) w
-     -> Restricted p (z ** x) (w ** y)
-cutN :: Restricted p x (b ** y) -> Restricted p (z ** DnAt p b) w
-     -> Restricted p (z ** x) (w ** y)
 ~~~
 
 Here `Restricted` supplies the base-category `dimap` for wiring. We
 take both shifts on `p` before stripping the object wrapper. This
 preserves the original `Up` and `Dn` even when an endpoint has effects.
-For example, `UpAt (Values (KleisliForget q)) a` is just `a`, and
-`DnAt (Stacks (KleisliFree q)) b` is just `b`. Both cuts in these
+For example, `UpAt (ViaForget q) a` is just `a`, and
+`DnAt (ViaFree q) b` is just `b`. Both cuts in these
 respective directions use `orderedCut` with only `Freyd q`. For `Pole`
 both shifts still use `Dual`, and the ordinary cuts apply unchanged
 inside the wrappers.
@@ -513,11 +515,11 @@ evidence and the constructors for induced arrows, the implementations compute
 ~~~haskell
 carryLeft z f =
   rmap rightUnitor
-    (cutP (rmap rightUnitorInv f) (Restricted (corepUniv @p @(KL (z ** b)))))
+    (cutP (rmap rightUnitorInv f) (var @(Restricted p) @(z ** b)))
 
 carryRight y g =
   lmap leftUnitorInv
-    (cutN (Restricted (repUniv @p @(KL (a ** y)))) (lmap leftUnitor g))
+    (cutN (covar @(Restricted p) @(a ** y)) (lmap leftUnitor g))
 ~~~
 
 Positive cut gives `Strong Tensor` directly. Moving `z` to the right
@@ -558,11 +560,11 @@ structural cut laws alone imply all the strength laws.
 
 ### Wiring a sequent
 
-Both [sequent cuts](../../../src/Proarrow/Tools/SMC/Internal/Term.hs)
+Both [sequent cuts](../../../src/Proarrow/Tools/SMC/Internal/Sequent.hs)
 use the same `connect` operation. Choose a profunctor between Kleisli
 categories when building a sequent for a cut or an applied binder.
 For example, use `Plain BitState` to present both categories by their
-hom promonads. For `Values (KleisliForget q)`, only the input category
+hom promonads. For `ViaForget q`, only the input category
 needs this treatment. The output category already uses `q`.
 
 The cut checks the two focused formulas. Shared ids must agree on
@@ -583,8 +585,9 @@ the base category. With two open interfaces the three inhabited cases store
 | N | N | `c (Env delta) (Env epsilon)` |
 
 The value and stack arrows can still have effects. The wrapper inside
-`Restricted p x y` supplies `p (KL x) (KL y)`. Entering the collage
-wraps the other two arrows with `Kleisli`. Structural operations such as
+`Restricted p x y` supplies `p (KL x) (KL y)`. Composition across the
+two sides wraps the adjacent value or stack arrow with `Kleisli` for
+`lmap` or `rmap`. Structural operations such as
 `merge`, `unmerge` and pattern wiring use ordinary base morphisms.
 
 Apply the original profunctor to wrapped objects when computing shifts.
@@ -871,10 +874,10 @@ not package its remaining ports as returned values.
 withOutput :: Writer [String] (Bool, Bool) (Bool, Bool)
 withOutput = case program of S.ViaForget f -> f
   where
-    program = S.runExpr @(Values W) @(VBit :** VBit) @(Up VBit :** Up VBit) \(x, z) ->
+    program = S.runExpr @(S.ViaForget W) @(VBit :** VBit) @(Up VBit :** Up VBit) \(x, z) ->
       mu \(kept, result) -> S.do
-        a <- S.produce \next -> (kept, next) <| S.liftExpr @(Up VBit :** Up VBit) (S.ViaForget producePair) x
-        result <| S.liftExpr @(Up VBit) (S.ViaForget compareBits) (a, z)
+        a <- S.produce \next -> (kept, next) <| S.liftUp @(Up VBit :** Up VBit) producePair x
+        result <| S.liftUp @(Up VBit) compareBits (a, z)
 ~~~
 
 The outer `mu` introduces two destinations. `S.produce` introduces

@@ -7,22 +7,22 @@ module Proarrow.Tools.SMC.Internal.Syntax (module Proarrow.Tools.SMC.Internal.Sy
 
 import Data.Kind (Constraint, Type)
 import Proarrow.Adjunction (AdjointEquivalence)
-import Proarrow.Category.Instance.Kleisli (KLEISLI (KL))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
 import Proarrow.Category.Monoidal (Monoidal (..))
 import Proarrow.Category.Monoidal.Chirality (Chirality (Negation))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
 import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..), RightCoclosed (..))
-import Proarrow.Category.Monoidal.Cut (DnAt, UpAt)
+import Proarrow.Category.Monoidal.Cut (CutDn, CutUp)
 import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Category.Monoidal.Rev (REV)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
-import Proarrow.Core (CategoryOf (..), Promonad, UN, obj)
+import Proarrow.Core (CAT, CategoryOf (..), Promonad, UN, obj)
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Object (Obj)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
+import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted)
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 import Proarrow.Tools.SMC.Internal.Model
@@ -34,9 +34,6 @@ infixl 6 :&&
 infixl 6 :||
 infixr 5 :->, :->>
 infixl 5 :<-, :<<-
-
--- | Keep the sides distinct even when both categories are Hask.
-type data SIDE = P | N
 
 -- | The opposite polarity. Either side determines the other.
 type Flip :: SIDE -> SIDE
@@ -101,7 +98,7 @@ type Receiver a = Dn (Neg a)
 
 -- | The tensor unit on the negative side.
 type Bottom :: SYN p N
-type Bottom @p = (I :: SYN p N)
+type Bottom @p = I
 
 -- | Par is the tensor on the negative side.
 type (:##) :: SYN p N -> SYN p N -> SYN p N
@@ -128,12 +125,6 @@ type family OpSyn a where
   OpSyn (a :|| b) = OpSyn a :&& OpSyn b
   OpSyn (a :&& b) = OpSyn a :|| OpSyn b
 
--- | The category in which a formula denotes an object.
-type Target :: Type -> Type -> SIDE -> Type
-type family Target v c s where
-  Target v c P = v
-  Target v c N = c
-
 -- | Interpret a positive formula in the value base.
 type V :: forall {v} {c} {cc} {vv} (p :: Model @c @v cc vv). SYN p P -> v
 type V @p a = Interp @p a
@@ -154,18 +145,14 @@ type Eval :: forall {v} {c} {s} {cc} {vv} {k} (p :: Model @c @v cc vv). SYN p s 
 type family Eval a where
   Eval (F a) = a
   Eval (G a) = a
-  Eval @p (Dn b) = DnAt p (C b)
-  Eval @p (Up a) = UpAt p (V a)
+  Eval @p (Dn b) = CutDn (Restricted p) (C b)
+  Eval @p (Up a) = CutUp (Restricted p) (V a)
   Eval I = Unit
   Eval (a :** b) = Eval a ** Eval b
-  Eval (a :-> b :: SYN (p :: Model @c @v cc vv) P) = V a ~~> (vv % V b)
-  Eval (a :-> b :: SYN (p :: Model @c @v cc vv) N) = C a ~~> (cc % C b)
-  Eval (a :<- b :: SYN (p :: Model @c @v cc vv) P) = (vv %% V a) <~~ V b
-  Eval (a :<- b :: SYN (p :: Model @c @v cc vv) N) = (cc %% C a) <~~ C b
-  Eval (a :->> b :: SYN (p :: Model @c @v cc vv) P) = V a ~>> (vv % V b)
-  Eval (a :->> b :: SYN (p :: Model @c @v cc vv) N) = C a ~>> (cc % C b)
-  Eval (a :<<- b :: SYN (p :: Model @c @v cc vv) P) = (vv %% V a) <<~ V b
-  Eval (a :<<- b :: SYN (p :: Model @c @v cc vv) N) = (cc %% C a) <<~ C b
+  Eval @p (a :-> b :: SYN p s) = Eval a ~~> (EndoArrow p s % Eval b)
+  Eval @p (a :<- b :: SYN p s) = (EndoArrow p s %% Eval a) <~~ Eval b
+  Eval @p (a :->> b :: SYN p s) = Eval a ~>> (EndoArrow p s % Eval b)
+  Eval @p (a :<<- b :: SYN p s) = (EndoArrow p s %% Eval a) <<~ Eval b
   Eval Zero = InitialObject
   Eval (a :|| b) = Eval a || Eval b
   Eval Top = TerminalObject
@@ -177,10 +164,10 @@ type family Eval a where
 type DialogueForm k s = SYN (Plain (Pole @k)) s
 
 -- | Positive SMC formulas.
-type POS k = DialogueForm k P
+type POS k = SYN (Plain (Id :: CAT k)) P
 
 -- | Negative SMC formulas.
-type NEG k = DialogueForm k N
+type NEG k = SYN (Plain (Id :: CAT k)) N
 
 -- At either polarity the other endpoint of the mirrored model is
 -- the reversed opposite of the original endpoint.
@@ -207,12 +194,12 @@ instance (CategoryOf c, Ob (b :: c)) => KnownObj @(p :: Model @c @v cc vv) (G b)
 instance (Promonad cc, Promonad vv, Corepresentable (p :: Model @c @v0 cc vv), KnownObj a) => KnownObj @p (Up a) where
   withOpSyn r = withOpSyn @p @a r
   {-# INLINE withSynOb #-}
-  withSynOb r = withSynOb @p @a (withObCorep @p @(KL (V a)) r)
+  withSynOb r = withSynOb @p @a (withUp @p @(V a) r)
 
 instance (Promonad cc, Promonad vv, Representable (p :: Model @c0 @v cc vv), KnownObj b) => KnownObj @p (Dn b) where
   withOpSyn r = withOpSyn @p @b r
   {-# INLINE withSynOb #-}
-  withSynOb r = withSynOb @p @b (withObRep @p @(KL (C b)) r)
+  withSynOb r = withSynOb @p @b (withDn @p @(C b) r)
 
 instance (CategoryOf c, AdjointEquivalence (Negation (Restricted p)), KnownObj a) => KnownObj @(p :: Model @c @v cc vv) (Neg a) where
   withOpSyn r = withOpSyn @p @a r

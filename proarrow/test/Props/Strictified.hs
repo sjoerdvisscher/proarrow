@@ -29,7 +29,7 @@ import Proarrow.Testing
   , oneOfTotal
   )
 import Proarrow.Testing.Laws (testCategory, testMonoidal_, testSymMonoidal_)
-import Proarrow.Tools.SMC (toSMC, (-<), type F)
+import Proarrow.Tools.SMC (toSMC, (-$), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.FinRel ()
 import Test.Tasty (TestTree, testGroup)
@@ -117,8 +117,8 @@ test =
         check "left identity" (show (unStr (id @Strictified @'[] ** f)) == "f")
     , testProperty "linear SMC binds introduce no base structural arrows" $
         let arrow = unStr $ toSMC @(F '[A]) @(F _) \x -> SMC.do
-              y <- f -< x
-              f -< y
+              y <- f -$ x
+              f -$ y
         in check "SMC did not lower to composition" (show arrow == show (unStr f . unStr f))
     , testProperty "nonempty identity carries its wire" $
         check "wire lost" (show (unStr (f ** id @Strictified @'[A])) == "f ** id")

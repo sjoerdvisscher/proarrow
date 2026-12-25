@@ -22,7 +22,7 @@ import Prelude (Either (..), Functor (..), Monad (..))
 import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Tensor)
 import Proarrow.Category.Monoidal.Action (CoprodAction)
 import Proarrow.Category.Monoidal.Distributive (Traversing)
-import Proarrow.Category.Monoidal.Rev (RightTensor)
+import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd, Strong (..), premon)
 import Proarrow.Colimit.BinaryCoproduct (Coprod (..), (++))
 import Proarrow.Core (CAT, Profunctor (..), Promonad (..), rmap, type (+->))
@@ -54,6 +54,9 @@ instance (Arrow arr) => Freyd (Arr arr)
 
 instance (ArrowLoop arr) => Costrong Tensor (Arr arr) where
   coact (Arr f) = Arr (loop (arr swap >>> f >>> arr swap))
+
+instance (ArrowLoop arr) => Costrong RightTensor (Arr arr) where
+  coact @(R _) (Arr f) = Arr (loop f)
 
 instance (Arrow arr) => MonoidalProfunctor (Arr arr) where
   one = Arr (arr id)
@@ -91,6 +94,9 @@ instance (MonadPlus m) => Strong CoprodAction (Kleisli m) where
 
 instance (MonadFix m) => Costrong Tensor (Kleisli m) where
   coact f = loop (arr swap >>> f >>> arr swap)
+
+instance (MonadFix m) => Costrong RightTensor (Kleisli m) where
+  coact @(R _) = loop
 
 instance (Monad m) => MonoidalProfunctor (Kleisli m) where
   one = arr id

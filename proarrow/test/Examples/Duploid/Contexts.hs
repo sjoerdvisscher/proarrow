@@ -20,10 +20,10 @@ import Proarrow.Profunctor.Representable (Representable)
 import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (expect)
-import Proarrow.Tools.SMC (SYN (..), Up, (-<), type F, type G)
+import Proarrow.Tools.SMC (SYN (..), Up, (-$), (-<), type F, type G)
 import Proarrow.Tools.SMC qualified as S
 import Proarrow.Tools.SMC.Examples (Bit, BitState, flipBit)
-import Proarrow.Tools.SMC.Internal.Term (Expr, reindexTerm)
+import Proarrow.Tools.SMC.Internal.Sequent (Expr, reindexTerm)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude (Bool (..), Either, String, const, not, snd, ($))
@@ -63,8 +63,8 @@ carryPure
   :: forall {k} (a :: k) b c
    . (SymMonoidal k, Ob a, Ob b, Ob c) => (a ~> b) -> (b ~> a) -> a ** c ~> a ** c
 carryPure f g = S.toSMC @(F a :** F c) @(F a :** F c) \(x, z) -> S.do
-  y <- f -< x
-  w <- g -< y
+  y <- f -$ x
+  w <- g -$ y
   (w, z)
 
 type ReadBit = Reader (OP Bool) :: CAT Type
@@ -103,7 +103,7 @@ pattern Var k <- (variable -> Variable k)
 
 -- State has the same category on both sides of the adjunction.
 exchangeBit :: BitState Bool (Bool, Bool)
-exchangeBit = S.unPlain $ S.runExpr @(Plain BitState) @Bit @(Up Bit) \x -> swapState S.-< x
+exchangeBit = S.unPlain $ S.runExpr @(Plain BitState) @Bit @(Up Bit) \x -> S.liftExpr @(Up Bit) (S.plain swapState) x
   where
     swapState :: BitState Bool (Bool, Bool)
     swapState = Costar \(s, b) -> (b, s)
@@ -145,8 +145,8 @@ ordinary = S.proc @Bit @(Bit :** Bit) \x -> S.do
 
 native :: ReadBit Bool (Bool, Bool)
 native = S.proc @Bit @(Bit :** Bit) \x -> S.do
-  y <- readBit -< ()
-  z <- Reader snd -< x
+  y <- ask
+  z <- (Reader snd :: ReadBit Bool Bool) -< x
   (y, z)
 
 -- Finish a constant bind with an explicit return.
@@ -174,13 +174,16 @@ finish = Writer (["finish"],)
 right :: Log () Bool
 right = Writer (\() -> (["right"], True))
 
+rightT :: S.TermP Log d '[] Bit
+rightT = right -< ()
+
 bareOrder, nativeOrder :: Log Bool Inputs
 bareOrder = S.proc @Bit @(F Inputs) \x -> S.do
   r <- right
   l <- tick "left" -< x
   finish -< ((l, x), ((), r))
 nativeOrder = S.proc @Bit @(F Inputs) \x -> S.do
-  r <- right -< ()
+  r <- rightT
   l <- tick "left" -< x
   finish -< ((l, x), ((), r))
 
@@ -193,11 +196,11 @@ bareTriple = S.proc @Bit @(Bit :** Bit :** Bit) \x -> S.do
   (y, x, z)
 nativeTriple = S.proc @Bit @(Bit :** Bit :** Bit) \x -> S.do
   z <- tick "last" -< x
-  y <- right -< ()
+  y <- rightT
   (y, x, z)
 nativeTuple = S.proc @Bit @(F Triple) \x -> S.do
   z <- tick "last" -< x
-  y <- right -< ()
+  y <- right
   S.give (y, x, z)
 
 -- Strength suffices to pair the computations. Representability lets us
@@ -207,7 +210,7 @@ suspendedPair
    . (Freyd p, Representable p)
   => p Bool Bool -> p Bool Bool -> p Bool (Bool, Bool)
 suspendedPair f g = S.proc @Bit @(Bit :** Bit) \x -> S.do
-  m <- S.thunk (S.toExpr (f -< x, g -< x))
+  m <- S.thunk (S.assemble (f -< x, g -< x))
   (y, z) <- S.force m
   (z, y)
 
@@ -232,11 +235,11 @@ test =
     , testProperty "binding a computation once shares its result" $ do
         let once, twice :: Log () (Bool, Bool)
             once = S.proc @I @(Bit :** Bit) \() -> S.do
-              x <- right -< ()
+              x <- right
               (x, x)
             twice = S.proc @I @(F (Bool, Bool)) \() -> S.do
-              x <- right -< ()
-              y <- right -< ()
+              x <- right
+              y <- right
               S.give (x, y)
         case (once, twice) of
           (Writer f, Writer g) -> do
@@ -246,7 +249,7 @@ test =
         let six :: Log Bool (((((Bool, Bool), ()), Bool), Bool), Bool)
             six = S.proc @Bit @(F (((((Bool, Bool), ()), Bool), Bool), Bool)) \x -> S.do
               z <- tick "last" -< x
-              y <- right -< ()
+              y <- right
               S.give (x, y, (), (\() -> False) :: () -> Bool, z, x)
         case six of
           Writer f -> expect "six" (["last", "right"], (((((True, True), ()), False), False), True)) (f True)
@@ -265,7 +268,7 @@ test =
         let program :: Log Bool ((Bool, Bool), (Bool, Bool))
             program = S.proc @Bit @((Bit :** Bit) :** F (Bool, Bool)) \x -> S.do
               y <- tick "first" -< x
-              r <- right -< ()
+              r <- right
               z <- S.give (x, r)
               w <- tick "second" -< x
               (w, y, z)
@@ -284,6 +287,14 @@ test =
             expect "proc interprets the thunk in the reader" (f (False, not)) (g (False, not))
     , testProperty "adjunction application can exchange the state with an input" $
         expect "swap" (True, False) (unCostar exchangeBit (False, True))
+    , testProperty "a bare arrow binds at the shifted unit of the state model" $ do
+        let flipState :: (Bool, ()) -> (Bool, Bool)
+            flipState (s, ()) = (not s, s)
+            run = S.unPlain $ S.runExpr @(Plain BitState) @I @(Up (Bit :** Bit)) \() -> S.do
+              x <- Id flipState
+              y <- Id flipState
+              (x, y)
+        expect "observe both states" (False, (False, True)) (unCostar run (False, ()))
     , testProperty "a variable can be forced at successive depths inside a thunk" $
         expect "flip twice" (False, (False, True)) (storeTwice (S.runClosed flipBit ()) False)
     , testProperty "merging contexts copies the suspended reader" $

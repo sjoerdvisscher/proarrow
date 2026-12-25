@@ -38,7 +38,7 @@ import Proarrow.Functor qualified as F
 import Proarrow.Monoid (Comonoid (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.HypergraphRewrite qualified as R
-import Proarrow.Tools.SMC (SYN (..), toSMC, (-<), type F)
+import Proarrow.Tools.SMC (SYN (..), toSMC, (-$), (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Props.Circuit ()
 
@@ -338,8 +338,8 @@ test =
     , testProperty "XOR cancellation retains shared producers and output fan-out" $ do
         let c :: Bit ~> Bit ** (Bit ** Bit)
             c = toSMC @(F Bit) \x -> SMC.do
-              y <- notGate -< x
-              z <- xorGate -< (y, y)
+              y <- notGate -$ x
+              z <- xorGate -$ (y, y)
               (y, (z, z))
         xs <- genNamed @[Bool] "inputs"
         checkOptimisation c xs (OptimisationStats 2 2 1)
@@ -376,16 +376,16 @@ test =
     , testProperty "shared constants remain available to other consumers" $ do
         let c :: Bit ~> Bit ** (Bit ** Bit)
             c = toSMC @(F Bit) \x -> SMC.do
-              t <- constant True -< SMC.unit
-              a <- andGate -< (t, x)
-              b <- xorGate -< (t, x)
+              t <- constant True -$ SMC.unit
+              a <- andGate -$ (t, x)
+              b <- xorGate -$ (t, x)
               (t, (a, b))
         checkOptimisation c [False, True] (OptimisationStats 3 2 2)
     , testProperty "constant folding preserves a shared NOT input" $ do
         let c :: Empty ~> Bit ** Bit
             c = toSMC @I \() -> SMC.do
-              f <- constant False -< SMC.unit
-              t <- notGate -< f
+              f <- constant False -$ SMC.unit
+              t <- notGate -$ f
               (f, t)
         checkOptimisation c [(), ()] (OptimisationStats 2 2 1)
     , testProperty "equal-valued mux branches can be separate shared constants" $
@@ -393,9 +393,9 @@ test =
           ( \value -> do
               let c :: Bit ~> Bit ** (Bit ** Bit)
                   c = toSMC @(F Bit) \s -> SMC.do
-                    a <- constant value -< SMC.unit
-                    b <- constant value -< SMC.unit
-                    y <- mux -< ((s, a), b)
+                    a <- constant value -$ SMC.unit
+                    b <- constant value -$ SMC.unit
+                    y <- mux -$ ((s, a), b)
                     (a, (b, y))
               checkOptimisation c [False, True] (OptimisationStats 3 2 1)
           )
@@ -403,8 +403,8 @@ test =
     , testProperty "complement elimination preserves a shared inverter" $ do
         let c :: Bit ~> Bit ** Bit
             c = toSMC @(F Bit) \x -> SMC.do
-              y <- notGate -< x
-              z <- andGate -< (x, y)
+              y <- notGate -$ x
+              z <- andGate -$ (x, y)
               (y, z)
         checkOptimisation c [False, True] (OptimisationStats 2 2 1)
     , testProperty "registers retain their initial value with constant inputs" $
@@ -439,8 +439,8 @@ test =
     , testProperty "double negation simplifies while retaining a shared intermediate inverter" $ do
         let shared :: Bit ~> Bit ** Bit
             shared = toSMC @(F Bit) \x -> SMC.do
-              y <- notGate -< x
-              z <- notGate -< y
+              y <- notGate -$ x
+              z <- notGate -$ y
               (y, z)
         checkOptimisation shared [False, True, False] (OptimisationStats 2 1 1)
         case doubleNotRule of
@@ -580,12 +580,12 @@ booleanRules =
     branches a b = ((obj @Bit ** constant a) ** constant b) . rightUnitorInv . rightUnitorInv
     equalBranches = mux . associatorInv . (obj @Bit ** comult @Bit)
     selectorTrue = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, b) -> SMC.do
-      mux -< ((s, s), b)
+      mux -$ ((s, s), b)
     selectorFalse = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, a) -> SMC.do
-      mux -< ((s, a), s)
+      mux -$ ((s, a), s)
     trueBranch = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, b) -> SMC.do
-      t <- constant True -< SMC.unit
-      mux -< ((s, t), b)
+      t <- constant True -$ SMC.unit
+      mux -$ ((s, t), b)
     falseBranch = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, a) -> SMC.do
-      f <- constant False -< SMC.unit
-      mux -< ((s, a), f)
+      f <- constant False -$ SMC.unit
+      mux -$ ((s, a), f)

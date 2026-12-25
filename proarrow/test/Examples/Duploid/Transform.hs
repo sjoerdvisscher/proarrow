@@ -28,7 +28,7 @@ import Proarrow.Testing (expect)
 import Proarrow.Tools.SMC (SYN (..), Up, type F, type G)
 import Proarrow.Tools.SMC qualified as S
 import Proarrow.Tools.SMC.Examples qualified as T
-import Proarrow.Tools.SMC.Internal.Term (Expr, Judgement (..))
+import Proarrow.Tools.SMC.Internal.Sequent (Expr, Judgement (..))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Test.Tasty.Providers (IsTest (..), singleTest, testFailed, testPassed)
@@ -79,7 +79,7 @@ tick :: String -> Bool -> Writer [String] () Bool
 tick label b = Writer (\() -> ([label], b))
 
 pairAction :: Expr @(S.ViaForget (Writer [String])) d '[] (Up T.Bit :** Up I :** Up T.Bit)
-pairAction = S.toExpr (tick "left" False S.-< (), S.give (), tick "right" True S.-< ())
+pairAction = S.assemble (tick "left" False S.-< (), S.give (), tick "right" True S.-< ())
 
 swapAction :: Writer [String] () (Bool, Bool)
 swapAction = S.proc @I @(F (Bool, Bool)) \() -> S.do
@@ -106,8 +106,8 @@ reused = S.do
 
 plain :: Log () (Bool, Bool)
 plain = S.proc @S.I @(S.F Bool S.:** S.F Bool) \() -> S.do
-  x <- (HaskValue ["first"] :: Log () Bool) S.-< ()
-  y <- (HaskValue ["second"] :: Log () Bool) S.-< ()
+  x <- HaskValue ["first"] :: Log () Bool
+  y <- HaskValue ["second"] :: Log () Bool
   x S.** y
 
 -- The effect is in the answer. Each invocation can emit a different
@@ -183,12 +183,14 @@ test =
               logUnit "first"
               () <- logUnit "second"
               Writer (["last"],) S.-< x
+            tickT :: String -> Bool -> S.TermP (Writer [String]) d '[] T.Bit
+            tickT label b = tick label b S.-< ()
             actions :: S.TermP (Writer [String]) 0 '[] T.Bit
             actions = S.do
               S.operation @(S.ViaForget (Writer [String])) @(Up I) $
                 S.ViaForget (Writer (\() -> (["first"], ())))
-              S.toExpr @(S.ViaForget (Writer [String])) (tick "second" False S.-< ())
-              S.toExpr @(S.ViaForget (Writer [String])) (tick "last" True S.-< ())
+              tickT "second" False
+              tickT "last" True
         expect "order and captured value" (["first", "second", "last"], True) (index program True)
         expect "unit and discarded bit" (index program True) (S.runClosed actions ())
     , testProperty "the Kleisli pattern swaps the values and preserves effect order" $ do
@@ -211,7 +213,7 @@ test =
         expect "tensor" (["raw", "shift"], (True, False)) (index paired ())
     , testProperty "a negative product returns to SMC as one reader action" $ do
         let readBit :: (Bool -> Bool) -> S.TermP (Reader (OP Bool)) d '[] T.Bit
-            readBit f = S.toExpr (Reader (\(b, ()) -> f b) S.-< ())
+            readBit f = Reader (\(b, ()) -> f b) S.-< ()
             both :: Reader (OP Bool) () (Bool, Bool)
             both = S.proc @I @(F (Bool, Bool)) \() -> S.with (readBit id) (readBit not)
             swappedProduct :: Reader (OP Bool) () (Bool, Bool)

@@ -4,6 +4,13 @@
 
 ### SMC and CCC
 
+* `SMC.do` now binds coexpressions. Ordinary stacks use right strength
+  at the computation endpoint. Binding a command at `Dn b` introduces a
+  stack pattern at `b` and carries captured outputs on the right using
+  `Strong RightTensor (Restricted (Coinduced p))`.
+  Cobinding at `Dn` and `coLoop` insert `receive` for a stack or tuple of
+  stacks, dual to the implicit `give` in computation binds and `loop`.
+
 * `Proarrow.Category.Monoidal.Chirality` associates a negation equivalence
   with a shift adjunction. `Neg` and `CoNeg` now work across both categories
   of a chirality. The dialogue interpretation uses `Chirality Pole`.
@@ -20,17 +27,20 @@
   `import Proarrow.Tools.SMC (SYN (..), type F, type G, Up, Dn, Neg, CoNeg)`.
   Each alias must be fully applied. An argument like `@(Up _)` still works.
   The contexts, pattern wiring and shifts use those same objects.
-  For an ordinary profunctor `q`, use `Plain q`. Use `Values q` or
-  `Stacks q` when only the input or output endpoint is ordinary.
+  For an ordinary profunctor `q`, use `Plain q`. For polymorphic helpers
+  with one ordinary endpoint, use `p :: Model cc Id` or `p :: Model Id vv`.
   Ordinary endpoints use `KLEISLI Id`. Import `Id (..)` from
   `Proarrow.Profunctor.Instance.Identity`. For positive inputs and results,
-  `toSMC` abbreviates `unId $ runExpr @(Plain Pole)`. Use `toSMC1` when
+  `toSMC` now abbreviates `unId $ runExpr @(Plain Id)`. Use `toSMC1` when
   both endpoints are embedded by `F`.
   Use `plain f` to embed an ordinary command and `unPlain` to recover it.
-* `ViaForget q` abbreviates `Values (KleisliForget q)`, and `ViaFree q`
-  abbreviates `Stacks (KleisliFree q)`. Use the matching patterns
+* `ViaForget q` puts a promonad on the stack side and `ViaFree q`
+  puts it on the value side. Use the matching patterns
   `ViaForget f` and `ViaFree f` to wrap or extract a command `f :: q a b`.
-* `Term` is a positive `Expr @(Plain Pole)`. In `toSMC`, use `x <- c -< unit`
+* **Breaking**. Ordinary SMC and CCC use the identity interpretation.
+  Use `toPole` or `toPole1` for dialogue programs that previously used
+  `toSMC` or `toSMC1`, and `unitV` for the unit in that model.
+  `Term` is a positive `Expr @(Plain Id)`. In `toSMC`, use `x <- c -$ unit`
   for a standalone constant. Use `procId` for `rec` and `loop` in a traced
   category. It runs `proc` at `Id` and unwraps the resulting base arrow.
 * `runClosed` indexes a closed command through
@@ -45,12 +55,20 @@
   the body after pairing the function and argument. Use `F (a ~~> b)`
   for a pure embedded function at an effectful endpoint.
 * CCC uses the positive fragment of `toSMC` over `PROD k` and shares SMC’s
-  `POS`, `Ctx`, `Term`, `unit`, `recast` and `lam`. For an explicit argument
+  `POS`, `Context`, `Term`, `unit`, `recast` and `lam`. Both modules drop `Ctx k`.
+  Use `[(Nat, POS k)]` for an explicit ordinary context kind, or let the
+  formula in `Term d g a` determine it. For an explicit argument
   formula, write `lam @(F a)` in place of `lam @_ @_ @(F a)`.
+* SMC exports `Reindex` in place of `Wires` and `Atoms`. The source and
+  target contexts determine the models. Use `value` to lift an ordinary
+  `Term` into another model with the same value category.
 * Function application and index notation support effectful value arrows.
   `(!)`, `delta`, `(*^)` and `(^*)` pair their operands in the same order as
-  `(**)`. They require `PremonoidalProfunctor vv`, while `sumOver` only
-  requires `Profunctor vv` for the value arrows.
+  `(**)`. They require `Promonad vv` and `PremonoidalProfunctor vv`.
+  The scalar operators obtain object evidence from the expression, so
+  neither requires `KnownObj a`. `sumOver` now binds the monoid unit
+  with ordinary SMC bind, requiring `Promonad vv` and the corresponding
+  `Bind` instance.
 * Logical negation now uses `Negation (Restricted p)`, including for models
   with effectful endpoints. The shifts `Up` and `Dn` still use `p` directly.
   At `Plain q` the negation reduces to `Negation q`.
@@ -69,17 +87,18 @@
   `doubleNegV` and `doubleNegC` eliminate logical double negation on each
   side. Their inverses are `doubleNegInvV` and `doubleNegInvC`. The first
   visible type argument of all four functions is now the model, e.g. `@(Plain q)`.
-* SMC's `(-<)` also applies an adjunction arrow to CBPV values of that
-  adjunction, returning a computation of type `Up (F b)`. Its fixity
-  changes from `infixr 0` to `infixr 2` so it binds more tightly than
-  both `<|` and `|>`.
+* SMC's `(-<)` changes from `infixr 0` to `infixr 2` so it binds more
+  tightly than both `<|` and `|>`. For a command of `Plain p` returning
+  `b`, use `liftExpr @(Up b) (plain f) x`.
 * `Proarrow.Tools.SMC.Examples` demonstrates CBPV with Boolean state and
   continuation-based search. Try `index (twice flipBit) () False` and
   `index (twice both) () (: [])` to compare the two interpretations.
 * `liftExpr` (formerly `liftAs`) postcomposes an expression and `liftCoexpr`
   precomposes a coexpression with a value morphism, profunctor arrow or
   computation morphism. Both take the new formula first. `contraLiftAs`
-  uses negation to reverse an arrow inside an expression.
+  uses negation to reverse an arrow inside an expression. Reversing a
+  base map now requires the destination endpoint to be a promonad.
+  `ContraArrow`, `contraLiftAs` and `(##)` live in `SMC.Internal.Dialogue`.
 * SMC adds `append` and `empty` for stacks, dual to `dup` and `drop` for
   values. Explicit `append` preserves input order and requires only a
   monoid. Sharing a covariable still requires a commutative monoid.
@@ -88,17 +107,35 @@
   `Bind m t cont r` drops its leading profunctor parameter. Tuple binds
   infer the interpretation from the whole tuple, so a pure constant can
   precede a term without selecting `Pole`.
-* In `Proarrow.Tools.SMC.Internal.Term`, `Judgement` stores a value arrow
+* `liftExpr` and `liftCoexpr` now accept effectful endpoint arrows directly.
+  Both compose in `Collage` and embed pure maps with `arr`. Lifting a pure
+  value or stack map requires `Promonad vv` or `Promonad cc` respectively,
+  including with `(-$)` and `($-)`. Commands still require no promonad on `p`.
+  Internally, `AsArrow` adapts the supplied map to the native morphism and
+  `IsArrow` injects it into the collage. Commands must match exactly even
+  when the value and computation categories coincide.
+* In `Proarrow.Tools.SMC.Internal.Sequent`, `Judgement` stores a value arrow
   (P to P), a command of `Restricted p` (P to N), or a stack (N to N). Values and
   stacks can carry the effects of their respective categories.
   `Sequent p d g delta` has two open interfaces. An `Expr` has a single
   focused output and a `Coexpr` has a single focused input.
   A `Coexpr` with a negative input is a stack.
-  Use the `Sequent` constructor to build or match all three kinds of arrows.
-  `NoInputs` and `NoOutputs` fix the polarity of empty command contexts.
-* `Proarrow.Tools.SMC.Internal.Collage` provides `toCollage` and
-  `fromCollage` for sequents. `plug f k` uses collage composition when
-  their interfaces match. Write `f |> k` or `k <| f` to connect an expression
+  `Arrow` wraps `Collage` with patterns `Value`, `Command` and `Stack`.
+  The bidirectional `Sequent` pattern still accepts the underlying morphism.
+  `IsArrow` now takes the arrow type. Its associated type `Native (Arrow p i j)`
+  determines the morphism used by this pattern, `runExpr` and `runCoexpr`.
+  Values, commands and stacks share the profunctor instances. This lets
+  closure and coclosure use the same interpretation at either polarity.
+  The internal `reindexTerm` changes the
+  interfaces and depth while preserving the model, polarities and endpoint
+  objects. It replaces the expression-specific `Denote` alias.
+* `collageUniv` now works at any optic constraint, including its previous
+  `Iso'` type. This keeps the collage independent of the SMC-based optics.
+* `plug f k` checks that the sequent interfaces match. Composition in the
+  collage requires `Profunctor p` even for two values or two stacks.
+  Value binds, stack binds and `caseOf` use the same `compose` operation on
+  `Arrow` as `plug` does.
+  Write `f |> k` or `k <| f` to connect an expression
   and a coexpression at either polarity. Both operators accept tuples.
   **Breaking change.** SMC now exports both operators from the collage.
   For a dialogue consumer `k`, replace `x |> k` with `cut k x`.
@@ -119,7 +156,7 @@
   stacks, `give` to return a value as a computation and `receive` to feed a
   suspended computation to a stack or tuple of stacks. Like `give`,
   `receive` can be used at any depth.
-* In `Proarrow.Tools.SMC.Internal.Term`,
+* In `Proarrow.Tools.SMC.Internal.Sequent`,
   `cutPositive` connects a focused `Up a` output to an `a` input.
   `cutNegative` connects `b` to `Dn b`. Both cuts combine the remaining
   contexts with `Union`. The internal `var` and `covar` are the positive
@@ -136,9 +173,8 @@
   and negative formulas. `Interp` now distributes over tensor, internal hom,
   products and coproducts even when the polarity is abstract. `KnownObj I`
   on either side only needs a category with object evidence for its unit.
-  `POS k` and `NEG k` specialise to `k` and
-  `OPPOSITE k`. Where the formula leaves the model ambiguous, use
-  `V @(Plain Pole)` for the previous pole-specific interpretation.
+  `POS k` and `NEG k` both use `k`. Use `DialogueForm k P` and
+  `DialogueForm k N` for the previous interpretation in `k` and `OPPOSITE k`.
 * `Neg` and `CoNeg` express logical negation. `Up` and `Dn` shift between values
   and computations. For negative `b`,
   `thunk` turns a computation at `b` into a value at `Dn b`.
@@ -197,7 +233,8 @@
 * `(**)` pairs expressions, stacks and open commands. The input and
   output interfaces determine how to combine each side independently.
   `ToExpr` is now a constraint synonym for the
-  term case of `Assemble`, which also builds stack tuples. The `BuildTuple`
+  expression case of `Assemble`. Use `assemble` for both expressions and
+  coexpressions. The `BuildTuple`
   and `Tuple` constraints have been removed. Use `ToExpr t d g a` for
   a tuple of terms at depth `d` with context `g` and result formula `a`.
   Kleisli computation tuples run left to right using strength, even when
@@ -208,49 +245,83 @@
   object equals the corresponding `Up` object. Other results can bind
   when their object determines an embedded return value, including
   `G a` and negative products in the Kleisli interpretation.
+  Dually, a cobind in `ViaFree` can bind `F a` as a stack at `G a`.
+  `(**)` accepts coexpressions of either input polarity. Both binders
+  preserve nested tensor patterns when the shifted objects agree.
   In result annotations use `Up a :** Up b` for two tensored actions.
   Use `(**)` or tuple syntax in place of `pair`. Both use the same tensor.
   Bind computations first to sequence them or mix their results with values.
   For example, replace `f -< (x, g -< y)` with a bind for `z <- g -< y`
   followed by `f -< (x, z)`.
-* `SMC.lift` is the prefix form of `(-<)`. Its first type argument is the
-  positive result formula, as in `lift @(F b :** F u) h (a, u)`.
+* `liftUp` and `liftDn` apply shifted arrows through corepresentability
+  and representability respectively. In `ViaFree p`, use `k >- f` to feed
+  the result of a promonad arrow to a stack.
+* `f -< x` now always produces a computation `Up (F b)` via `liftUp`.
+  Use `lift @(F b :** F u) h (a, u)` for a structured result.
+  Dually, `k >- f` uses `liftDn` and expects `Dn (G a)`. Both accept
+  base arrows through `arr`, so `procId` can use `f -< x` directly.
+  For pure applications in `toSMC`, replace `f -< x` with `f -$ x`
+  and `lift` with `liftExpr`. The pure stack counterpart is `k $- f`.
   The assembled input and result now determine the model together.
+  A corepresentable model can also accept a stack arrow between shifted
+  values. This lets `(-<)` apply a rotated value arrow in `OpModel p`.
+  Bare binds `x <- f` now apply an arrow of `cc` to the shifted unit
+  through `f -< ()`, including in `rec`. For a base arrow, write
+  `x <- f -< ()` to insert `arr`.
   With only constants as inputs and an ambiguous result, specify the
-  model on the formula, for example `lift @(F b :: POS k) f c`. Use
+  model on the formula, for example `liftExpr @(F b :: POS k) f c`. Use
   `liftExpr` to specify the full result including its polarity.
   A positive formula selects a value morphism and a negative formula
   selects a profunctor arrow.
-  `toExpr` treats base-category constants as values. Use `operation`
-  for a closed computation.
+  `assemble` accepts `Unit ~> b` as a value and `a ~> Unit` as a stack.
+  If the result leaves the side ambiguous, use `assemble @_ @P` or
+  `assemble @_ @N`. Use `operation` for a closed computation.
 * `proc` now specialises `runExpr` to `ViaForget p`. It inserts `give` for
   values and accepts any computation denoting the requested Kleisli object.
   Computation binds carry captured values with the strength of the induced promonad.
+  GHC now rejects unsupported `Up` binds such as those in `ViaFree ReadBit` that
+  previously looped through the fallback instance.
   For a polymorphic promonad, use `Strong Tensor p` in place of
   `MonoidalProfunctor p` for binds and feedback. Pairing computations uses `Freyd p` for effect order.
   `SMC.do` supports bare CBPV statements. Ordinary unit binds now follow
   statement order even if the tensor of `p` runs effects in reverse.
-* `loop` and recursive `do` now work at `Values q` for corepresentable `q`
-  with `Costrong Tensor (Induced q)`. Recursive blocks also use
-  `Strong Tensor (Induced q)` to run the continuation. Existing `proc`
+* `loop` closes the right wire with `Costrong RightTensor (Restricted (Induced p))`.
+  Dually, `coLoop @u @a` binds a feedback output on the left using
+  `Costrong Tensor (Restricted (Coinduced p))`. Neither requires symmetry.
+  Symmetric models can derive either direction from the other with
+  `trace` or `traceL` in `Proarrow.Category.Monoidal.Strength`.
+* Recursive `do` uses `Costrong Tensor (Restricted (Induced p))` for feedback on the left.
+  Recursive blocks also use the corresponding strength to run the continuation.
+  At `Plain q` these come from `Induced q`. Existing `proc`
   programs inherit both operations from their promonad. A `rec` block
   that uses none of its own bindings runs directly, avoiding a loop
   through the unit in lazy models.
-* `thenOpen` carries captured inputs on the left using `Strong Tensor (Induced p)`.
+* Ordinary computation binds can use models with effectful value arrows.
+  `thenOpen` takes an arrow of `Restricted (Induced p)` and a continuation
+  of `Restricted p`. A positive cut supplies the required left strength
+  with no residual output. The dual negative cut supplies right strength
+  for `Restricted (Coinduced p)`. Where an endpoint supplies strength
+  directly, it must agree with the cut-derived strength.
+  Bind and cobind now share `thenClosed` through `p` and `Op p` respectively.
+  This removes the internal helpers `lmapV` and `rmapC`.
   See [SMC on one page](SMC.md) and the
   [API inventory](SMC-API.md).
 
 ### Adjunctions and profunctors
 
 * `Proarrow.Category.Monoidal.Cut` adds `PositiveCut p` and
-  `NegativeCut p` for profunctors between Kleisli categories.
+  `NegativeCut p` for profunctors between monoidal categories.
+  The identities are `var :: p a (CutUp p a)` and `covar :: p (CutDn p b) b`.
   `cutP` and `cutN` connect the first output of the producer to the last
   input of the consumer. Residual ports use the base tensors, with the
   consumer on the left. Ordered cuts still run the producer first.
-  `UpAt` and `DnAt` take the shifts of the original profunctor.
+  SMC cuts at `Restricted p`, where `CutUp` and `CutDn` use the shifts
+  `UpAt` and `DnAt` of the original model `p`.
+  Internal SMC variables and covariables use the cut identities. `give` and
+  `receive` still work with corepresentability and representability alone.
   For `Freyd q`, use `ViaForget q` for positive cut and
   `ViaFree q` for negative cut. Both use `orderedCut`.
-  For ordinary endpoints use `Values (Stacks p)`, including for
+  For ordinary endpoints use `Plain p`, including for
   `Id`, functions, `Costar ((,) s)`, `Pole` and `PairingP`.
   The action interfaces `PositiveAction t p` and `NegativeAction t p`
   remain available via `cutWithP` and `cutWithN`. The law suites `testPositiveCut`
@@ -270,6 +341,10 @@
   strengths over a monoidal base. `first'` uses `Strong RightTensor p` and
   `second'` uses `Strong Tensor p`. In a symmetric category, use
   `act @(R x) = firstViaSwap @x` to derive a right strength from a left one.
+  Dually, `coact @(R u) = trace @p @u` derives right costrength.
+  Functions, `Star (Prelude m)` with `MonadFix m`, `Arr` and `Kleisli` now
+  support right feedback, as do `Coinduced (->)` and `Coinduced (KleisliFree p)`
+  when the underlying promonad supports it.
   `day2comp` uses the right strength of its first argument and the left
   strength of its second. The inherited `preone` must be the identity at the unit
   and `premon` must agree with left-to-right sequencing.
@@ -302,8 +377,10 @@
 * `Proarrow.Profunctor.Instance.Restricted` restricts a profunctor between
   Kleisli categories to their base categories. It stores one command and
   supports conversion to and from `KleisliForget v :.: p :.: KleisliFree c`.
-  `Values` and `Stacks` embed an ordinary input or output category via
-  the identity promonad `Id`. `Plain p` combines both embeddings.
+  `Adjunction (Star Restricted)` gives the left adjoint
+  `Extend v c p = KleisliFree v :.: p :.: KleisliForget c`.
+  `Plain p`, `ViaForget p` and `ViaFree p` each store a single arrow
+  of `p` directly.
   Positive cut supplies `Strong Tensor (Restricted (Induced p))`.
   Negative cut supplies `Strong RightTensor (Restricted (Coinduced p))`.
 * `Proarrow.Profunctor.Instance.Induced` provides the promonad of arrows between

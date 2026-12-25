@@ -22,7 +22,7 @@ import Proarrow.Category.Monoidal.Action (CoprodAction, ProdAction, SubAction)
 import Proarrow.Category.Monoidal.Applicative (Alternative (..), Applicative (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive, Traversable (..), Traversing, baseTraverse, repTraverse)
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
-import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd, MonStrong, Strong (..), firstViaSwap, strongId)
+import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd, MonStrong, Strong (..), firstViaSwap, strongId, trace)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), Coprod (..), HasBinaryCoproducts (..), HasCoproducts, (++))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CategoryOf (..), Hom, Profunctor (..), Promonad (..), lmap, obj, (:~>), type (+->))
@@ -69,6 +69,9 @@ instance (P.MonadFix m) => Costrong Tensor (Star (Prelude m)) where
   coact (Star f) = Star P.$ \x -> Prelude P.$ do
     rec (a, y) <- unPrelude (f (a, x))
     P.return y
+
+instance (P.MonadFix m) => Costrong RightTensor (Star (Prelude m)) where
+  coact @(R u) = trace @(Star (Prelude m)) @u
 
 composeStar :: (Functor f) => Star f :.: Star g :~> Star (Compose f g)
 composeStar (Star f :.: Star g) = Star (Compose . map g . f)

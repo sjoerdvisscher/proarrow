@@ -11,7 +11,7 @@ import Data.Monoid (Sum (..))
 import Data.Type.Equality (type (~))
 
 import Proarrow.Category.Instance.Duploid qualified as D
-import Proarrow.Category.Instance.Kleisli (KLEISLI (..), KleisliForget (..))
+import Proarrow.Category.Instance.Kleisli (KleisliForget (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Cut (orderedCut, unitCutN)
@@ -24,27 +24,25 @@ import Proarrow.Profunctor.Instance.Arrow ()
 import Proarrow.Profunctor.Instance.Costar (pattern Costar)
 import Proarrow.Profunctor.Instance.HaskValue (HaskValue (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
-import Proarrow.Profunctor.Instance.Restricted (OnV (..), Plain, Values, pattern Plain)
+import Proarrow.Profunctor.Instance.Restricted (Plain, pattern Plain)
 import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (expect)
 import Proarrow.Tools.SMC (Dn, Expr, SIDE (..), SYN (..), Up, mu, receive, (<|), (|>), type F, type G)
 import Proarrow.Tools.SMC qualified as S
 import Proarrow.Tools.SMC.Examples (Bit, BitState, flipBit)
-import Proarrow.Tools.SMC.Internal.Collage (plug)
 import Proarrow.Tools.SMC.Internal.Context (CoContext, Context, Env, Local)
 import Proarrow.Tools.SMC.Internal.Pattern (muTilde)
-import Proarrow.Tools.SMC.Internal.Term
+import Proarrow.Tools.SMC.Internal.Sequent
   ( In
   , Judgement (..)
-  , NoInputs
-  , NoOutputs
   , Out
   , Sequent
   , Single
   , covar
   , cutNegative
   , cutPositive
+  , plug
   , var
   )
 import Test.Tasty (TestTree, testGroup)
@@ -72,6 +70,7 @@ import Prelude
   , (&&)
   , (.)
   , (==)
+  , (||)
   )
 
 same :: S.Monadic 0 '[] (Bit :** Bit :: SYN (Plain BitState) P)
@@ -240,27 +239,28 @@ resaved = S.give (S.thunk resumed)
 observe :: S.Monadic 0 '[] (Dn Query) -> [(Bool, Bool, Bool)]
 observe m = [(s', f False, f True) | s <- [False, True], let (s', f) = S.runClosed m () s]
 
-type W = KleisliForget (Writer [String])
-type Obj = D.DUPLOID W
+type W = Writer [String]
+type Obj = D.DUPLOID (KleisliForget W)
 
-tick :: [String] -> W () (KL Bool)
-tick log = KleisliForget (Writer (\() -> (log, True)))
+tick :: [String] -> W () Bool
+tick log = Writer (\() -> (log, True))
 
 tickP :: [String] -> D.Duploid (D.P () :: Obj) (D.P Bool)
-tickP log = D.Duploid (tick log)
+tickP log = D.Duploid (KleisliForget (tick log))
 
 positivePair :: ([String], (Bool, Bool))
 positivePair = case tickP ["left"] M.** tickP ["right"] of
   D.Duploid f -> index f ((), ())
 
-tickN :: [String] -> S.Monadic @(Values W) d '[] Bit
-tickN log = S.operation $ S.Restricted $ OnV (tick log)
+tickN :: [String] -> S.Monadic @(S.ViaForget W) d '[] Bit
+tickN log = S.operation $ S.ViaForget (tick log)
 
 negativePair :: [String] -> [String] -> ([String], (Bool, Bool))
 negativePair l r = S.runClosed (tickN l S.** tickN r) ()
 
 separate :: [String] -> [String] -> (([String], Bool), ([String], Bool))
-separate l r = unId (S.runExpr @(Values W) @I @(S.Thunk Bit :** S.Thunk Bit) (\() -> (S.thunk (tickN l), S.thunk (tickN r)))) ()
+separate l r =
+  unId (S.runExpr @(S.ViaForget W) @I @(S.Thunk Bit :** S.Thunk Bit) (\() -> (S.thunk (tickN l), S.thunk (tickN r)))) ()
 
 producePair :: Writer [String] Bool (Bool, Bool)
 producePair = Writer \x -> (["produce"], (x, not x))
@@ -279,10 +279,10 @@ withOutputDo = S.proc @(VBit :** VBit) @(VBit :** VBit) \(x, z) -> S.do
 withOutput :: Writer [String] (Bool, Bool) (Bool, Bool)
 withOutput = case program of S.ViaForget f -> f
   where
-    program = S.runExpr @(Values W) @(VBit :** VBit) @(Up VBit :** Up VBit) \(x, z) ->
+    program = S.runExpr @(S.ViaForget W) @(VBit :** VBit) @(Up VBit :** Up VBit) \(x, z) ->
       mu \(kept, result) -> S.do
-        a <- S.produce \next -> (kept, next) <| S.liftExpr @(Up VBit :** Up VBit) (S.ViaForget producePair) x
-        result <| S.liftExpr @(Up VBit) (S.ViaForget compareBits) (a, z)
+        a <- S.produce \next -> (kept, next) <| S.liftUp @(Up VBit :** Up VBit) producePair x
+        result <| S.liftUp @(Up VBit) compareBits (a, z)
 
 -- Keep one output and capture one input across the two cuts.
 through :: (Bool, Bool) -> (Bool, Bool)
@@ -392,6 +392,17 @@ test =
               (k, l) <- S.input finish
               S.force q |> (l, k)
         expect "embedded pair" (False, False) (S.unPlain (unSequent result) (True, False))
+    , testProperty "a constant stack fills one port in the opposite category" $ do
+        let Id (Op addTrue) =
+              S.runCoexpr @(Plain (Id :: CAT (OPPOSITE Type))) @(G (OP Bool) :** G (OP Bool)) @(G (OP Bool))
+                (,Op (const True))
+        expect "constant port" [(False, True), (True, True)] (map addTrue bits)
+    , testProperty "the same unit arrow supplies a value or a stack" $ do
+        let scalar = P.id :: () -> ()
+            value = S.runExpr @(Plain Log) @I @(F ()) (\() -> scalar)
+            stack = S.runCoexpr @(Plain Log) @(G ()) @I (\() -> scalar)
+        expect "value" () (unId value ())
+        expect "stack" () (unId stack ())
     , testProperty "sharing a stack in the opposite category copies its input" $ do
         let share :: Judgement (Plain (Id :: CAT (OPPOSITE Type))) 0 (Single (G (OP Bool) :** G (OP Bool))) (Single (G (OP Bool)))
             share = mu \k -> k S.** k
@@ -424,19 +435,19 @@ test =
         expect "identity" bits (map (unId (unSequent identity)) bits)
     , testProperty "a sequent pattern uses SMC tuple and unit wiring" $ do
         let swap :: Judgement (Plain Log) 1 (Single ((Bit :** I) :** Bit)) (Single (Bit :** Bit))
-            swap = muTilde \(x, (), y) -> S.toExpr @(Plain Log) (y, x)
+            swap = muTilde \(x, (), y) -> y S.** x
         expect "pure body" (False, True) (unId (unSequent swap) ((True, ()), False))
-        let start :: Expr @(Values W) 1 NoInputs (Up (VBit :** VBit))
+        let start :: Expr @(S.ViaForget W) 1 '[] (Up (VBit :** VBit))
             start = Sequent (S.ViaForget (Writer (\() -> (["start"], (True, False)))))
-            result :: Expr @(Values W) 0 NoInputs (Up (VBit :** VBit))
+            result :: Expr @(S.ViaForget W) 0 '[] (Up (VBit :** VBit))
             result = mu \done -> S.do
               (x, y) <- S.output start
               S.give (y, x) |> done
         expect "writer body" (["start"], (False, True)) (index (unSequent result) ())
     , testProperty "positive outputs stay pure in a writer interpretation" $ do
-        let invert :: Expr @(Values W) 1 (Local 0 Bit) Bit
+        let invert :: Expr @(S.ViaForget W) 1 (Local 0 Bit) Bit
             invert = Sequent (Id not)
-            both :: Sequent (Values W) 2 (Local 0 Bit) '[ '(1, Bit), '(0, Bit)]
+            both :: Sequent (S.ViaForget W) 2 (Local 0 Bit) '[ '(1, Bit), '(0, Bit)]
             both = Sequent (Id (\x -> (x, unId (unSequent invert) x)))
         expect "two value ports" [(False, True), (True, False)] (map (unId (unSequent both)) bits)
     , testProperty "abstractions expose fresh ports independently of a cut" $ do
@@ -466,11 +477,11 @@ test =
         expect "keep the original" [(x, not x && not z) | (x, z) <- inputs] (map (runPlain right) inputs)
         expect "keep the complement" [(x && not z, not x) | (x, z) <- inputs] (map (runPlain left) inputs)
     , testProperty "nested binders with the same formula keep the outer variable and covariable" $ do
-        let start :: Bool -> Expr @(Plain (->)) depth NoInputs (Up VBit)
+        let start :: Bool -> Expr @(Plain (->)) depth '[] (Up VBit)
             start b = Sequent (S.Restricted (Plain (const b)))
             finish :: forall out depth. Bool -> S.Coexpr @(Plain (->)) depth (Local out (Reply [Bool])) (Dn (Reply [Bool]))
             finish b = Sequent (S.Restricted (Plain (b :)))
-            inputs :: Expr @(Plain (->)) 0 NoInputs (Up VBit)
+            inputs :: Expr @(Plain (->)) 0 '[] (Up VBit)
             inputs = mu \done -> S.do
               x <- S.output (start True)
               _ <- S.output (start False)
@@ -483,11 +494,11 @@ test =
         expect "outer input" True (S.runClosed inputs ())
         expect "outer output" ([True, True], [False]) (S.unPlain (unSequent outputs) [True])
     , testProperty "unused ports preserve the remaining context on either side" $ do
-        let start :: Expr @(Plain (->)) 3 NoInputs (Up VBit)
+        let start :: Expr @(Plain (->)) 3 '[] (Up VBit)
             start = Sequent (S.Restricted (Plain (\() -> True)))
             finish :: S.Coexpr @(Plain (->)) 3 (Local 2 (Reply [Bool])) (Dn (Reply [Bool]))
             finish = Sequent (S.Restricted (Plain (True :)))
-            empty :: Sequent (Plain (->)) depth NoInputs NoOutputs
+            empty :: Sequent (Plain (->)) depth ('[] :: Context (Plain (->))) ('[] :: CoContext (Plain (->)))
             empty = Sequent preone
             keep :: Sequent (Plain (->)) depth (Local 0 VBit) (Local 0 (Reply Bool))
             keep = Sequent (S.Restricted (Plain not))
@@ -496,12 +507,21 @@ test =
         expect "discard input" False (runPlain (S.output start S.>>= const keep) True)
         expect "introduce output" ([True], False) (runPlain (S.input finish S.>>= const keep) True)
     , testProperty "discarding the value still runs the producer" $ do
-        let start :: Expr @(Values W) 2 NoInputs (Up VBit)
-            start = Sequent (S.Restricted (OnV (tick ["start"])))
-            finish :: Sequent (Values W) depth NoInputs (Local 1 (Up VBit))
-            finish = Sequent (S.Restricted (OnV (tick ["finish"])))
+        let start :: Expr @(S.ViaForget W) 2 '[] (Up VBit)
+            start = Sequent (S.ViaForget (tick ["start"]))
+            finish :: Sequent (S.ViaForget W) depth ('[] :: Context (S.ViaForget W)) (Local 1 (Up VBit))
+            finish = Sequent (S.ViaForget (tick ["finish"]))
             S.ViaForget (Writer run) = unSequent (S.output start S.>>= const finish)
         expect "both effects" (["start", "finish"], True) (run ())
+    , testProperty "the two shifted lifts express the same state-dependent command" $ do
+        let choose s x = not s || x
+            Costar fromStack = S.unPlain $ S.runExpr @(Plain BitState) @Bit @Query
+              \x -> S.liftUp @Query (Id (uncurry choose)) x
+            Costar fromValue = S.unPlain $ S.runCoexpr @(Plain BitState) @Bit @Query
+              \k -> S.liftDn @Bit (Id (\a s -> choose s a)) k
+            cases = [(s, a) | s <- bits, a <- bits]
+        expect "stack arrow" [choose s a | (s, a) <- cases] (map fromStack cases)
+        expect "value arrow" (map fromStack cases) (map fromValue cases)
     , testProperty "the sequent identities give a value and force a suspension" $ do
         let Costar giveBit = S.unPlain $ S.runExpr @(Plain BitState) @Bit @(Up Bit) \x -> S.give x
             Costar forceBit = S.unPlain $ S.runExpr @(Plain BitState) @(Dn Query) @Query \k -> S.force k

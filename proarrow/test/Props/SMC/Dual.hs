@@ -1,4 +1,5 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE QualifiedDo #-}
 
 module Props.SMC.Dual (test) where
 
@@ -9,7 +10,7 @@ import Data.Kind (Type)
 import Data.Void (absurd)
 import Proarrow.Adjunction (Proadjunction)
 import Proarrow.Adjunction qualified as Adj
-import Proarrow.Category.Instance.Kleisli (KLEISLI (KL), Kleisli (..))
+import Proarrow.Category.Instance.Kleisli (KLEISLI (KL), Kleisli (..), KleisliFree (..))
 import Proarrow.Category.Instance.Nat (Nat (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Monoidal (Monoidal, Tensor, type (**))
@@ -19,13 +20,15 @@ import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..), RightCoclosed)
 import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..))
 import Proarrow.Category.Monoidal.Distributive (distRClosed)
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
-import Proarrow.Category.Monoidal.Strength (PremonoidalProfunctor, Strong, first', second')
+import Proarrow.Category.Monoidal.Strength (Costrong (..), PremonoidalProfunctor, Strong, first', second')
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts)
-import Proarrow.Core (CAT, CategoryOf (Ob), Profunctor (..), Promonad (..), arr, obj, (//))
+import Proarrow.Core (CAT, CategoryOf (Ob), Profunctor (..), Promonad (..), arr, obj, rmap, (//))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts, pairP)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
+import Proarrow.Profunctor.Instance.Costar (pattern Costar)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..))
 import Proarrow.Profunctor.Instance.Restricted
   ( Plain
   , Restricted (..)
@@ -41,12 +44,13 @@ import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (expect)
 import Proarrow.Tools.SMC (Mirrored, OpModel, OpSyn, copair, opSequent, withOpSyn)
 import Proarrow.Tools.SMC qualified as S
+import Proarrow.Tools.SMC.Examples (BitState)
 import Proarrow.Tools.SMC.Internal.Additive (exl, with)
-import Proarrow.Tools.SMC.Internal.Collage (AsCollage, plug)
 import Proarrow.Tools.SMC.Internal.Context hiding (Mirrored)
-import Proarrow.Tools.SMC.Internal.Pattern (Match (..), Next, mu, muTilde)
+import Proarrow.Tools.SMC.Internal.Pattern (Match (..), Next, boundCosequent, mu, muTilde)
+import Proarrow.Tools.SMC.Internal.Sequent hiding (opSequent)
 import Proarrow.Tools.SMC.Internal.Syntax hiding (OpModel, OpSyn, withOpSyn)
-import Proarrow.Tools.SMC.Internal.Term hiding (opSequent)
+import Proarrow.Tools.SMC.Internal.Term
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude (Bool (..), Either (..), Int, either, map, uncurry, ($), (*), (+), (-), (==))
@@ -106,11 +110,142 @@ type Flag = G (OP Bool) :: SYN Replies N
 type First = '[ '(3, G (OP Bool)), '(1, G (OP Int))] :: CoContext Replies
 type Second = '[ '(3, G (OP Bool)), '(2, G (OP Int)), '(0, G (OP Int))] :: CoContext Replies
 
+-- On Kleisli endpoints the opposite action is ordinary (-<).
+-- The assembled stack already contains the wiring of delta, so expose
+-- its whole output as a single input in the opposite category.
+viaApply
+  :: forall {c} (p :: CAT c) a b d delta
+   . (Promonad p)
+  => Coexpr @(ViaFree p) d delta (G b) -> p a b -> Coexpr @(ViaFree p) d delta (Dn (G a))
+viaApply (Sequent (Id k)) f =
+  let x :: Expr @(ViaForget (Op p)) d (Local 0 (F (OP (Env delta)))) (F (OP b))
+      x = Sequent (Id (Op k))
+      result :: Expr @(ViaForget (Op p)) d (Local 0 (F (OP (Env delta)))) (Up (F (OP a)))
+      result = Op f S.-< x
+  in case unSequent result of ViaForget (Op g) -> Sequent (ViaFree g)
+
+-- For arbitrary endpoints, rotate the shifted lift itself.
+viaLiftUp
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {b :: SYN p N} {a :: SYN p P} d delta
+   . (Promonad cc, Promonad vv, Representable p, KnownObj a, KnownObj b, KnownCtx delta)
+  => Coexpr d delta b -> vv (V a) (V (Dn b)) -> Coexpr d delta a
+viaLiftUp k f =
+  withMirror @p @delta $
+    let result :: Expr @(OpModel p) d (Mirrored delta) (OpSyn a)
+        result = liftUp (Rev (Op f)) (opStack k)
+    in Sequent (unrotate (unSequent result))
+
+viaRotatedApply
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {b :: SYN p N} a d delta
+   . (Promonad cc, Promonad vv, Representable p, KnownObj b, KnownCtx delta)
+  => Coexpr d delta b -> vv (V (Dn (G a :: SYN p N))) (V (Dn b)) -> Coexpr d delta (Dn (G a :: SYN p N))
+viaRotatedApply k f =
+  withMirror @p @delta $
+    let result :: Expr @(OpModel p) d (Mirrored delta) (Up (F (Rot a)))
+        result = Rev (Op f) S.-< opStack k
+    in Sequent (unrotate (unSequent result))
+
 test :: TestTree
 test =
   testGroup
     "dual model"
-    [ testProperty "a rotated function is a coexponential with reversed arguments" $ do
+    [ testProperty "right feedback threads the last wire through coinduced commands" $ do
+        let body :: (Bool, Int) -> (Int, Int)
+            body (flag, u) = (2 * u, if flag then 6 else 3)
+            feedback :: forall p. (Costrong RightTensor p) => p (Bool, Int) (Int, Int) -> p Bool Int
+            feedback = coact @RightTensor @p @(R Int)
+            Coinduced run = feedback (Coinduced @(Bool, Int) body)
+            Coinduced (KleisliFree runFree) = feedback (Coinduced @(Bool, Int) (KleisliFree body))
+        expect "functions" [12, 6] (map (feedback body) [True, False])
+        expect "plain coinduction" [12, 6] (map run [True, False])
+        expect "free coinduction" [12, 6] (map runFree [True, False])
+    , testProperty "base arrows lift on both sides without changing state" $ do
+        let f :: Int -> Int
+            f n = 2 * n
+            k :: Coexpr @(ViaFree (State Int)) 1 (Local 0 (G Int)) (G Int)
+            k = Sequent (Id (+ 1))
+            x :: Expr @(ViaForget (State Int)) 1 (Local 0 (F Int)) (F Int)
+            x = Sequent (Id (+ 1))
+            Id pureV = unSequent (f S.-$ x)
+            Id pureC = unSequent (k $- f)
+            ViaForget (State runV) = unSequent (f S.-< x)
+            ViaFree (State runC) = unSequent (k >- f)
+        expect "pure value" 6 (pureV 2)
+        expect "pure stack" 5 (pureC 2)
+        expect "shifted value" (7, 6) (runV (7, 2))
+        expect "shifted stack" (7, 5) (runC (7, 2))
+    , testProperty "cut and endpoint strengths agree on both sides" $ do
+        let viaP
+              :: forall {c} {v} {cc} {vv} (p :: Model @c @v cc vv) z a b
+               . (PositiveCut (Restricted p), Promonad vv, Promonad cc, Corepresentable p, Ob z)
+              => Restricted (Induced p) a b -> Restricted (Induced p) (z ** a) (z ** b)
+            viaP = second' @z
+            viaN
+              :: forall {c} {v} {cc} {vv} (p :: Model @c @v cc vv) y a b
+               . (NegativeCut (Restricted p), Promonad vv, Promonad cc, Representable p, Ob y)
+              => Restricted (Coinduced p) a b -> Restricted (Coinduced p) (a ** y) (b ** y)
+            viaN = first' @y
+            f :: State Int Int Int
+            f = State \(s, x) -> (s + x, s - x)
+            pos = Restricted (Induced @(KL Int) (unRestricted (ViaForget f)))
+            neg = Restricted (Coinduced @(KL Int) (unRestricted (ViaFree f)))
+            runP :: Restricted (Induced Counter) (Bool, Int) (Bool, Int) -> (Int, (Bool, Int))
+            runP (Restricted (Induced m)) = case Restricted m of ViaForget (State run) -> run (5, (True, 2))
+            runN :: Restricted (Coinduced (ViaFree (State Int))) (Int, Bool) (Int, Bool) -> (Int, (Int, Bool))
+            runN (Restricted (Coinduced m)) = case Restricted m of ViaFree (State run) -> run (5, (2, True))
+        expect "positive" (runP (second' @Bool pos)) (runP (viaP @Counter @Bool pos))
+        expect "negative" (runN (first' @Bool neg)) (runN (viaN @(ViaFree (State Int)) @Bool neg))
+    , testProperty "bind agrees with positive cut at an empty cocontext" $ do
+        let f :: State Int Int Int
+            f = State \(s, x) -> (s + x, s - x)
+            g :: State Int (Int, Int) Int
+            g = State \(s, (z, a)) -> (s * 2, z - a + s)
+            byAction :: State Int (Int, Int) Int
+            byAction = S.proc @(F Int :** F Int) @(F Int) \(z, x) -> S.do
+              a <- f S.-< x
+              g S.-< (z, a)
+            State byBind = byAction
+            ViaForget (State byCut) =
+              rmap M.rightUnitor $
+                cutP @(Restricted Counter) @Int @Int @() @Int @Int
+                  (rmap M.rightUnitorInv (ViaForget f))
+                  (ViaForget g)
+        expect "effect order and capture" (14, 15) (byBind (5, (11, 2)))
+        expect "cut" (byBind (5, (11, 2))) (byCut (5, (11, 2)))
+    , testProperty "bind carries a free input through a rotated cut" $ do
+        let f :: State Int Int Int
+            f = State \(s, n) -> (s + n, s - n)
+            action = S.runExpr @(OpModel (ViaFree (State Int)))
+              @(F (Rot Int) :** F (Rot Bool))
+              @(Up (F (Rot Int) :** F (Rot Bool)))
+              \(x, flag) -> S.do
+                y <- Rev (Op f) S.-< x
+                (y, flag)
+        case unrotate action of
+          ViaFree (State run) -> expect "state and captured input" (7, (True, 3)) (run (5, (True, 2)))
+    , testProperty "stack application agrees with opposite arrow application and rotated liftUp" $ do
+        let k :: Coexpr @(ViaFree (State Int)) 1 (Local 0 (G Int)) (G Int)
+            k = Sequent (Id (\n -> 2 * n))
+            f :: State Int Int Int
+            f = State \(s, n) -> (s + n, s - n)
+            run :: Coexpr @(ViaFree (State Int)) 1 (Local 0 (G Int)) (Dn (G Int)) -> (Int, Int)
+            run (Sequent (ViaFree (State h))) = h (5, 2)
+            direct = run (k >- f)
+        expect "update before the stack" (7, 6) direct
+        expect "opposite (-<)" direct (run (viaApply k f))
+        expect "rotated (-<)" direct (run (viaRotatedApply k f))
+        expect "rotated liftUp" direct (run (viaLiftUp k f))
+    , testProperty "rotated application shifts both endpoints of a state query" $ do
+        let k :: Coexpr @(Plain BitState) 1 (Local 0 (G Int)) (G Int)
+            k = Sequent (Id (+ 1))
+            f :: Id (Bool -> Int) (Bool -> Int)
+            f = Id (\readAt s -> 2 * readAt s)
+            run :: Coexpr @(Plain BitState) 1 (Local 0 (G Int)) (Dn (G Int)) -> [Int]
+            run h = case S.unPlain (unSequent h) of
+              Costar g -> [g (s, \flag -> if flag then 3 else 5) | s <- [True, False]]
+        expect "shifted value arrow" [7, 11] (run (k >- f))
+        expect "rotated stack arrow" [7, 11] (run (viaRotatedApply k f))
+    , testProperty "a rotated function is a coexponential with reversed arguments" $ do
         let rotateFunction :: V Function -> Int -> Bool
             rotateFunction = withSynOb @(OpModel Counter) @Difference (unRotArrow (obj @(C Difference)))
             evalRot = unRotArrow (coevalL @_ @(Rot Bool) @(Rot Int))
@@ -187,11 +322,11 @@ test =
             g :: State Int (Int, Int) Int
             g = State \(s, (z, a)) -> (s * 2, a - z)
             neg =
-              cutN @(OpModel Counter) @(Rot Int) @(Rot Int) @(Rot Int) @(Rot Bool) @(Rot Bool)
+              cutN @(Restricted (OpModel Counter)) @(Rot Int) @(Rot Int) @(Rot Int) @(Rot Bool) @(Rot Bool)
                 (rotate (ViaForget g))
                 (rotate (ViaForget f))
             pos =
-              cutP @(OpModel (ViaFree (State Int))) @(Rot Int) @(Rot Int) @(Rot Int) @(Rot Bool) @(Rot Bool)
+              cutP @(Restricted (OpModel (ViaFree (State Int)))) @(Rot Int) @(Rot Int) @(Rot Int) @(Rot Bool) @(Rot Bool)
                 (rotate (ViaFree g))
                 (rotate (ViaFree f))
         case unrotate neg of
@@ -302,8 +437,6 @@ viaMu body =
 -- Right coclosure supplies the inverse product comparison for tensoring
 -- on the right. The common output of the branches feeds the product
 -- stack while carrying the other outputs alongside it.
-type BranchOutput a b r = Single ((a :&& b) :** G (Env r))
-
 coCase
   :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p N) b (z :: SYN p s) d g r l t u i j
    . ( RightCoclosed c
@@ -311,8 +444,6 @@ coCase
      , Strong RightTensor cc
      , Profunctor p
      , Corepresentable (Arrow p s N)
-     , AsCollage (Single z) (BranchOutput a b (Union r l))
-     , AsCollage (Single z) (Open (Union g (Union r l)))
      , KnownObj a
      , KnownObj b
      , Match d a t i r
@@ -329,14 +460,11 @@ coCase (Sequent x) f h =
   withCtxOb @p @(Union r l) $
     withSynOb @p @a $
       withSynOb @p @b $
-        let (a, wa) = patternWiring @p @d @a @t @i @r
-            (b, wb) = patternWiring @p @d @b @u @j @l
-            left = rmap ((obj @(C a) M.** thin @p @(Union r l) @r) . wa) (unSequent (f a))
-            right = rmap ((obj @(C b) M.** thin @p @(Union r l) @l) . wb) (unSequent (h b))
+        let left = rmap (obj @(C a) M.** thin @p @(Union r l) @r) (boundCosequent @p @d @r @a f)
+            right = rmap (obj @(C b) M.** thin @p @(Union r l) @l) (boundCosequent @p @d @l @b h)
             dist = unOp (distRClosed @(OP (C a)) @(OP (C b)) @(OP (Env (Union r l))))
-            select :: Judgement p d (Single z) (BranchOutput a b (Union r l))
-            select = Sequent (rmap dist (pairP left right))
-        in plug select (Sequent (rmap (unmerge @p @g @(Union r l)) (first' @(Env (Union r l)) x)))
+            select = rmap dist (pairP left right)
+        in Judged (compose select (Stack (rmap (unmerge @p @g @(Union r l)) (first' @(Env (Union r l)) x))))
 
 type LogStacks = OpModel (ViaFree (Writer [Int]))
 type Reply = G (Rot Int) :: SYN LogStacks N

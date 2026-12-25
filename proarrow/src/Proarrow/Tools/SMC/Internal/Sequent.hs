@@ -1,0 +1,198 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE TypeData #-}
+
+-- | Internal module of "Proarrow.Tools.SMC": sequents, composition and cuts. It
+-- exports everything, also what the public module keeps hidden.
+module Proarrow.Tools.SMC.Internal.Sequent
+  ( Judgement (Judged, Sequent, unSequent)
+  , Arrow
+  , pattern Value
+  , pattern Command
+  , pattern Stack
+  , IsArrow (..)
+  , mapJudgement
+  , zipJudgement
+  , compose
+  , Interface (..)
+  , Single
+  , ObjectOf
+  , reindexTerm
+  , Sequent
+  , opSequent
+  , Expr
+  , Coexpr
+  , Out
+  , In
+  , Wiring
+  , plug
+  , cutPositive
+  , cutNegative
+  , connect
+  , var
+  , covar
+  ) where
+
+import Data.Kind (Type)
+import GHC.TypeNats (Nat)
+import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal.Cut (NegativeCut (cutN), PositiveCut (cutP))
+import Proarrow.Category.Monoidal.Cut qualified as Cut
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), lmap, rmap)
+import Proarrow.Profunctor.Instance.Restricted (Restricted)
+import Prelude (($), type (~))
+
+import Proarrow.Tools.SMC.Internal.Context
+import Proarrow.Tools.SMC.Internal.Syntax
+
+-- | Open ports have names. A focus sits outside that context, on the
+-- right of the inputs or the left of the outputs.
+type data Interface p s = Focused (SYN p s) (Ports p s) | Open (Ports p s)
+
+type Single a = Focused a '[]
+type ObjectOf :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s}. Interface p s -> Target v c s
+type family ObjectOf x where
+  ObjectOf (Single a) = Interp a
+  ObjectOf (Open g) = Env g
+  ObjectOf (Focused (a :: SYN p P) (x ': xs)) = Env (x ': xs) ** V a
+  ObjectOf (Focused (b :: SYN p N) (x ': xs)) = C b ** Env (x ': xs)
+
+-- | The depth supplies the next free id for either polarity.
+-- Start above all free ports. Only a binder advances the depth.
+-- Quantify the polarity just before the outputs. Otherwise the two
+-- context arguments can have the same kind and GHC considers a term
+-- a possible match for a polymorphic constant @Unit ~> b@ in ToExpr.
+type Judgement
+  :: forall {c} {v} {i} {cc} {vv}
+   . forall (p :: Model @c @v cc vv) -> Nat -> Interface p i -> forall {s}. Interface p s -> Type
+newtype Judgement p depth (g :: Interface p i) (delta :: Interface p s)
+  = Judged (Arrow p i s (ObjectOf g) (ObjectOf delta))
+
+pattern Sequent
+  :: (IsArrow (Arrow p i s))
+  => Native (Arrow p i s) (ObjectOf g) (ObjectOf delta) -> Judgement p depth (g :: Interface p i) (delta :: Interface p s)
+pattern Sequent{unSequent} <- Judged (lower -> unSequent)
+  where
+    Sequent f = Judged (inject f)
+{-# COMPLETE Sequent #-}
+
+-- | Transform the arrow without changing its polarities.
+mapJudgement
+  :: (Arrow p i s (ObjectOf g) (ObjectOf d) -> Arrow p i s (ObjectOf h) (ObjectOf e))
+  -> Judgement p depth (g :: Interface p i) (d :: Interface p s)
+  -> Judgement p depth' (h :: Interface p i) (e :: Interface p s)
+mapJudgement f (Judged x) = Judged (f x)
+
+zipJudgement
+  :: ( Arrow p i s (ObjectOf g) (ObjectOf d)
+       -> Arrow p i s (ObjectOf h) (ObjectOf e)
+       -> Arrow p i s (ObjectOf x) (ObjectOf y)
+     )
+  -> Judgement p depth (g :: Interface p i) (d :: Interface p s)
+  -> Judgement p depth (h :: Interface p i) (e :: Interface p s)
+  -> Judgement p depth (x :: Interface p i) (y :: Interface p s)
+zipJudgement f (Judged x) (Judged y) = Judged (f x y)
+
+-- | Change the indices of a judgement while preserving the exact stored
+-- arrow type. The caller is responsible for port names and freshness.
+reindexTerm
+  :: (ObjectOf g ~ ObjectOf h, ObjectOf d ~ ObjectOf e)
+  => Judgement p depth (g :: Interface p i) (d :: Interface p s)
+  -> Judgement p depth' (h :: Interface p i) (e :: Interface p s)
+reindexTerm (Judged f) = Judged f
+
+-- | A judgement with two open interfaces and no focus.
+type Sequent p d g e = Judgement p d (Open g) (Open e)
+
+-- | Exchange the inputs and outputs of a command. Mirrored ports keep
+-- their ids and rotate their formulas with 'OpSyn'.
+{-# INLINE opSequent #-}
+opSequent
+  :: forall {c} {v} {cc} {vv} {p :: Model @c @v cc vv} {g :: Context p} {d :: CoContext p} {depth}
+   . (KnownCtx g, KnownCtx d)
+  => Sequent p depth g d -> Sequent (OpModel p) depth (Mirrored d) (Mirrored g)
+opSequent (Judged (Command h)) = withMirror @p @g (withMirror @p @d (Sequent (rotate h)))
+
+-- | An expression has value inputs and one focused output.
+-- A positive output gives a value and a negative output gives a computation.
+type Expr :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv). Nat -> Context p -> SYN p s -> Type
+type Expr @p d g a = Judgement p d (Open g) (Single a)
+
+-- | A coexpression has one focused input and computation
+-- outputs. A positive input gives a command and a negative input gives a stack.
+type Coexpr :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv). Nat -> CoContext p -> SYN p s -> Type
+type Coexpr @p d delta a = Judgement p d (Single a) (Open delta)
+
+-- | A command with a focused output to the left of the named outputs.
+type Out p depth g d b = Judgement p depth (Open (g :: Context p)) (Focused (b :: SYN p N) d)
+
+-- | A command with a focused input to the right of the named inputs.
+type In p depth h e a = Judgement p depth (Focused (a :: SYN p P) h) (Open (e :: CoContext p))
+
+type Wiring p g d h e = (Merge @p h g, Unmerge @p e d)
+
+-- | Compose at a common interface, including a single shared focus.
+{-# INLINE plug #-}
+plug
+  :: forall {p} {i} {j} {o} {depth} {g :: Interface p i} {x :: Interface p j} {d :: Interface p o}
+   . (Profunctor p) => Judgement p depth g x -> Judgement p depth x d -> Judgement p depth g d
+plug (Judged f) (Judged k) = Judged (compose f k)
+
+{-# INLINE cutPositive #-}
+cutPositive
+  :: forall {v} {c} (p :: Model c v) depth g d h e a
+   . (PositiveCut (Restricted p), Wiring p g d h e, KnownObj a)
+  => Out p depth g d (Up a) -> In p depth h e a -> Sequent p depth (Union h g) (Union e d)
+cutPositive =
+  withSynOb @p @a
+    ( connect @p @g @d @h @e @a @(Up a)
+        (cutP @(Restricted p) @(V a) @(Env g) @(Env d) @(Env h) @(Env e))
+    )
+
+{-# INLINE cutNegative #-}
+cutNegative
+  :: forall {v} {c} (p :: Model c v) depth g d h e b
+   . (NegativeCut (Restricted p), Wiring p g d h e, KnownObj b)
+  => Out p depth g d b -> In p depth h e (Dn b) -> Sequent p depth (Union h g) (Union e d)
+cutNegative =
+  withSynOb @p @b
+    ( connect @p @g @d @h @e @(Dn b) @b
+        (cutN @(Restricted p) @(C b) @(Env g) @(Env d) @(Env h) @(Env e))
+    )
+
+{-# INLINE connect #-}
+connect
+  :: forall {i} {j} {v :: CAT i} {c :: CAT j} (p :: Model c v) (g :: Context p) (d :: CoContext p) h e a b depth
+   . (Wiring p g d h e, Profunctor (Restricted p), Monoidal i, Monoidal j)
+  => ( (Ob (Env g), Ob (Env h), Ob (Env d), Ob (Env e))
+       => Restricted p (Env g) (C b ** Env d)
+       -> Restricted p (Env h ** V a) (Env e)
+       -> Restricted p (Env h ** Env g) (Env e ** Env d)
+     )
+  -> Out p depth g d b
+  -> In p depth h e a
+  -> Sequent p depth (Union h g) (Union e d)
+connect cutHere (Judged (Command f)) (Judged (Command k)) =
+  withCtxOb @p @g $
+    withCtxOb @p @h $
+      withCtxOb @p @d $
+        withCtxOb @p @e $
+          Sequent
+            ( dimap
+                (merge @p @h @g)
+                (unmerge @p @e @d)
+                (cutHere (ctxCase @p @d (rmap rightUnitorInv f \\ f) f) (ctxCase @p @h (lmap leftUnitor k \\ k) k))
+            )
+
+-- | The positive identity. Return the input at the focus.
+{-# INLINE var #-}
+var
+  :: forall n {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {depth} (a :: SYN p P)
+   . (PositiveCut (Restricted p), Ob (V a)) => Expr @p depth (Local n a) (Up a)
+var = Sequent (Cut.var @(Restricted p) @(V a))
+
+-- | The negative identity. Resume the suspended input at the focus.
+{-# INLINE covar #-}
+covar
+  :: forall n {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {depth} (b :: SYN p N)
+   . (NegativeCut (Restricted p), Ob (C b)) => Coexpr @p depth (Local n b) (Dn b)
+covar = Sequent (Cut.covar @(Restricted p) @(C b))

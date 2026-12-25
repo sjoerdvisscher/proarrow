@@ -175,13 +175,13 @@ type DOut = SUB (E (J :+: J)) :: StrongSub Bit
 
 -- Empty residual contexts. Exercise both SMC cuts through Plain.
 pos :: forall a x w. (Profunctor a, Profunctor x, Ob w) => Q x (Q %% a) -> Q a w -> Q x w
-pos f g = case cutP @(ModelAt Bit) @a @x @Unit @Unit @w
+pos f g = case cutP @(Restricted (ModelAt Bit)) @a @x @Unit @Unit @w
   (Restricted (Plain (rmap rightUnitorInv f)))
   (Restricted (Plain (lmap leftUnitor g))) of
   Restricted (Plain h) -> dimap leftUnitorInv rightUnitor h
 
 neg :: forall b x w. (Ob b, Profunctor x, Ob w) => Q x b -> Q (Q % b) w -> Q x w
-neg f g = case cutN @(ModelAt Bit) @b @x @Unit @Unit @w
+neg f g = case cutN @(Restricted (ModelAt Bit)) @b @x @Unit @Unit @w
   (Restricted (Plain (rmap rightUnitorInv f)))
   (Restricted (Plain (lmap leftUnitor g))) of
   Restricted (Plain h) -> dimap leftUnitorInv rightUnitor h

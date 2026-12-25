@@ -18,10 +18,10 @@ import Proarrow.Category.Instance.IntConstruction qualified as Int (INT (I))
 import Proarrow.Category.Instance.OpenHypergraph qualified as HG
 import Proarrow.Category.Monoidal (MonoidalProfunctor ((**)), Unit, swap, type (**))
 import Proarrow.Category.Monoidal.Closed (type (~~>))
-import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Category.Monoidal.Hypergraph (cap)
 import Proarrow.Core (CategoryOf (..), Promonad ((.)), obj)
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
+import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Testing (check, expect)
 import Proarrow.Tools.HypergraphRewrite qualified as R
@@ -36,11 +36,12 @@ import Proarrow.Tools.SMC
   , dup
   , lam
   , toSMC
+  , unit
   , (!)
-  , (-<)
+  , (-$)
   , type F
   )
-import Proarrow.Tools.SMC qualified as SMC (lift, liftExpr, toExpr, (>>), (>>=))
+import Proarrow.Tools.SMC qualified as SMC (liftExpr, (>>), (>>=))
 
 data Agent = Gamma | Delta | Epsilon
   deriving (Eq, Ord, Show)
@@ -175,8 +176,8 @@ openPackage :: Value ~> Function
 openPackage = Int $
   toSMC @(F Wire :** F Wire) @(F Wire) \(package, argument) -> SMC.do
     ((principal, result), input) <- SMC.liftExpr @(F Wire :** F Wire :** F Wire) @I gamma ()
-    joinWires -< (package, principal)
-    joinWires -< (argument, input)
+    joinWires -$ (package, principal)
+    joinWires -$ (argument, input)
     result
 
 -- SMC requests concrete agents on package wires. The example checks their
@@ -199,23 +200,23 @@ toNet term = case toSMC @a @b term of
 
 duplicateNet :: Routing
 duplicateNet = toNet @(F Value :** F Value) @(F Value :** F Value) \(x, y) -> SMC.do
-  f <- SMC.toExpr @(Plain Pole) identityPackage
-  ((openPackage -< f) ! x, (openPackage -< f) ! y)
+  f <- identityPackage -$ unit
+  ((openPackage -$ f) ! x, (openPackage -$ f) ! y)
 
 tripleNet :: (HG.Wires HG.W3 :: Net) ~> HG.Wires HG.W3
 tripleNet = toNet @((F Value :** F Value) :** F Value) @((F Value :** F Value) :** F Value) \(x, y, z) -> SMC.do
-  f <- SMC.toExpr @(Plain Pole) identityPackage
-  ((openPackage -< f) ! x, (openPackage -< f) ! y, (openPackage -< f) ! z)
+  f <- identityPackage -$ unit
+  ((openPackage -$ f) ! x, (openPackage -$ f) ! y, (openPackage -$ f) ! z)
 
 copyDiscardNet :: Wire ~> Wire
 copyDiscardNet = toNet @(F Value) @(F Value) \x -> SMC.do
-  f <- SMC.toExpr @(Plain Pole) identityPackage
+  f <- identityPackage -$ unit
   (keep, _) <- dup f
-  (openPackage -< keep) ! x
+  (openPackage -$ keep) ! x
 
 discardNet :: (Unit :: Net) ~> Unit
 discardNet = toNet @I @I \() -> SMC.do
-  SMC.toExpr @(Plain Pole) identityPackage
+  identityPackage -$ unit
   ()
 
 captureRouting :: Routing
@@ -227,7 +228,7 @@ composeRouting = toNet @(FunctionSyntax :** FunctionSyntax) @FunctionSyntax \(f,
   lam (\x -> f ! (g ! x))
 
 type ClosureSyntax = FunctionSyntax :-> F Value
-type Closure = V @(Plain Pole) ClosureSyntax
+type Closure = V @(Plain Id) ClosureSyntax
 
 -- The root principal is the package wire. The three leaves carry the
 -- callback's argument, the closure's result, and the callback's reply.
@@ -243,8 +244,8 @@ packCapture = Int $
   toSMC @(F Wire :** F Wire) @(F Wire :** F Wire) \(argument, result) -> SMC.do
     (principal, argumentPort, resultPort, reply) <-
       SMC.liftExpr @(F Wire :** F Wire :** F Wire :** F Wire) @I (packageTree gamma) ()
-    joinWires -< (argument, argumentPort)
-    joinWires -< (result, resultPort)
+    joinWires -$ (argument, argumentPort)
+    joinWires -$ (result, resultPort)
     (reply, principal)
 
 openCapture :: Value ~> Closure
@@ -252,8 +253,8 @@ openCapture = Int $
   toSMC @(F Wire :** F Wire) @(F Wire :** F Wire) \(package, reply) -> SMC.do
     (principal, argument, result, replyPort) <-
       SMC.liftExpr @(F Wire :** F Wire :** F Wire :** F Wire) @I (packageTree ((wire ** swap @Net @Wire @Wire) . gamma)) ()
-    joinWires -< (package, principal)
-    joinWires -< (reply, replyPort)
+    joinWires -$ (package, principal)
+    joinWires -$ (reply, replyPort)
     (argument, result)
 
 -- With the same inputs x, g, and h, the unpackaged version would be:
@@ -274,12 +275,12 @@ sharedApplication =
     packCapture
       . toSMC @(F Value) @ClosureSyntax (\x -> lam (\f -> f ! (identityFunction ! x)))
   where
-    identityFunction = SMC.lift @(F Function :: POS (INT Net)) openPackage identityPackage
+    identityFunction = SMC.liftExpr @(F Function :: POS (INT Net)) openPackage identityPackage
 
 useCaptureTwice :: (Value ~> Value) -> (HG.Wires HG.W3 :: Net) ~> HG.Wires HG.W4
 useCaptureTwice package = toNet @((F Value :** FunctionSyntax) :** FunctionSyntax) @(F Value :** F Value) \(x, g, h) -> SMC.do
-  f <- package -< x
-  ((openCapture -< f) ! g, (openCapture -< f) ! h)
+  f <- package -$ x
+  ((openCapture -$ f) ! g, (openCapture -$ f) ! h)
 
 test :: TestTree
 test =
