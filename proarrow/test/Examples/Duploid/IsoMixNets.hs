@@ -21,7 +21,7 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), tripleNeg)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Core (Ob, Promonad (..))
 import Proarrow.Testing (check)
-import Proarrow.Tools.SMC (Receiver, SYN ((:**)), cont, toSMC, (|>), type F)
+import Proarrow.Tools.SMC (Receiver, SYN ((:**)), cont, cut, toSMC, type F)
 import Proarrow.Tools.SMC qualified as SMC
 import Proarrow.Tools.SMC.Examples (combineDualT)
 import Test.Tasty (TestTree, testGroup)
@@ -382,8 +382,8 @@ test =
             crossed = toSMC @(Receiver (F X) :** F X) @(Receiver (Receiver (F X) :** F X)) \(k, x) ->
               SMC.thunk
                 ( cont \(h, y) -> SMC.do
-                    x |> SMC.force h
-                    y |> SMC.force k
+                    cut (SMC.force h) x
+                    cut (SMC.force k) y
                 )
             block = T (D A) A
         check "extrusion" (direct hidden == direct separated)

@@ -12,6 +12,7 @@ import Data.Bool (bool)
 import Data.Type.Nat (Nat (..), Nat2, Nat3)
 import Data.Vec.Lazy (Vec (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Props.SMC.Dual qualified as Dual
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, mappend, mempty, (**), (.))
@@ -189,7 +190,8 @@ test :: TestTree
 test =
   testGroup
     "SMC"
-    [ testProperty "explicit unit binds run in written order" $ do
+    [ Dual.test
+    , testProperty "explicit unit binds run in written order" $ do
         let run = SMC.toSMC @(SMC.Thunk I :** SMC.Thunk I :** Dn SMC.Bottom) @(Dn (SMC.Bottom :: SMC.NEG (CPS Int))) \(m, n, k) -> SMC.thunk SMC.do
               () <- SMC.force m
               () <- SMC.force n
@@ -259,7 +261,7 @@ test =
             stored = Sequent (Id (Cps (\n k1 -> k1 (n + 1))))
             reply :: SMC.Expr @(Plain Pole) 1 '[] (SMC.CoNeg (Up (F (C Int :: CPS Int))))
             reply = Sequent (Id (Cps (\() n -> 2 * n)))
-            command :: SMC.Command @(Plain Pole) 1 (SMC.Local 0 (F (C Int :: CPS Int)))
+            command :: SMC.Expr @(Plain Pole) 1 (SMC.Local 0 (F (C Int :: CPS Int))) SMC.Bottom
             command = SMC.cutN (SMC.force stored) reply
         case command of
           Sequent f -> expect "stored wire" (2 * (x + 1)) (unCps (index (SMC.unPlain f)) x ())

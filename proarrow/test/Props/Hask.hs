@@ -89,29 +89,29 @@ test =
             testEq "strength" "cutWithN" (unCostar (unCoinduced carried)) "expected" expected
         , testProperty "negative then positive associates with residual ports" do
             f <- genNamed @(BitState Bool (Bool, Bool)) "f"
-            g <- genNamed @(BitState (Bool -> Bool, Bool) (Bool, (Bool, Bool))) "g"
+            g <- genNamed @(BitState (Bool, Bool -> Bool) ((Bool, Bool), Bool)) "g"
             h <- genNamed @(BitState (Bool, Bool) Bool) "h"
-            let fg = rmap associatorInv (cutWithN f g)
-                gh = lmap associatorInv (cutWithP g h)
+            let fg = rmap associator (cutWithN f g)
+                gh = lmap associator (cutWithP g h)
             testEq
               "mixed cut"
               "(f N g) P h"
               (cutWithP fg h)
               "f N (g P h)"
-              (dimap associator associatorInv (cutWithN f gh))
+              (dimap associatorInv associator (cutWithN f gh))
         , testProperty "positive then negative can change which state is read" do
-            let flipBit :: BitState () ((), (Bool, ()))
-                flipBit = Costar \(s, ()) -> ((), (not s, ()))
-                readBit :: BitState ((), ()) ((), Bool)
-                readBit = Costar \(s, _) -> ((), s)
-                reset :: BitState (Bool -> Bool, ()) Bool
-                reset = Costar \(_, (k, ())) -> k False
-                fg = rmap associatorInv (cutWithP flipBit readBit)
-                gh = lmap associatorInv (cutWithN readBit reset)
-                left = unCostar (cutWithN fg reset) (False, (((), ()), ()))
-                right = unCostar (cutWithP flipBit gh) (False, ((), ((), ())))
-            check "reset before flip" (snd left)
-            check "reset after flip" (not (snd (snd right)))
+            let flipBit :: BitState () ((Bool, ()), ())
+                flipBit = Costar \(s, ()) -> ((not s, ()), ())
+                readBit :: BitState ((), ()) (Bool, ())
+                readBit = Costar \(s, _) -> (s, ())
+                reset :: BitState ((), Bool -> Bool) Bool
+                reset = Costar \(_, ((), k)) -> k False
+                fg = rmap associator (cutWithP flipBit readBit)
+                gh = lmap associator (cutWithN readBit reset)
+                left = unCostar (cutWithN fg reset) (False, ((), ((), ())))
+                right = unCostar (cutWithP flipBit gh) (False, (((), ()), ()))
+            check "reset before flip" (fst left)
+            check "reset after flip" (not (fst (fst right)))
         ]
     , testCorepresentable @(Costar (Prelude Maybe) :: Type +-> Type) (\r -> r)
     ]

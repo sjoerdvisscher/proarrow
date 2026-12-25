@@ -13,7 +13,7 @@ import Data.List.NonEmpty qualified as P
 import Prelude qualified as P
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), first, leftUnitorInvWith)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive, DistributiveProfunctor)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), nil, unCoprod, (++))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -26,7 +26,9 @@ class (Monoidal j, Monoidal k, Functor f) => Applicative (f :: j -> k) where
   pure :: Unit ~> a -> Unit ~> f a
   liftA2 :: (Ob a, Ob b) => (a ** b ~> c) -> f a ** f b ~> f c
 
-ap :: forall {j} {k} f a b. (Applicative (f :: j -> k), Closed j, Closed k, Ob a, Ob b) => f (a ~~> b) ~> f a ~~> f b
+ap
+  :: forall {j} {k} f a b
+   . (Applicative (f :: j -> k), RightClosed j, RightClosed k, Ob a, Ob b) => f (a ~~> b) ~> f a ~~> f b
 ap =
   withObExp @j @a @b $
     withObF @f @(a ~~> b) $

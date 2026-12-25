@@ -36,7 +36,7 @@ import Prelude hiding (Monoid (..), curry, id, (**), (.))
 import Proarrow.Category.Instance.Free (All)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -389,7 +389,12 @@ instance DecidableIso SVG where
 
 -- | The exponential is the *-autonomous one, @'Dual' (a '**' 'Dual' b)@, so curried wires show as
 -- duals.
-instance Closed SVG where
+instance LeftClosed SVG where
+  withObExpL @a @b r = withObExp @SVG @a @b r
+  curryL @a @b = curryLViaSwap @SVG @a @b
+  applyL @a @b = applyLViaSwap @SVG @a @b
+
+instance RightClosed SVG where
   type a ~~> b = ExpSA a b
   withObExp @a @b r = withObDual @SVG @b $ withOb2 @SVG @a @(Dual b) $ withObDual @SVG @(a ** Dual b) r
   curry @a @b @c = currySA @a @b @c

@@ -8,13 +8,14 @@ import Prelude (($), type (~))
 
 import Proarrow.Category.Instance.Kleisli (KLEISLI (KL))
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Strength (Costrong, PremonoidalProfunctor, trace)
-import Proarrow.Core (CAT, Promonad (..), type (+->))
+import Proarrow.Core (CAT, Promonad (..), arr, type (+->))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
-import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Induced (Induced (..))
 import Proarrow.Profunctor.Instance.Restricted (OnV (..), Restricted (..))
+import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 
 import Proarrow.Tools.SMC.Internal.Context
 import Proarrow.Tools.SMC.Internal.Pattern
@@ -25,17 +26,18 @@ infixl 8 !
 
 -- | Abstract a value pattern in the closed value category of 'runExpr',
 -- 'proc' or 'toSMC'. For example, @lam \@(F Bool) (x,)@ captures @x@.
--- To return a suspended computation, use 'thunk' in the body and
--- 'force' on the result of '(!)'.
+-- Abstraction is pure. '(!)' runs the value endpoint effects of the body
+-- after evaluating the function and argument. Use 'thunk' and 'force' for
+-- a computation across the shift adjunction.
 {-# INLINE lam #-}
 lam
   :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b d r t body h
-   . (Closed v, vv ~ Id, KnownCtx r, KnownObj a, Match d a t h r, ToExpr body (Next d t) h b)
+   . (RightClosed v, Promonad vv, Representable vv, KnownCtx r, KnownObj a, Match d a t h r, ToExpr body (Next d t) h b)
   => (t -> body) -> Expr d r (a :-> b)
 lam k =
   withCtxOb @p @r $
     withSynOb @p @a $
-      Sequent (Id (curry @v @(Env r) @(V a) (unId (boundExpr @p @d @r @a @b @t @h k))))
+      Sequent (arr (curry @v @(Env r) @(V a) (index (boundExpr @p @d @r @a @b @t @h k))))
 
 -- | Trace a computation in the induced promonad. The body receives the feedback value
 -- through a pattern and returns it alongside the result.
@@ -75,7 +77,7 @@ class Apply p f x r | f -> p where
   (!) :: f -> x -> r
 
 type Application (p :: Model @c @v cc vv) a b g h x e =
-  ( Closed v
+  ( RightClosed v
   , PremonoidalProfunctor vv
   , KnownObj a
   , KnownObj b
@@ -84,11 +86,17 @@ type Application (p :: Model @c @v cc vv) a b g h x e =
   )
 
 instance
-  (Application (p :: Model @c @v cc vv) a b g h x e, r ~ Expr d (Union g h) b)
+  (Promonad vv, Representable vv, Application (p :: Model @c @v cc vv) a b g h x e, r ~ Expr d (Union g h) b)
   => Apply p (Expr d (g :: Context (p :: Model @c @v cc vv)) (a :-> b :: SYN (p :: Model @c @v cc vv) P)) x r
   where
   {-# INLINE (!) #-}
-  (!) = applyTerm @a @b @e
+  f ! x =
+    withSynOb @p @a $
+      withSynOb @p @b $
+        withObRep @vv @(V b) $
+          let eval = tabulate @vv @(V b) (apply @v @(V a) @(vv % V b))
+              arg = reindexTerm (toExpr @p @x @e @h @a x) :: Expr d h a
+          in Sequent (eval . unSequent (f ** arg))
 
 instance
   ( Application (p :: Model @c @v cc vv) a b g h x e
@@ -98,16 +106,8 @@ instance
   => Apply p (Expr d (g :: Context (p :: Model @c @v cc vv)) (F f :: SYN (p :: Model @c @v cc vv) P)) x r
   where
   {-# INLINE (!) #-}
-  (!) = applyTerm @a @b @e
-
-{-# INLINE applyTerm #-}
-applyTerm
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b e d g h f x
-   . (Application p a b g h x e, V f ~ (V a ~~> V b))
-  => Expr d g f -> x -> Expr d (Union g h) b
-applyTerm f x =
-  withSynOb @p @a $
-    withSynOb @p @b $
-      let arg :: Expr d h a
-          arg = reindexTerm (toExpr @p @x @e @h @a x)
-      in liftExpr @b (apply @v @(V a) @(V b)) (f ** arg)
+  f ! x =
+    withSynOb @p @a $
+      withSynOb @p @b $
+        let arg = reindexTerm (toExpr @p @x @e @h @a x) :: Expr d h a
+        in liftExpr @b (apply @v @(V a) @(V b)) (f ** arg)

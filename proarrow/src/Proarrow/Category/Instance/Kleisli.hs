@@ -31,7 +31,7 @@ import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), DistributiveProfunctor)
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..))
 import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor (..))
-import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
+import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core
   ( CAT
@@ -47,7 +47,7 @@ import Proarrow.Core
   )
 import Proarrow.Core qualified as P
 import Proarrow.Functor (FunctorForRep (..))
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), pairP)
 import Proarrow.Limit.Terminal (HasTerminalObject (..), Semicartesian (..))
 import Proarrow.Monoid (CocommutativeComonoid, CommutativeMonoid, Comonoid (..), Monoid (..))
 import Proarrow.Object (tgt, pattern Obj, type Obj)
@@ -100,7 +100,7 @@ instance (HasBinaryProducts k, Comonad p) => HasBinaryProducts (KLEISLI (p :: k 
   withObProd @(KL a) @(KL b) r = withObProd @k @a @b r
   fst @(KL a) @(KL b) = arr (fst @_ @a @b)
   snd @(KL a) @(KL b) = arr (snd @_ @a @b)
-  Kleisli f &&& Kleisli g = Kleisli (cotabulate (coindex f &&& coindex g)) \\ f
+  Kleisli f &&& Kleisli g = Kleisli (pairP f g)
 
 -- | Dually, both arrows transpose to maps into @p % c@.
 -- Copair them in the base category and transpose back.
@@ -109,7 +109,7 @@ instance (HasBinaryCoproducts k, Monad p) => HasBinaryCoproducts (KLEISLI (p :: 
   withObCoprod @(KL a) @(KL b) r = withObCoprod @k @a @b r
   lft @(KL a) @(KL b) = arr (lft @_ @a @b)
   rgt @(KL a) @(KL b) = arr (rgt @_ @a @b)
-  Kleisli f ||| Kleisli g = Kleisli (tabulate (index f ||| index g)) \\ f
+  Kleisli f ||| Kleisli g = Kleisli (copairP f g)
 
 -- | Carry a pure wire to the left of a Kleisli computation.
 -- @Act (FreydLeft p) x (KL a) = KL (x ** a)@. Only the base category

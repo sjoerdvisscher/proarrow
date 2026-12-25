@@ -8,10 +8,10 @@ import Data.Kind (Constraint)
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.Strength (PremonoidalProfunctor (..), Strong, second')
-import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
+import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (Profunctor (..), Promonad (..), obj)
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), pairP)
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Representable (Representable (..))
@@ -37,47 +37,63 @@ with
 with (Sequent x) (Sequent y) =
   let l = lmap (thin @p @(Union g h) @g) x
       r = lmap (thin @p @(Union g h) @h) y
-  in Sequent (cotabulate (coindex l &&& coindex r) \\ l)
+  in Sequent (pairP l r)
 
--- | First projection in the value category.
+-- | Choose a stack by coproduct. Only destinations absent from a
+-- branch need a monoid. The selected branch supplies the shared outputs.
+{-# INLINE copair #-}
+copair
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: CoContext p) h
+   . ( Representable (Arrow p s N)
+     , HasBinaryCoproducts (Target v c s)
+     , Thin (Union g h) g
+     , Thin (Union g h) h
+     )
+  => Coexpr d g a -> Coexpr d h b -> Coexpr d (Union g h) (a :|| b)
+copair (Sequent x) (Sequent y) =
+  let l = rmap (thin @p @(Union g h) @g) x
+      r = rmap (thin @p @(Union g h) @h) y
+  in Sequent (copairP l r)
+
+-- | First projection in the selected category.
 {-# INLINE exl #-}
 exl
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b d (g :: Context p)
-   . (Profunctor vv, HasBinaryProducts v, KnownObj a, KnownObj b)
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryProducts (Target v c s), KnownObj a, KnownObj b)
   => Expr d g (a :&& b) -> Expr d g a
-exl (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (fst @v @(V a) @(V b)) x)
+exl (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (fst @_ @(Interp a) @(Interp b)) x)
 
--- | Second projection in the value category.
+-- | Second projection in the selected category.
 {-# INLINE exr #-}
 exr
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b d (g :: Context p)
-   . (Profunctor vv, HasBinaryProducts v, KnownObj a, KnownObj b)
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryProducts (Target v c s), KnownObj a, KnownObj b)
   => Expr d g (a :&& b) -> Expr d g b
-exr (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (snd @v @(V a) @(V b)) x)
+exr (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (snd @_ @(Interp a) @(Interp b)) x)
 
--- | Map a value to the terminal object.
+-- | Map a result to the terminal object.
 {-# INLINE absorb #-}
 absorb
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) d (g :: Context p)
-   . (Profunctor vv, HasTerminalObject v, KnownObj a)
-  => Expr d g a -> Expr d g (Top :: SYN p P)
-absorb (Sequent x) = withSynOb @p @a $ Sequent (rmap (terminate @v @(V a)) x)
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasTerminalObject (Target v c s), KnownObj a)
+  => Expr d g a -> Expr d g (Top :: SYN p s)
+absorb (Sequent x) = withSynOb @p @a $ Sequent (rmap (terminate @_ @(Interp a)) x)
 
--- | Left injection in the value category.
+-- | Left injection in the selected category.
 {-# INLINE inl #-}
 inl
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b d (g :: Context p)
-   . (Profunctor vv, HasBinaryCoproducts v, KnownObj a, KnownObj b)
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryCoproducts (Target v c s), KnownObj a, KnownObj b)
   => Expr d g a -> Expr d g (a :|| b)
-inl (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (lft @v @(V a) @(V b)) x)
+inl (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (lft @_ @(Interp a) @(Interp b)) x)
 
--- | Right injection in the value category.
+-- | Right injection in the selected category.
 {-# INLINE inr #-}
 inr
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) b d (g :: Context p)
-   . (Profunctor vv, HasBinaryCoproducts v, KnownObj a, KnownObj b)
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryCoproducts (Target v c s), KnownObj a, KnownObj b)
   => Expr d g b -> Expr d g (a :|| b)
-inr (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (rgt @v @(V a) @(V b)) x)
+inr (Sequent x) = withSynOb @p @a $ withSynOb @p @b $ Sequent (rmap (rgt @_ @(Interp a) @(Interp b)) x)
 
 -- | A sum written as syntax or embedded by 'F'.
 type Sum :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv}. SYN p P -> SYN p P -> SYN p P -> Constraint
@@ -117,7 +133,7 @@ caseOf (Sequent x) f h =
       withSynOb @p @b $
         let left = lmap (thin @p @(Union r l) @r M.** obj @(V a)) (boundExpr @p @d @r @a @out @t @i f)
             right = lmap (thin @p @(Union r l) @l M.** obj @(V b)) (boundExpr @p @d @l @b @out @u @j h)
-            branches = tabulate (index left ||| index right) \\ left
+            branches = copairP left right
             select = lmap (distL @v @(Env (Union r l)) @(V a) @(V b)) branches
         in Sequent (mergeInputs @p @(Union r l) @g (substitute @p @s (second' @(Env (Union r l)) x) select))
 
@@ -132,10 +148,10 @@ ifThenElse = caseOf @a @b @out @d @g @r @l @t @f @u @h @i @j @z
 -- | Eliminate the initial object alongside the remaining inputs.
 {-# INLINE absurd #-}
 absurd
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) (b :: SYN p P) d (g :: Context p) h
-   . (PremonoidalProfunctor vv, Distributive v, KnownObj a, KnownObj b, Merge g h)
-  => Expr d g a -> Expr d h (Zero :: SYN p P) -> Expr d (Union g h) b
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) (b :: SYN p s) d (g :: Context p) h
+   . (M.Monoidal v, PremonoidalProfunctor (Arrow p P s), Distributive (Target v c s), KnownObj a, KnownObj b, Merge g h)
+  => Expr d g a -> Expr d h (Zero :: SYN p s) -> Expr d (Union g h) b
 absurd (Sequent x) (Sequent z) =
   withSynOb @p @a $
     withSynOb @p @b $
-      Sequent (rmap (initiate @v @(V b) . absorbL @v @(V a)) (mergeInputs @p @g @h (premon x z)))
+      Sequent (rmap (initiate @_ @(Interp b) . absorbL @_ @(Interp a)) (mergeInputs @p @g @h (premon x z)))

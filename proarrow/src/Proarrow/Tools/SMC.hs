@@ -25,9 +25,10 @@
 -- Types are 'POS' expressions, interpreted in the target category by 'V'. Their tensor is a
 -- constructor, so patterns can determine its shape without inverting the target's @**@ type family.
 --
--- Patterns use 'Next' to assign consecutive ids
--- to variables from left to right. In @(x, (), (y, z))@ at depth 0,
--- the variables have ids 0, 1 and 2. A context lists them by descending id.
+-- Patterns allocate consecutive ids from left to right for inputs and
+-- right to left for outputs. At depth 0, the input pattern @(x, (), (y, z))@
+-- gives @x@ id 0, @y@ id 1 and @z@ id 2. Both contexts list ids in
+-- descending order. 'Env' puts the newest input last and newest output first.
 -- Merging compares ids, so it only reduces where the depths are known, which is
 -- the case for terms built directly inside 'runExpr'. A reusable piece is compiled on its own with
 -- 'toSMC' and used with '(-<)' or 'liftExpr'; a piece without inputs takes 'unit'. 'runExpr' starts again at depth 0, so it
@@ -117,15 +118,18 @@ module Proarrow.Tools.SMC
     -- ** Call-by-push-value terms
     -- $cbpv
   , Model
+  , OpModel
   , Judgement
   , Interface (..)
   , Single
   , Sequent
+  , opSequent
   , In
   , Out
   , Expr
   , Coexpr
   , mu
+  , (|>)
   , (<|)
   , Plain
   , Values
@@ -177,11 +181,8 @@ module Proarrow.Tools.SMC
   , doubleNegInvV
   , doubleNegC
   , doubleNegInvC
-  , Consumer
-  , Command
   , cont
   , cut
-  , (|>)
 
     -- ** Isomix categories
   , mix
@@ -204,6 +205,7 @@ module Proarrow.Tools.SMC
     -- * Additives
     -- $additives
   , with
+  , copair
   , exl
   , exr
   , absorb
@@ -217,6 +219,9 @@ module Proarrow.Tools.SMC
     -- * Contexts
   , Context
   , CoContext
+  , OpSyn
+  , withOpSyn
+  , Mirrored
   , Ctx
   , Wires
   , Atoms
@@ -259,7 +264,7 @@ import Proarrow.Profunctor.Instance.Restricted
   )
 import Proarrow.Tools.SMC.Internal.Additive
 import Proarrow.Tools.SMC.Internal.Closed
-import Proarrow.Tools.SMC.Internal.Collage ((<|))
+import Proarrow.Tools.SMC.Internal.Collage ((<|), (|>))
 import Proarrow.Tools.SMC.Internal.Context
 import Proarrow.Tools.SMC.Internal.Dialogue
 import Proarrow.Tools.SMC.Internal.Do
@@ -282,7 +287,11 @@ import Proarrow.Tools.SMC.Internal.Term
 -- and a computation context of outputs. The focused formula can have
 -- either polarity. A 'Coexpr' with a negative input is a stack.
 --
--- 'mu' binds a stack pattern. Use @k <| m@ to connect the stack to
+-- 'opSequent' exchanges the inputs and outputs of a command. 'OpModel'
+-- reverses both endpoint promonads, so effects on values become effects
+-- on stacks and vice versa. 'Mirrored' keeps the port ids and applies 'OpSyn' to each formula.
+--
+-- 'mu' binds a stack pattern. Use @m |> k@ or @k <| m@ to connect the stack to
 -- a computation. Both sides can be tuples. For example, exchange
 -- the two outputs of a stored par @p@ with
 --
@@ -470,9 +479,9 @@ import Proarrow.Tools.SMC.Internal.Term
 -- categories it is a wire with no end on the boundary.
 
 -- $inout
--- A 'Consumer' of @a@ is a computation at @'Neg' a@. Use 'cont' to bind
--- its input and produce a 'Command' at 'Bottom'. Supply the input with
--- @cut k x@ or @x |> k@. Use @thunk k@ to pass the consumer as a value
+-- A consumer of @a@ is a computation at @'Neg' a@. Use 'cont' to bind
+-- its input and produce a command at 'Bottom'. Supply the input with
+-- @cut k x@. Use @thunk k@ to pass the consumer as a value
 -- and @force@ to resume it.
 --
 -- 'POS' and 'NEG' specialise the 'SYN' grammar.
@@ -496,9 +505,10 @@ import Proarrow.Tools.SMC.Internal.Term
 -- a computation into a value at @'Dn' b@. A negative formula
 -- can describe several outputs, as in @'Neg' a ':##' 'Up' b@.
 --
--- For any @p@ with a 'Proarrow.Category.Monoidal.Chirality.Chirality'
--- instance, 'Neg' and 'CoNeg' use its chosen negation equivalence, while
--- 'Up' and 'Dn' use the shift adjunction itself. The two categories may
+-- For a model @p@, 'Neg' and 'CoNeg' use the negation equivalence of
+-- 'Proarrow.Category.Monoidal.Chirality.Chirality' on @Restricted p@.
+-- At @Plain q@ this is the negation of @q@. The shifts 'Up' and 'Dn'
+-- use @p@ directly, before restriction. The two categories may
 -- coincide. 'lamC' moves an input @a@ to the first output,
 -- giving @'Neg' a ':##' b@. 'applyC' supplies the input and leaves @b@.
 -- When @b@ is 'Bottom', the right unitor identifies @'Neg' a ':##' 'Bottom'@
@@ -544,11 +554,22 @@ import Proarrow.Tools.SMC.Internal.Term
 -- variable that several alternatives use is not copied. One that an alternative does not use is
 -- discarded there.
 --
--- 'inl', 'inr', 'absorb', 'exl' and 'exr' map the result of a value
--- arrow. 'absurd' pairs its arguments with 'Proarrow.Category.Monoidal.Strength.premon'.
+-- 'inl', 'inr', 'absorb', 'exl' and 'exr' map the result of an expression
+-- at either polarity. 'absurd' pairs two expressions of the same polarity
+-- with 'Proarrow.Category.Monoidal.Strength.premon'.
 -- 'with' pairs alternatives by corepresenting their arrows. The product
 -- is in the value category for positive formulas and the computation
 -- category for negative formulas.
+--
+-- Dually, 'copair' combines two coexpressions using representability.
+-- The input determines which branch runs. Each unused output receives
+-- its monoid unit. An output used in both branches needs no monoid.
+--
+-- > route :: Either [Int] [Bool] -> ([Int], [Bool])
+-- > route = unId $ runCoexpr @(Plain (->)) @(G [Int] :|| G [Bool]) @(G [Int] :** G [Bool]) \(xs, ys) -> copair xs ys
+--
+-- @route (Left [3])@ returns @([3], [])@. To select the left branch
+-- of a stack @k@ accepting this coproduct, use @liftCoexpr \@(G [Int]) Left k@.
 --
 -- 'caseOf' carries the captured context past the scrutinee by strength,
 -- then distributes it over the sum. The two branch arrows must be

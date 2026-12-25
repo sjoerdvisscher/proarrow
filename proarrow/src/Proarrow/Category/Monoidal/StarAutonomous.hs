@@ -27,7 +27,7 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (Closed, RightClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), DualF, dualObj)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), obj)
 import Proarrow.Optic (PIso, iso)
@@ -94,7 +94,7 @@ instance (StarAutonomous j, StarAutonomous k) => StarAutonomous (j, k) where
 
 -- | The structures the free category needs for 'StarAutonomous', and those its laws are stated for.
 type StarAutonomousStructures :: [Kind -> Constraint]
-type StarAutonomousStructures = '[Monoidal, SymMonoidal, Closed, Dialogue, StarAutonomous]
+type StarAutonomousStructures = '[Monoidal, SymMonoidal, RightClosed, Dialogue, StarAutonomous]
 
 instance
   (StarAutonomousStructures `Elems` cs)

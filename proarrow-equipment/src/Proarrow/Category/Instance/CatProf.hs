@@ -18,7 +18,7 @@ import Proarrow.Category.Monoidal
   )
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
 import Proarrow.Category.Monoidal.Cartesian (Cartesian, distLProd, distRProd)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC, dualityUnitDefault)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -157,7 +157,9 @@ instance (Profunctor (p :: i +-> (OPPOSITE j, k)), CategoryOf j, CategoryOf k) =
   dimap l (r1 :**: r2) (Uncurry p) = Uncurry (dimap (Op r2 :**: l) r1 p)
   r \\ Uncurry f = r \\ f
 
-instance Closed KIND where
+instance LeftClosed KIND
+
+instance RightClosed KIND where
   type K a ~~> K b = K (OPPOSITE a, b)
   withObExp r = r
   curry (Cat @p) = Cat @(Curry p)

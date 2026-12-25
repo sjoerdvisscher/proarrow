@@ -18,7 +18,7 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
 import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Cut (NegativeAction, PositiveAction)
 import Proarrow.Category.Monoidal.Dialogue (Pole (..))
-import Proarrow.Category.Monoidal.Rev (RightTensor)
+import Proarrow.Category.Monoidal.Rev (REV, RightTensor)
 import Proarrow.Category.Monoidal.Strength (Freyd, premon)
 import Proarrow.Core (CAT, (\\), type (+->), type (~>))
 import Proarrow.Core qualified as P
@@ -74,6 +74,9 @@ test =
     , testSymMonoidal_ @FINREL
     , testDistributive_ @FINREL
     , testClosed_ @FINREL
+    , testGroup "left closure" [testClosed_ @(REV FINREL)]
+    , testGroup "right coclosure on the opposite" [testClosed_ @(OPPOSITE (OPPOSITE FINREL))]
+    , testGroup "left coclosure on the opposite" [testClosed_ @(REV (OPPOSITE (OPPOSITE FINREL)))]
     , testDialogue_ @FINREL
     , testStarAutonomous_ @FINREL
     , testIsoMix_ @FINREL
@@ -156,7 +159,7 @@ instance (SNatI r) => TestableProfunctor (Writer (FR r) :: FINREL +-> FINREL) wh
 
 testCuts
   :: forall {c} (p :: c +-> FINREL)
-   . (PositiveAction Tensor p, NegativeAction RightTensor p, Freyd (Coinduced p), TestableProfunctor p, TestObIsOb c)
+   . (PositiveAction RightTensor p, NegativeAction Tensor p, Freyd (Coinduced p), TestableProfunctor p, TestObIsOb c)
   => String -> TestTree
 testCuts name =
   testObFromOb @(Unit :: c) $

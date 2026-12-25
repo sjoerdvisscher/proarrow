@@ -929,8 +929,8 @@ laws alongside the strength laws in `Props.FinRel` for three models.
 * `PairingP p r` does the same by currying with answer object `p % r`.
 
 When the right adjoint exists, the corresponding functorial strength
-is Δ ⊗ R L A → R L (Δ ⊗ A). In Hask, `actHask` maps the function
-pairing a value with the captured environment over R L.
+is Δ ⊗ R L A → R L (Δ ⊗ A). In Hask, the left strength maps the function
+pairing the captured environment with a value over R L.
 
     twice choose = S.cbpv @adj @S.I \() -> S.do
       x <- choose
@@ -1282,9 +1282,9 @@ All judgements use `CBPV`. The result formula determines the role.
 | Term | `Up a` | `b` |
 | Coterm | `Neg a` | `Up (CoNeg b)` |
 
-`give` introduces a computation returning a value. A `Consumer d g a`
-is a computation at `Neg a`. The binder `cont` abstracts its input.
-Supply that input with `cut k x` or `x |> k`. For a negative formula
+`give` introduces a computation returning a value. A consumer has type
+`Expr d g (Neg a)`. The binder `cont` abstracts its input.
+Supply that input with `cut k x`. For a negative formula
 `b`, `mu` binds a stack and `k <| m` connects it to a computation.
 The relay captures the continuation inside a consumer, so it needs the
 continuation as a value of formula `CoNeg b`. It binds this value with
@@ -1564,7 +1564,7 @@ different intermediate objects. Neither direction needs strength.
 
 This identifies the representations while leaving two operations
 to distinguish. `(|-)` postcomposes a term with a pure target arrow.
-`(|>)` combines two effectful computations, running the consumer
+The prototype’s dialogue cut combines two effectful computations, running the consumer
 first and merging their contexts.
 
 ### Effects on both sides of the pole
@@ -1623,9 +1623,9 @@ use the following tensors before merging the contexts.
     consumerFirst    c ** t    followed by f . swap
     producerFirst    t ** c    followed by f
 
-For the first construction, `consumerFirst` recovers `t |> k` by
+For the first construction, `consumerFirst` recovers `cut k t` by
 the definition of `corepUniv` for the pole. For the second,
-`producerFirst` recovers `k |> t` by the definition of `repUniv`.
+`producerFirst` recovers `cut t k` by the definition of `repUniv`.
 The computation t is itself the consumer of the continuation k.
 
 The prototype paired CPS arrows with a list of events. On a single
@@ -1662,8 +1662,8 @@ If the contexts name variables in the same scope and admit `Merge h g`,
 blocks before applying the pairing. Naturality of symmetry cancels
 the two swaps, giving the original cut.
 
-    mergePole (cutPole x c) = x |> c
-    mergePole (cutPole k t) = k |> t
+    mergePole (cutPole x c) = cut c x
+    mergePole (cutPole k t) = cut t k
 
 In the second line k is a continuation of A and t is a computation
 of type ¬¬A. The cut is at ¬A. The prototype tested independent variables,

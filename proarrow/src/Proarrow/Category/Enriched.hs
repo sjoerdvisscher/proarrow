@@ -80,13 +80,13 @@ comp = rmap @v @(Hom k) @a @b @c
 -- | Closed monoidal categories are enriched in themselves.
 type HomSelf a b = a E.~~> b
 
-underlyingSelf :: (E.Closed k) => (a :: k) ~> b -> Unit ~> HomSelf a b
+underlyingSelf :: (E.RightClosed k) => (a :: k) ~> b -> Unit ~> HomSelf a b
 underlyingSelf = E.mkExponential
 
-enrichedSelf :: (E.Closed k, Ob (a :: k), Ob b) => Unit ~> HomSelf a b -> a ~> b
+enrichedSelf :: (E.RightClosed k, Ob (a :: k), Ob b) => Unit ~> HomSelf a b -> a ~> b
 enrichedSelf = E.lower
 
-compSelf :: forall {k} (a :: k) b c. (E.Closed k, Ob a, Ob b, Ob c) => HomSelf b c ** HomSelf a b ~> HomSelf a c
+compSelf :: forall {k} (a :: k) b c. (E.RightClosed k, Ob a, Ob b, Ob c) => HomSelf b c ** HomSelf a b ~> HomSelf a c
 compSelf = E.comp @a @b @c
 
 -- abusing SUBCAT Any as a cheap wrapper to prevent overlapping instances

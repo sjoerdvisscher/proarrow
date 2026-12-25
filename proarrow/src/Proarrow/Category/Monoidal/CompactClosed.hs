@@ -32,7 +32,7 @@ import Proarrow.Category.Monoidal
   , type (**!)
   )
 import Proarrow.Category.Monoidal.Action (Act, MonoidalAction (..), actHom)
-import Proarrow.Category.Monoidal.Closed (Closed)
+import Proarrow.Category.Monoidal.Closed (RightClosed)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), DualF, dualObj, dualityUnitSA)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
@@ -109,7 +109,7 @@ instance (CompactClosed j, CompactClosed k) => CompactClosed (j, k) where
 
 -- | The structures the free category needs for 'CompactClosed', and those its laws are stated for.
 type CompactClosedStructures :: [Kind -> Constraint]
-type CompactClosedStructures = '[Monoidal, SymMonoidal, Closed, Dialogue, StarAutonomous, IsoMix, CompactClosed]
+type CompactClosedStructures = '[Monoidal, SymMonoidal, RightClosed, Dialogue, StarAutonomous, IsoMix, CompactClosed]
 
 instance
   (CompactClosedStructures `Elems` cs)

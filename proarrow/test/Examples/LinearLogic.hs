@@ -71,12 +71,12 @@ import Proarrow.Tools.SMC
   , Up
   , annihilate
   , cont
+  , cut
   , force
   , give
   , toSMC
   , (##)
   , (-<)
-  , (|>)
   , type F
   , type (:##)
   )
@@ -321,8 +321,8 @@ isoMix =
         let statements = toSMC @(Receiver (F F2) :** Receiver (F F3)) @(Receiver (F F2 :** F F3)) \(ka, kb) ->
               SMC.thunk
                 ( cont \(a, b) -> SMC.do
-                    b |> force kb
-                    a |> force ka
+                    cut (force kb) b
+                    cut (force ka) a
                 )
         check "two consumers" (together == combineDualT @F2 @F3)
         check "reverse order" (statements == together)
@@ -351,7 +351,7 @@ classical =
     [ testProperty "double negation elimination after introduction is the identity" $
         check "differs" (and [run (dneT @(KL Int) . dniT) x k == k x | x <- xs, k <- ks])
     , testProperty "give hands its value to the continuation" $ do
-        let explicit = toSMC @(F (KL Int)) @(Receiver (Receiver (F (KL Int)))) \x -> SMC.thunk (cont \k -> x |> force k)
+        let explicit = toSMC @(F (KL Int)) @(Receiver (Receiver (F (KL Int)))) \x -> SMC.thunk (cont \k -> cut (force k) x)
         check "differs" (and [run (dniT @(KL Int)) x k == run explicit x k | x <- xs, k <- nnks])
     , testProperty "double negation introduction is doubleNegInv" $
         check "differs" (and [run (dniT @(KL Int)) x k == run (doubleNegInv @K @(KL Int)) x k | x <- xs, k <- nnks])
@@ -477,7 +477,7 @@ unitContT = toSMC @(Dn (SMC.Bottom :: SMC.NEG k)) @(Receiver SMC.I) \c -> SMC.th
 parSwapCutT
   :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => Par a b ~> Par b a
 parSwapCutT = toSMC @(Dn (Up (F a) :## Up (F b))) @(Receiver (CoNeg (Up (F b) :## Up (F a)))) \p -> SMC.thunk $
-  cont \(kb, ka) -> (ka ## kb) |> SMC.doubleNegInvC (force p)
+  cont \(kb, ka) -> SMC.cutN (force p) (ka ## kb)
 
 type B = L Bool
 

@@ -15,7 +15,7 @@ module Proarrow.Optic.Grate where
 import Prelude (($))
 
 import Proarrow.Category.Monoidal (SymMonoidal (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..), Exp)
+import Proarrow.Category.Monoidal.Closed (Exp, RightClosed (..))
 import Proarrow.Colimit.BinaryCoproduct (HasCoproducts)
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj, type (+->))
 import Proarrow.Monoid (CocommutativeComonoid)
@@ -49,17 +49,17 @@ type GrateFl :: forall {k}. FLAVOR k k
 class (KaleidoFl p q, GlassFl p q) => GrateFl (p :: k +-> k) (q :: k +-> k) where
   zipWithP
     :: forall s a b t
-     . (Closed k, SymMonoidal k) => p s a -> q b t -> (forall (x :: k). (Ob x) => ((x ~~> a) ~> b) -> (x ~~> s) ~> t)
+     . (RightClosed k, SymMonoidal k) => p s a -> q b t -> (forall (x :: k). (Ob x) => ((x ~~> a) ~> b) -> (x ~~> s) ~> t)
 
 -- | Swap the argument order of a curried two-argument exponential: @x ~~> (m ~~> a) ~> m ~~> (x ~~> a)@.
 flipExp
   :: forall {k} (x :: k) m a
-   . (Closed k, SymMonoidal k, Ob x, Ob m, Ob a)
+   . (RightClosed k, SymMonoidal k, Ob x, Ob m, Ob a)
   => (x ~~> (m ~~> a)) ~> (m ~~> (x ~~> a))
 flipExp = toSMC @(F x :-> F m :-> F a) @(F m :-> F x :-> F a) \f -> lam \m -> lam \x -> f ! x ! m
 
 instance
-  (Closed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid m)
+  (RightClosed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid m)
   => GrateFl (Rep (Exp m) :: k +-> k) (Corep (Exp m) :: k +-> k)
   where
   zipWithP @_ @a (Rep sm) (Corep mbt) @x kk = mbt . (kk ^^^ obj @m) . flipExp @x @m @a . (sm ^^^ obj @x)
@@ -75,7 +75,7 @@ type Grate' s a = Grate s s a a
 -- witness pair ('ExOptic' 'GrateFl', via 'withLegs') and read the zipper off with 'zipWithP'.
 withGrate
   :: forall {k} c (s :: k) (t :: k) a b r
-   . (Closed k, SymMonoidal k, (Ob a, Ob b) => c (ExOptic GrateFl a b))
+   . (RightClosed k, SymMonoidal k, (Ob a, Ob b) => c (ExOptic GrateFl a b))
   => Optic c s t a b -> ((forall (x :: k). (Ob x) => ((x ~~> a) ~> b) -> (x ~~> s) ~> t) -> r) -> r
 withGrate o k = withLegs @GrateFl o \ @p @q p q -> k (\ @x kk -> zipWithP @p @q p q @x kk)
 
@@ -85,7 +85,7 @@ withGrate o k = withLegs @GrateFl o \ @p @q p q -> k (\ @x kk -> zipWithP @p @q 
 -- 'Proarrow.Category.Monoidal.CopyDiscard.CopyDiscard' category every object is.
 grate
   :: forall {k} (s :: k) (t :: k) a b
-   . (Closed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (s ~~> a), Ob s, Ob a, Ob b)
+   . (RightClosed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (s ~~> a), Ob s, Ob a, Ob b)
   => (Mod s a b ~> t) -> Grate s t a b
 grate f@Objs =
   withObExp @k @s @a $

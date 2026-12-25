@@ -6,7 +6,7 @@ module Proarrow.Category.Instance.Span where
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -82,7 +82,12 @@ instance (HasPullbacks k, HasProducts k, Ob a) => Frobenius (SP (a :: k))
 instance (HasPullbacks k, HasProducts k) => Hypergraph (SPAN k)
 instance (HasPullbacks k, HasProducts k) => CopyDiscard (SPAN k)
 
-instance (HasPullbacks k, HasProducts k) => Closed (SPAN k) where
+instance (HasPullbacks k, HasProducts k) => LeftClosed (SPAN k) where
+  withObExpL @a @b r = withObExp @(SPAN k) @a @b r
+  curryL @a @b = curryLViaSwap @(SPAN k) @a @b
+  applyL @a @b = applyLViaSwap @(SPAN k) @a @b
+
+instance (HasPullbacks k, HasProducts k) => RightClosed (SPAN k) where
   type a ~~> b = ExpHG a b
   withObExp @(SP a) @(SP b) r = withObProd @k @a @b r
   curry @a @b = curryHG @a @b

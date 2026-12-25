@@ -15,7 +15,7 @@ import GHC.TypeLits (KnownSymbol, Symbol, sameSymbol, symbolVal)
 import Prelude hiding (Monoid (..), curry, id, (.))
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Strictly (..), SymMonoidal (..), Tensor)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -262,7 +262,12 @@ instance DecidableIso DOT where
 eqSymbol :: forall x y. (KnownSymbol x, KnownSymbol y) => Maybe (x :~: y)
 eqSymbol = sameSymbol (Proxy @x) (Proxy @y)
 
-instance Closed DOT where
+instance LeftClosed DOT where
+  withObExpL @a @b r = withObExp @DOT @a @b r
+  curryL @a @b = curryLViaSwap @DOT @a @b
+  applyL @a @b = applyLViaSwap @DOT @a @b
+
+instance RightClosed DOT where
   type a ~~> b = ExpHG a b
   withObExp @a @b r = withOb2 @DOT @a @b r
   curry @a @b = curryHG @a @b

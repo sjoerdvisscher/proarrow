@@ -118,6 +118,7 @@ import Proarrow.Category.Instance.Unit (Unit (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed qualified as Exponential
 import Proarrow.Category.Monoidal.Dialogue qualified as SA
+import Proarrow.Category.Monoidal.Rev (REV (R), Rev (..))
 import Proarrow.Category.Sheaf (HasFiniteCovers)
 import Proarrow.Colimit.BinaryCoproduct qualified as BinaryCoproduct
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Is, OB, Profunctor (..), Promonad (..), UN, type (+->))
@@ -385,6 +386,20 @@ instance (Testable k) => Testable (OPPOSITE k) where
   genSome = mapSome OP <$> genSome
   genSomeSmall = mapSome OP <$> genSomeSmall
 
+-- Reversal changes the tensor only. Reuse the same arrows and objects
+-- so the right closure laws can test left closure as well.
+instance (TestableProfunctor p) => TestableProfunctor (Rev p) where
+  genProfunctorElt nm = do
+    SomeP p <- genProfunctorElt @p nm
+    pure $ SomeP (Rev p)
+
+instance (Testable k) => Testable (REV k) where
+  type TestOb a = (Is R a, TestOb (UN R a))
+  obFromTestOb @(R a) r = obFromTestOb @_ @a r
+  showOb @(R a) = "R (" ++ showOb @k @a ++ ")"
+  genSome = mapSome R <$> genSome
+  genSomeSmall = mapSome R <$> genSomeSmall
+
 -- | The 'PROD' wrapper changes only which tensor a kind carries, so everything transports across it.
 instance (TestableProfunctor p) => TestableProfunctor (Prod p) where
   genProfunctorElt nm = do
@@ -463,7 +478,7 @@ withTestObCoprodDef @a @b r = obFromTestOb @_ @a $ obFromTestOb @_ @b $ BinaryCo
 -- | @'TestOb'@ is closed under the internal hom.
 type WithTestObExp k = forall (a :: k) b r. (TestOb a, TestOb b) => ((TestOb (a Exponential.~~> b)) => r) -> r
 
-withTestObExpDef :: forall {k}. (TestObIsOb k, Exponential.Closed k) => WithTestObExp k
+withTestObExpDef :: forall {k}. (TestObIsOb k, Exponential.RightClosed k) => WithTestObExp k
 withTestObExpDef @a @b r = obFromTestOb @_ @a $ obFromTestOb @_ @b $ Exponential.withObExp @_ @a @b r
 
 -- | @'TestOb'@ is closed under dualization.
@@ -570,6 +585,12 @@ instance (TestableType (p a b)) => TestableType (Prod p (PR a) (PR b)) where
 instance (TestingEqShow (p a b)) => TestingEqShow (Prod p (PR a) (PR b)) where
   eqP (Prod l) (Prod r) = eqP l r
   showP (Prod p) = "Prod (" ++ showP p ++ ")"
+
+instance (TestableType (p a b)) => TestableType (Rev p (R a) (R b)) where
+  gen = invmap Rev (\(Rev p) -> p) gen
+instance (TestingEqShow (p a b)) => TestingEqShow (Rev p (R a) (R b)) where
+  eqP (Rev l) (Rev r) = eqP l r
+  showP (Rev p) = "Rev (" ++ showP p ++ ")"
 
 instance (TestableType (p b a)) => TestableType (Op p (OP a) (OP b)) where
   gen = invmap Op unOp gen

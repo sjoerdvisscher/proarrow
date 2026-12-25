@@ -65,7 +65,7 @@ produce body = output (mu @(Up a) body)
 
 consume
   :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (b :: SYN p N) {depth} {t} {hs} {h} {e :: CoContext p}
-   . (Monoidal v, KnownObj (Dn b), PlaceInput h, Match depth (Dn b) t hs h, Profunctor (Arrow p P N))
+   . (Monoidal v, KnownObj (Dn b), KnownCtx h, Match depth (Dn b) t hs h, Profunctor (Arrow p P N))
   => (t -> Sequent p (Next depth t) hs e)
   -> Selected (In p depth h e (Dn b))
 {-# INLINE consume #-}
@@ -74,11 +74,10 @@ consume body = input (muTilde @(Dn b) body)
 instance
   ( PositiveCut p
   , Wiring p g d h e
-  , PlaceInput h
   , KnownObj a
   , Match depth a pat hs h
   , cont ~ Sequent p (Next depth pat) hs e
-  , r ~ Sequent p depth (Union g h) (Union d e)
+  , r ~ Sequent p depth (Union h g) (Union e d)
   )
   => Bind (Selected (Out p depth g d (Up a))) pat cont r
   where
@@ -90,7 +89,7 @@ instance
   , KnownObj b
   , Match depth b pat ds d
   , cont ~ Sequent p (Next depth pat) g ds
-  , r ~ Sequent p depth (Union g h) (Union d e)
+  , r ~ Sequent p depth (Union h g) (Union e d)
   )
   => Bind (Selected (In p depth h e (Dn b))) pat cont r
   where
@@ -417,11 +416,16 @@ instance
             withCtxOb @p @outputs P.$
               withCtxOb @p @vars P.$
                 withObCorep @q @(Env vars) P.$
-                  let feedbackAndInputs = unmerge @p @feedback @inputs
-                      feedbackAndOutputs = merge @p @feedback @outputs . thin @p @vars @(Union feedback outputs)
+                  let block = rmap (thin @p @vars @(Union feedback outputs)) (Induced @(Env vars) body)
+                      -- Vanishing at the unit. With no feedback, tracing can
+                      -- otherwise force a recursive unit in lazy models.
+                      traced :: Induced q (Env inputs) (Env outputs)
                       traced =
-                        coact @Tensor @(Induced q) @(Env feedback) @(Env inputs) @(Env outputs)
-                          (dimap feedbackAndInputs feedbackAndOutputs (Induced @(Env vars) body))
+                        ctxCase @p @feedback
+                          block
+                          ( coact @Tensor @(Induced q) @(Env feedback) @(Env inputs) @(Env outputs)
+                              (dimap (unmerge @p @feedback @inputs) (merge @p @feedback @outputs) block)
+                          )
                       after = lmap (unmerge @p @captured @outputs) rest
                       command =
                         mergeInputs @p @captured @inputs P.$

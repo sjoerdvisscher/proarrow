@@ -47,8 +47,6 @@ free variables. The formula `a` describes the result.
 type Monadic d g a = Expr d g (Up a)
 type TermP p d g a = Monadic @(ViaForget p) d g a
 type Term d g (a :: POS k) = Expr d g a
-type Consumer d g a = Expr d g (Neg a)
-type Command d g = Expr d g Bottom
 ```
 
 The kind `SYN p s` records the interpretation `p` and polarity `s`. Both the
@@ -64,6 +62,11 @@ The two promonads determine the object kinds. When the surrounding formula
 fixes the polarity, write `Atom a`. To choose the polarity explicitly, use
 the positive alias `F a` for `a :: j` or the negative alias `G b` for `b :: k`.
 The same plain objects appear in `V`, `C` and `Env`.
+Both contexts list ports by descending id. The newest input is on the right
+of the tensor, the newest output on the left. Input patterns allocate ids
+from left to right and output patterns from right to left, so both preserve
+the order of the tuple. This lets `muTilde` and `mu` expose the newest
+port without exchanging it with the captured ports.
 A pattern can therefore rearrange ports even when an effectful category
 has no monoidal tensor on arrows.
 
@@ -240,6 +243,53 @@ proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> SMC.do
   liftExpr @(F (C ((Int -> Int) -> Int))) (doubleNegInv @_ @(C Int)) m
 ```
 
+### Turning a command around
+
+`opSequent` makes the outputs of an open command its inputs and vice versa.
+
+```haskell
+opSequent
+  :: (KnownCtx g, KnownCtx delta)
+  => Sequent p d g delta
+  -> Sequent (OpModel p) d (Mirrored delta) (Mirrored g)
+```
+
+If `p` has an effectful stack category, those effects now live on the
+value side. The [state example](test/Props/SMC/Dual.hs) checks that the
+two cuts exchange roles and still run the state updates in the same order.
+
+Each port keeps its id. `Mirrored` applies `OpSyn` to its formula. For example,
+a stack accepting a coproduct becomes a value offering a product. The
+rotated formula exposes the product directly, so `exl` can select its first
+branch. Tensor reverses its arguments while the additive branches stay in order.
+
+```haskell
+OpSyn (a :|| b) = OpSyn a :&& OpSyn b
+OpSyn (a :** b) = OpSyn b :** OpSyn a
+OpSyn (a :-> b) = OpSyn b :<<- OpSyn a
+OpSyn (a :->> b) = OpSyn b :<- OpSyn a
+OpSyn (a :<- b) = OpSyn b :->> OpSyn a
+OpSyn (a :<<- b) = OpSyn b :-> OpSyn a
+OpSyn (Up a)    = Dn (OpSyn a)
+OpSyn (Neg a)   = CoNeg (OpSyn a)
+```
+
+Rotation changes the model. Logical negation operates within a model.
+
+## When does a function run its effects?
+
+`lam` captures the inputs in scope. Applying the resulting function with
+`(!)` runs the body. For example, with `ViaFree (Writer [String])`, a
+positive `F Bool :-> F Bool` denotes `Bool -> ([String], Bool)`. Creating
+the function writes nothing. Calling it can write to the log. An ordinary
+Haskell function can still be embedded as `F (Bool -> Bool)`.
+
+The choice of endpoint matters. In `ViaForget q` the value endpoint is
+`Id`, so a positive `F Bool :-> F Bool` denotes `Bool -> Bool`.
+To abstract over a computation there, use `lam` with `thunk` in the body
+and `force` on the application. The resulting function has formula
+`F Bool :-> Thunk (F Bool)`.
+
 ## What can a program do with just one shift?
 
 **Storing a computation and sequencing it are separate capabilities.**
@@ -373,9 +423,17 @@ computation. In SMC we can ask more specific questions.
   `a -> arr () b`. This is the extra step that lets an arrow itself
   be supplied as a value and applied at run time.
 
-Logical negation is a further choice. The current [chirality interface](src/Proarrow/Category/Monoidal/Chirality.hs)
-requires both shifts and strength. Its separate negation equivalence
-explains why `CoNeg (Neg a)` can cancel even when `Dn (Up a)` carries effects.
+Logical negation is a further choice. For a model `p`, the
+[chirality interface](src/Proarrow/Category/Monoidal/Chirality.hs) acts on
+`Restricted p`, the commands between plain objects. The shifts `Up` and
+`Dn` still use the original model. This lets `CoNeg (Neg a)` cancel even
+when `Dn (Up a)` carries effects.
+
+In the [two-reader example](test/Examples/Duploid/Chirality.hs), a command
+observes one Boolean environment at each endpoint. Turning the command
+exchanges its two arguments while each reader stays at its own endpoint.
+Applying an abstracted command allows the argument to read the value-side
+environment before the command runs.
 
 ## How do `toSMC` and `proc` choose an interpretation?
 
@@ -436,16 +494,19 @@ Forcing a `Thunk a` gives a computation that produces an `a`. Forcing
 a `Receiver a` gives a consumer that accepts an `a`. The [broker](test/Examples/Sessions.hs)
 binds both in one pattern at `Thunk Buy :** Receiver Buy`.
 
-With `Chirality p` and interpretation `Plain p`, a consumer binds a value and runs a command. For
+With `Chirality (Restricted p)`, a consumer binds a value and runs a command. For
 example, this consumer takes a pair containing a value and a stored
 consumer, then sends the value to it.
 
 ```haskell
-cont @(a :** Receiver a) \(x, k) -> x |> force k
+cont @(a :** Receiver a) \(x, k) -> cut (force k) x
 ```
 
-The body is a command at `Bottom`. Write `cut k x` or `x |> k` for a
-consumer `k` at `Neg a`. To pass the consumer in a pair, store it with
+The body is a command of type `Expr d g Bottom`. It carries the same arrow
+as a sequent with no outputs. A consumer `k` has type `Expr d g (Neg a)`.
+Chirality lets us expose its argument as a focused input in
+`In p d g '[] a`, keeping the captured inputs `g`.
+Write `cut k x` to supply that argument. To pass the consumer in a pair, store it with
 `thunk` first. The resulting value has formula `Receiver a`.
 
 A continuation can also be a value at `CoNeg b`. This lets an inner
@@ -455,9 +516,10 @@ that value and `cutN m k` to supply it to a computation. See the
 At `Pole`, `CoNeg (Up a)` and
 `Receiver a` denote the same object. Their formulas record how to use them.
 
-Arrow application binds more tightly than either cut. Write
-`k <| f -< x` to send a computation to a stack, or
-`annotate -< receipt |> force toBuyer` to send a value to a consumer.
+For a stack `k`, write `f -< x |> k` or `k <| f -< x`. Arrow application
+binds more tightly than both operators. These expressions compose the
+same arrows in the same order. For a stored dialogue consumer, use
+`cut (force toBuyer) (annotate -< receipt)` as in the broker example.
 
 ## What changes with the interpretation?
 
@@ -473,6 +535,8 @@ state. Use `value` to move a wire at `F` to another interpretation when
 the interpreted contexts agree.
 
 Ordinary `proc` and CBPV use `thenOpen` to sequence computations.
+The continuation receives the result on the right and the captured inputs
+on the left.
 For `proc`, `Strong Tensor p` supplies the strength of `Induced (KleisliForget p)`.
 A strong promonad can sequence computations even when it has no tensor
 of computations. Base morphisms carry the other variables by tensoring

@@ -6,20 +6,21 @@
 module Proarrow.Tools.SMC.Internal.Context where
 
 import Data.Kind (Constraint, Type)
+import Data.Type.Equality (type (~~))
 import GHC.TypeNats (CmpNat, Nat, type (+))
 import Proarrow.Category.Monoidal
   ( Monoidal (..)
   , SymMonoidal (..)
   , associator'
   , associatorInv'
-  , rightUnitorInvWith
+  , leftUnitorInvWith
   , rightUnitorWith
   , swapInner
   )
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Dialogue (Pole)
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)
-import Proarrow.Monoid (CocommutativeComonoid, CommutativeMonoid, Comonoid (..), Monoid (..))
+import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
 import Proarrow.Object (Obj)
 import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Prelude (Ordering (..), type (~))
@@ -55,13 +56,14 @@ type Atoms g = Reindex g
 -- | A single bound port.
 type Local d a = '[ '(d, a)]
 
--- | Tensor the ports in id order, newest on the right. A singleton
--- needs no unitor, so a variable is the identity.
+-- | Tensor the ports in id order, with the newest input on the right and newest
+-- output on the left. Singletons need no unitor.
 type Env :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv). Ports p s -> Target v c s
 type family Env g where
   Env '[] = Unit
   Env '[ '(n, a)] = Interp a
-  Env ('(n, a) ': g) = Env g ** Interp a
+  Env ('(n, a :: SYN p P) ': g) = Env g ** V a
+  Env ('(n, b :: SYN p N) ': g) = C b ** Env g
 
 -- | An id above every variable in the context, with a default for the empty context.
 type NextId :: Nat -> Context p -> Nat
@@ -69,11 +71,27 @@ type family NextId d g where
   NextId d '[] = d
   NextId d ('(n, a) ': g) = n + 1
 
+-- | Exchange inputs and outputs, preserving ids and rotating each formula.
+type Mirrored :: forall {c} {k} {cc} {vv} {p :: Model @c @k cc vv} {s}. Ports p s -> Ports (OpModel p) (Flip s)
+type family Mirrored g where
+  Mirrored '[] = '[]
+  Mirrored ('(n, a) ': g) = '(n, OpSyn a) ': Mirrored g
+
+-- A known nonempty context exposes the head formula and its tail.
+type family KnownPorts (g :: Ports p s) :: Constraint where
+  KnownPorts '[] = ()
+  KnownPorts ('(n, a) ': g) = (KnownObj a, KnownCtx g)
+
 -- | A context that is known to be empty or not, all the way down.
 type KnownCtx :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv). Ports p s -> Constraint
-class KnownCtx @(p :: Model @c @k cc vv) (g :: Ports p s) where
+class (KnownPorts g) => KnownCtx @(p :: Model @c @k cc vv) (g :: Ports p s) where
   -- | Case analysis on the context, which is what lets @'Env' ('(n, a) ': g)@ reduce.
-  ctxCase :: ((g ~ '[]) => r) -> (forall n a g'. (g ~ ('(n, a) ': g'), KnownObj a, KnownCtx g') => r) -> r
+  ctxCase :: ((g ~ '[]) => r) -> (forall n a g'. (g ~ ('(n, a) ': g')) => r) -> r
+
+  -- | Mirroring reverses the tensor order and preserves the port ids.
+  withMirror
+    :: (Mirrorable k c s)
+    => ((KnownCtx (Mirrored g), Env (Mirrored g) ~~ Rot (Env g)) => r) -> r
 
   -- | The tensor of a context is an object. A method rather than a function over 'ctxCase', so that
   -- at a known context it is not recursive and can be inlined.
@@ -81,16 +99,29 @@ class KnownCtx @(p :: Model @c @k cc vv) (g :: Ports p s) where
 
 instance KnownCtx @(p :: Model @c @k cc vv) '[] where
   {-# INLINE ctxCase #-}
+  {-# INLINE withMirror #-}
   {-# INLINE withCtxOb #-}
   ctxCase e _ = e
+  withMirror r = r
   withCtxOb r = r
 
-instance (KnownObj a, KnownCtx g) => KnownCtx @p ('(n, a) ': g) where
+instance (KnownObj (a :: SYN p P), KnownCtx g) => KnownCtx @p ('(n, a) ': g) where
   {-# INLINE ctxCase #-}
+  {-# INLINE withMirror #-}
   {-# INLINE withCtxOb #-}
   ctxCase _ c = c
+  withMirror r = withOpSyn @p @a (withMirror @p @g (ctxCase @p @g r r))
   withCtxOb r =
     ctxCase @p @g (withSynOb @p @a r) (withCtxOb @p @g (withSynOb @p @a (withOb2 @_ @(Env g) @(Interp a) r)))
+
+instance (KnownObj (a :: SYN p N), KnownCtx g) => KnownCtx @p ('(n, a) ': g) where
+  {-# INLINE ctxCase #-}
+  {-# INLINE withMirror #-}
+  {-# INLINE withCtxOb #-}
+  ctxCase _ c = c
+  withMirror r = withOpSyn @p @a (withMirror @p @g (ctxCase @p @g r r))
+  withCtxOb r =
+    ctxCase @p @g (withSynOb @p @a r) (withCtxOb @p @g (withSynOb @p @a (withOb2 @_ @(Interp a) @(Env g) r)))
 
 -- | The identity on the tensor of a context.
 {-# INLINE ctxOb #-}
@@ -99,13 +130,19 @@ ctxOb
    . (Monoidal (Target k c s), KnownCtx g) => Obj (Env g)
 ctxOb = withCtxOb @p @g (obj @(Env g))
 
--- | A new variable on the right of a context: a unitor if the context was empty, and nothing
--- otherwise.
+-- | Append an input to its context.
 {-# INLINE snoc #-}
 snoc
-  :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv) n (a :: SYN p s) g
-   . (Monoidal (Target k c s), KnownObj a, KnownCtx g) => Env g ** Interp a ~> Env ('(n, a) ': g)
+  :: forall {k} {c} {cc} {vv} (p :: Model @c @k cc vv) n (a :: SYN p P) g
+   . (Monoidal k, KnownObj a, KnownCtx g) => Env g ** Interp a ~> Env ('(n, a) ': g)
 snoc = ctxCase @p @g (withSynOb @p @a leftUnitor) (ctxOb @p @('(n, a) ': g))
+
+-- | Prepend an output to its context.
+{-# INLINE cons #-}
+cons
+  :: forall {k} {c} {cc} {vv} (p :: Model @c @k cc vv) n (a :: SYN p N) g
+   . (Monoidal c, KnownObj a, KnownCtx g) => Interp a ** Env g ~> Env ('(n, a) ': g)
+cons = ctxCase @p @g (withSynOb @p @a rightUnitor) (ctxOb @p @('(n, a) ': g))
 
 -- | The context of two terms used side by side.
 type Union :: [(Nat, a)] -> [(Nat, a)] -> [(Nat, a)]
@@ -123,9 +160,16 @@ type family UnionBy o g1 g2 where
 -- | The newest variable split off the tensor of a context, the inverse of 'snoc'.
 {-# INLINE unsnoc #-}
 unsnoc
-  :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv) n (a :: SYN p s) g
-   . (Monoidal (Target k c s), KnownObj a, KnownCtx g) => Env ('(n, a) ': g) ~> Env g ** Interp a
+  :: forall {k} {c} {cc} {vv} (p :: Model @c @k cc vv) n (a :: SYN p P) g
+   . (Monoidal k, KnownObj a, KnownCtx g) => Env ('(n, a) ': g) ~> Env g ** Interp a
 unsnoc = ctxCase @p @g (withSynOb @p @a leftUnitorInv) (ctxOb @p @('(n, a) ': g))
+
+-- | Inverse of 'cons'.
+{-# INLINE uncons #-}
+uncons
+  :: forall {k} {c} {cc} {vv} (p :: Model @c @k cc vv) n (a :: SYN p N) g
+   . (Monoidal c, KnownObj a, KnownCtx g) => Env ('(n, a) ': g) ~> Interp a ** Env g
+uncons = ctxCase @p @g (withSynOb @p @a rightUnitorInv) (ctxOb @p @('(n, a) ': g))
 
 -- | Split a context into two. A shared input is copied using its
 -- cocommutative comonoid. Output contexts must be disjoint.
@@ -133,26 +177,26 @@ type Merge :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv). Ports p s -
 class (KnownCtx g1, KnownCtx g2) => Merge @(p :: Model @c @k cc vv) g1 g2 where
   merge :: Env (Union g1 g2) ~> Env g1 ** Env g2
 
-instance (Monoidal (Target k c s), KnownCtx g2) => Merge @(p :: Model @c @k cc vv) '[] (g2 :: Ports p s) where
-  {-# INLINE merge #-}
-  merge = withCtxOb @p @g2 leftUnitorInv
-
-instance (Monoidal (Target k c s), KnownCtx ('(n, a) ': g1 :: Ports p s)) => Merge @(p :: Model @c @k cc vv) ('(n, a) ': g1) '[] where
-  {-# INLINE merge #-}
-  merge = withCtxOb @p @('(n, a) ': g1) rightUnitorInv
+-- Both empty cases reduce even when the other context is abstract.
+-- Mirroring swaps the two, so neither should need to see the other head.
+type family Mergeable (g :: Ports p s) (h :: Ports p s) :: Constraint where
+  Mergeable '[] h = ()
+  Mergeable g '[] = ()
+  Mergeable ('(n, a) ': g) ('(m, b) ': h) = MergeBy (CmpNat n m) ('(n, a) ': g) ('(m, b) ': h)
 
 instance
-  ( Monoidal (Target k c s)
-  , KnownObj a
-  , KnownObj b
-  , KnownCtx g1
-  , KnownCtx g2
-  , MergeBy @p (CmpNat n m) ('(n, a) ': g1 :: Ports (p :: Model @c @k cc vv) s) ('(m, b) ': g2)
-  )
-  => Merge @(p :: Model @c @k cc vv) ('(n, a) ': g1) ('(m, b) ': g2)
+  (Monoidal (Target k c s), KnownCtx g, KnownCtx h, Mergeable g h)
+  => Merge @(p :: Model @c @k cc vv) (g :: Ports p s) h
   where
   {-# INLINE merge #-}
-  merge = mergeBy @p @(CmpNat n m) @('(n, a) ': g1) @('(m, b) ': g2)
+  merge =
+    ctxCase @p @g
+      (withCtxOb @p @h leftUnitorInv)
+      ( \ @n @_ @_ ->
+          ctxCase @p @h
+            (withCtxOb @p @g rightUnitorInv)
+            (\ @m @_ @_ -> mergeBy @p @(CmpNat n m) @g @h)
+      )
 
 -- | 'merge' for two non-empty contexts, by which of the two has the larger head id.
 type MergeBy :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv). Ordering -> Ports p s -> Ports p s -> Constraint
@@ -163,31 +207,25 @@ class (KnownCtx g1, KnownCtx g2) => MergeBy @(p :: Model @c @k cc vv) o g1 g2 wh
 -- as is, which the equality says for GHC. If the newest variable is alone on its side, merging is
 -- one swap or nothing.
 instance
-  ( SymMonoidal (Target k c s)
+  ( Monoidal c
   , Merge g1 ('(m, b) ': g2)
-  , KnownObj (a :: SYN (p :: Model @c @k cc vv) s)
-  , Env ('(n, a) ': Union g1 ('(m, b) ': g2)) ~ (Env (Union g1 ('(m, b) ': g2)) ** Interp a)
+  , KnownObj (a :: SYN (p :: Model @c @k cc vv) N)
+  , Env ('(n, a) ': Union g1 ('(m, b) ': g2)) ~ (Interp a ** Env (Union g1 ('(m, b) ': g2)))
   )
   => MergeBy @p GT ('(n, a) ': g1) ('(m, b) ': g2)
   where
   {-# INLINE mergeBy #-}
   mergeBy =
-    withCtxOb @p @('(m, b) ': g2)
-      ( withSynOb @p @a
-          ( ctxCase @p @g1
-              (swap @(Target k c s) @(Env ('(m, b) ': g2)) @(Interp a))
-              ( associatorInv' (ctxOb @p @g1) (synOb @p @a) (ctxOb @p @('(m, b) ': g2))
-                  . (ctxOb @p @g1 M.** swap @(Target k c s) @(Env ('(m, b) ': g2)) @(Interp a))
-                  . associator' (ctxOb @p @g1) (ctxOb @p @('(m, b) ': g2)) (synOb @p @a)
-                  . (merge @p @g1 @('(m, b) ': g2) M.** synOb @p @a)
-              )
-          )
+    ctxCase @p @g1
+      (ctxOb @p @('(n, a) ': '(m, b) ': g2))
+      ( associatorInv' (synOb @p @a) (ctxOb @p @g1) (ctxOb @p @('(m, b) ': g2))
+          . (synOb @p @a M.** merge @p @g1 @('(m, b) ': g2))
       )
 
 instance
-  ( Monoidal (Target k c s)
+  ( Monoidal k
   , Merge ('(n, a) ': g1) g2
-  , KnownObj (b :: SYN (p :: Model @c @k cc vv) s)
+  , KnownObj (b :: SYN (p :: Model @c @k cc vv) P)
   , Env ('(m, b) ': Union ('(n, a) ': g1) g2) ~ (Env (Union ('(n, a) ': g1) g2) ** Interp b)
   )
   => MergeBy @p LT ('(n, a) ': g1) ('(m, b) ': g2)
@@ -199,6 +237,20 @@ instance
       ( associator' (ctxOb @p @('(n, a) ': g1)) (ctxOb @p @g2) (synOb @p @b)
           . (merge @p @('(n, a) ': g1) @g2 M.** synOb @p @b)
       )
+
+instance
+  (SymMonoidal c, KnownCtx g, KnownCtx h, MergeBy @p GT h g, UnionBy LT g h ~ UnionBy GT h g)
+  => MergeBy @(p :: Model @c @k cc vv) LT (g :: Ports p N) h
+  where
+  {-# INLINE mergeBy #-}
+  mergeBy = withCtxOb @p @g (withCtxOb @p @h (swap @c @(Env h) @(Env g) . mergeBy @p @GT @h @g))
+
+instance
+  (SymMonoidal k, KnownCtx g, KnownCtx h, MergeBy @p LT h g, UnionBy GT g h ~ UnionBy LT h g)
+  => MergeBy @(p :: Model @c @k cc vv) GT (g :: Ports p P) h
+  where
+  {-# INLINE mergeBy #-}
+  mergeBy = withCtxOb @p @g (withCtxOb @p @h (swap @k @(Env h) @(Env g) . mergeBy @p @LT @h @g))
 
 -- | A variable both contexts have is copied, one copy for each side.
 instance
@@ -234,151 +286,76 @@ type Unmerge :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv). Ports p s
 class (KnownCtx g1, KnownCtx g2) => Unmerge @(p :: Model @c @k cc vv) g1 g2 where
   unmerge :: Env g1 ** Env g2 ~> Env (Union g1 g2)
 
-instance (Monoidal (Target k c s), KnownCtx g2) => Unmerge @(p :: Model @c @k cc vv) '[] (g2 :: Ports p s) where
-  {-# INLINE unmerge #-}
-  unmerge = withCtxOb @p @g2 leftUnitor
-
+-- Reversing the arguments compensates for the reversed tensor.
+-- Check agreement on shared formulas before interpreting them.
 instance
-  (Monoidal (Target k c s), KnownCtx ('(n, a) ': g1 :: Ports p s))
-  => Unmerge @(p :: Model @c @k cc vv) ('(n, a) ': g1) '[]
-  where
-  {-# INLINE unmerge #-}
-  unmerge = withCtxOb @p @('(n, a) ': g1) rightUnitor
-
-instance
-  ( Monoidal (Target k c s)
-  , KnownObj a
-  , KnownObj b
-  , KnownCtx g1
-  , KnownCtx g2
-  , UnmergeBy @p (CmpNat n m) ('(n, a) ': g1 :: Ports (p :: Model @c @k cc vv) s) ('(m, b) ': g2)
+  ( KnownCtx g
+  , KnownCtx h
+  , KnownCtx (Union g h)
+  , Union g h ~ Union h g
+  , x ~~ Mirrored h
+  , y ~~ Mirrored g
+  , (KnownCtx x, KnownCtx y) => Merge @q x y
+  , Union x y ~~ Mirrored (Union g h)
+  , Mirrorable k c s
   )
-  => Unmerge @(p :: Model @c @k cc vv) ('(n, a) ': g1) ('(m, b) ': g2)
+  => Unmerge @(p :: Model @c @k cc vv) (g :: Ports p s) h
   where
   {-# INLINE unmerge #-}
-  unmerge = unmergeBy @p @(CmpNat n m) @('(n, a) ': g1) @('(m, b) ': g2)
-
--- | 'unmerge' for two non-empty contexts, by which of the two has the larger head id.
-type UnmergeBy
-  :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv). Ordering -> Ports p s -> Ports p s -> Constraint
-class (KnownCtx g1, KnownCtx g2) => UnmergeBy @(p :: Model @c @k cc vv) o g1 g2 where
-  unmergeBy :: Env g1 ** Env g2 ~> Env (UnionBy o g1 g2)
-
-instance
-  ( SymMonoidal (Target k c s)
-  , Unmerge g1 ('(m, b) ': g2)
-  , KnownObj (a :: SYN (p :: Model @c @k cc vv) s)
-  , Env ('(n, a) ': Union g1 ('(m, b) ': g2)) ~ (Env (Union g1 ('(m, b) ': g2)) ** Interp a)
-  )
-  => UnmergeBy @p GT ('(n, a) ': g1) ('(m, b) ': g2)
-  where
-  {-# INLINE unmergeBy #-}
-  unmergeBy =
-    withCtxOb @p @('(m, b) ': g2)
-      ( withSynOb @p @a
-          ( ctxCase @p @g1
-              (swap @(Target k c s) @(Interp a) @(Env ('(m, b) ': g2)))
-              ( (unmerge @p @g1 @('(m, b) ': g2) M.** synOb @p @a)
-                  . associatorInv' (ctxOb @p @g1) (ctxOb @p @('(m, b) ': g2)) (synOb @p @a)
-                  . (ctxOb @p @g1 M.** swap @(Target k c s) @(Interp a) @(Env ('(m, b) ': g2)))
-                  . associator' (ctxOb @p @g1) (synOb @p @a) (ctxOb @p @('(m, b) ': g2))
-              )
+  unmerge =
+    withMirror @p @g
+      ( withMirror @p @h
+          ( withMirror @p @(Union g h)
+              (unRotArrow (merge @q @x @y))
           )
       )
 
-instance
-  ( Monoidal (Target k c s)
-  , Unmerge ('(n, a) ': g1) g2
-  , KnownObj (b :: SYN (p :: Model @c @k cc vv) s)
-  , Env ('(m, b) ': Union ('(n, a) ': g1) g2) ~ (Env (Union ('(n, a) ': g1) g2) ** Interp b)
-  )
-  => UnmergeBy @p LT ('(n, a) ': g1) ('(m, b) ': g2)
-  where
-  {-# INLINE unmergeBy #-}
-  unmergeBy =
-    ctxCase @p @g2
-      (ctxOb @p @('(m, b) ': '(n, a) ': g1))
-      ( (unmerge @p @('(n, a) ': g1) @g2 M.** synOb @p @b)
-          . associatorInv' (ctxOb @p @('(n, a) ': g1)) (ctxOb @p @g2) (synOb @p @b)
-      )
+-- | An alternative may use only a subset of the available ports.
+-- Discard unused inputs before the branch, or fill unused outputs after it.
+type Thin :: forall {k} {c} {s} {cc} {vv} (p :: Model @c @k cc vv). Ports p s -> Ports p s -> Constraint
+class (KnownCtx g, KnownCtx h) => Thin @p g h where
+  thin :: Weakening g h
 
--- Only outputs may coincide in this direction.
-instance
-  ( CommutativeMonoid (C a)
-  , KnownObj (a :: SYN (p :: Model @c @k cc vv) N)
-  , a ~ b
-  , Unmerge g1 g2
-  , KnownCtx (Union g1 g2)
-  )
-  => UnmergeBy @p EQ ('(n, a) ': g1) ('(m, b) ': g2)
-  where
-  {-# INLINE unmergeBy #-}
-  unmergeBy = ctxCase @p @g1 (ctxCase @p @g2 (mappend @(C a)) withRest) withRest
-    where
-      withRest :: Env ('(n, a) ': g1) ** Env ('(m, b) ': g2) ~> Env ('(n, a) ': Union g1 g2)
-      withRest =
-        withCtxOb @p @g1
-          ( withCtxOb @p @g2
-              ( withSynOb @p @a
-                  ( snoc @p @n @a @(Union g1 g2)
-                      . (unmerge @p @g1 @g2 M.** mappend @(C a))
-                      . swapInner @(Env g1) @(C a) @(Env g2) @(C a)
-                      . (unsnoc @p @n @a @g1 M.** unsnoc @p @m @a @g2)
-                  )
-              )
-          )
+type Weakening :: Ports p s -> Ports p s -> Type
+type family Weakening g h where
+  Weakening (g :: Context p) h = Env g ~> Env h
+  Weakening (g :: CoContext p) h = Env h ~> Env g
 
--- | Keep the variables of @g@ that @h@ has and discard the others, for an alternative of the
--- additives that does not use all the variables of the other. Every variable of @h@ must be in
--- @g@.
-type Thin :: forall {k} {c} {cc} {vv} (p :: Model @c @k cc vv). Context p -> Context p -> Constraint
-class (KnownCtx g, KnownCtx h) => Thin @(p :: Model @c @k cc vv) g h where
-  thin :: Env g ~> Env h
-
-instance (Monoidal k) => Thin @(p :: Model @c @k cc vv) '[] '[] where
+instance (Monoidal k) => Thin @(p :: Model @c @k cc vv) ('[] :: Context p) '[] where
   {-# INLINE thin #-}
   thin = obj @(Unit :: k)
 
-instance (Monoidal k, Comonoid (V a), KnownObj a, Thin g '[]) => Thin @(p :: Model @c @k cc vv) ('(n, a) ': g) '[] where
+instance (Monoidal c) => Thin @(p :: Model @c @k cc vv) ('[] :: CoContext p) '[] where
   {-# INLINE thin #-}
-  thin = leftUnitor @k @Unit . (thin @p @g @'[] M.** counit @(V a)) . unsnoc @p @n @a @g
+  thin = obj @(Unit :: c)
+
+-- Binding a wire permits an embedded F (V a). Two branches using the
+-- same id, however, must agree on its formula.
+type SamePort :: Nat -> SYN p s -> Ports p s -> Constraint
+type family SamePort n a h where
+  SamePort n a ('(n, b) ': h) = a ~ b
+  SamePort n a h = ()
 
 instance
-  ( KnownObj a
-  , KnownObj b
-  , KnownCtx g
-  , KnownCtx h
-  , ThinBy @p (CmpNat n m) ('(n, a) ': g) ('(m, b) ': h)
-  )
-  => Thin @(p :: Model @c @k cc vv) ('(n, a) ': g) ('(m, b) ': h)
+  (Monoidal k, KnownObj a, KnownCtx h, SamePort n a h, BindVar n a h r, Thin g r)
+  => Thin @(p :: Model @c @k cc vv) ('(n, a) ': g :: Context p) h
   where
   {-# INLINE thin #-}
-  thin = thinBy @p @(CmpNat n m) @('(n, a) ': g) @('(m, b) ': h)
-
--- | 'thin' for two non-empty contexts, by which of the two has the larger head id.
-type ThinBy :: forall {k} {c} {cc} {vv} (p :: Model @c @k cc vv). Ordering -> Context p -> Context p -> Constraint
-class (KnownCtx g, KnownCtx h) => ThinBy @(p :: Model @c @k cc vv) o g h where
-  thinBy :: Env g ~> Env h
-
-instance (Monoidal k, KnownObj a, a ~ b, Thin g h) => ThinBy @(p :: Model @c @k cc vv) EQ ('(n, a) ': g) ('(m, b) ': h) where
-  {-# INLINE thinBy #-}
-  thinBy = withSynOb @p @a (snoc @p @m @a @h . (thin @p @g @h M.** synOb @p @a) . unsnoc @p @n @a @g)
+  thin = bindVar @p @n @a @h @r . (thin @p @g @r M.** synOb @p @a) . unsnoc @p @n @a @g
 
 instance
-  (Monoidal k, Comonoid (V a), KnownObj (a :: SYN (p :: Model @c @k cc vv) P), Thin g ('(m, b) ': h))
-  => ThinBy @p GT ('(n, a) ': g) ('(m, b) ': h)
+  (Monoidal c, KnownObj a, KnownCtx h, BindVar n a h r, Thin g r)
+  => Thin @(p :: Model @c @k cc vv) ('(n, a) ': g :: CoContext p) h
   where
-  {-# INLINE thinBy #-}
-  thinBy =
-    withCtxOb @p @('(m, b) ': h)
-      (rightUnitor . (thin @p @g @('(m, b) ': h) M.** counit @(V a)) . unsnoc @p @n @a @g)
+  {-# INLINE thin #-}
+  thin = cons @p @n @a @g . (synOb @p @a M.** thin @p @g @r) . bindVar @p @n @a @h @r
 
 -- | A binding supplies a value to the body or receives a computation
--- from it. The bound port is the newest, on the right of the tensor.
+-- from it. The newest input is on the right, the newest output on the left.
 type Binding :: SYN p s -> Ports p s -> Ports p s -> Type
 type family Binding a g r where
   Binding (a :: SYN p P) g r = Env r ** V a ~> Env g
-  Binding (b :: SYN p N) g r = Env g ~> Env r ** C b
+  Binding (b :: SYN p N) g r = Env g ~> C b ** Env r
 
 -- | Remove the newest id from the body context when used. When unused,
 -- discard its input or introduce its output. The dependency computes
@@ -419,7 +396,7 @@ instance
   => BindVarBy @p EQ n a ('(m, b) ': g) g
   where
   {-# INLINE bindVarBy #-}
-  bindVarBy = unsnoc @p @m @b @g
+  bindVarBy = uncons @p @m @b @g
 
 instance
   (Comonoid (V a), KnownCtx g)
@@ -433,7 +410,7 @@ instance
   => BindVarBy @p GT n (b :: SYN (p :: Model @c @k cc vv) N) g g
   where
   {-# INLINE bindVarBy #-}
-  bindVarBy = withCtxOb @p @g (rightUnitorInvWith @(Env g) (mempty @(C b)))
+  bindVarBy = withCtxOb @p @g (leftUnitorInvWith @(Env g) (mempty @(C b)))
 
 -- | The variables of @g@ whose ids are not in @h@.
 type Minus :: Ports p s -> Ports p s -> Ports p s

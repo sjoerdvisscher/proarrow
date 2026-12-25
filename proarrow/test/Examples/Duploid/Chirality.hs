@@ -1,5 +1,6 @@
 module Examples.Duploid.Chirality where
 
+import Data.Kind (Type)
 import Data.Type.Nat (Nat2, Nat3)
 import Data.Vec.Lazy (Vec (..))
 import Examples.Duploid.Dialogue (Bit, bits, effects, sameOn, tables)
@@ -7,6 +8,7 @@ import Proarrow.Adjunction (AdjointEquivalence)
 import Proarrow.Category.Instance.Cps (CPS, Cps (..))
 import Proarrow.Category.Instance.Duploid (DUPLOID (..), Duploid (..))
 import Proarrow.Category.Instance.FinRel (Bitstring (..), FINREL (..), FinRel (..))
+import Proarrow.Category.Instance.Kleisli (KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
   ( Monoidal (..)
@@ -14,24 +16,29 @@ import Proarrow.Category.Monoidal
   , SymMonoidal (swap)
   , Tensor
   )
-import Proarrow.Category.Monoidal.Chirality (Chirality (..), turn)
-import Proarrow.Category.Monoidal.Closed (Closed (..), uncurry)
+import Proarrow.Category.Monoidal.Chirality (Chirality (..), DoubleOp, carryC, carryV, turn)
+import Proarrow.Category.Monoidal.Closed (RightClosed (..), uncurry)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole (..), transpose, uncurryDual)
-import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..), firstViaSwap)
 import Proarrow.Core (Profunctor (..), Promonad (..), UN, obj, type (+->))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
+import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Identity (unId)
-import Proarrow.Profunctor.Instance.Induced (Induced (..))
-import Proarrow.Profunctor.Instance.Restricted (Plain, plain, unPlain)
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), actHask)
+import Proarrow.Profunctor.Instance.Pairing (PairingP (..))
+import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted (..), plain, unPlain)
 import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..))
+import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Tools.SMC
   ( Bottom
   , CoNeg
   , Dn
+  , Expr
   , Neg
   , SYN (I, (:**))
+  , Sequent
   , Up
   , applyC
   , cont
@@ -44,14 +51,19 @@ import Proarrow.Tools.SMC
   , lamC
   , liftExpr
   , mu
+  , opSequent
   , runExpr
   , thunk
   , (-<)
   , (<|)
   , type F
+  , type G
   , type (:##)
   )
-import Prelude (Bool (..), all, const, not, ($), (&&), (==))
+import Proarrow.Tools.SMC.Internal.Model (OpModel, Rot, rotate, unRotArrow, unrotate)
+import Proarrow.Tools.SMC.Internal.Term (Judgement (Sequent), unSequent)
+import Prelude (Bool (..), Eq, all, const, not, ($), (&&), (==))
+import Prelude qualified as P
 
 -- Both sides are FINREL. Shifts are identities and negation acts by
 -- relational converse, so neither the pole nor a kind equality c ~ OP v
@@ -130,6 +142,12 @@ instance Strong RightTensor (Induced Shift) where
 
 instance Freyd (Induced Shift)
 
+instance Strong Tensor (Coinduced Shift) where
+  act @x = carryC @Shift @x
+instance Strong RightTensor (Coinduced Shift) where
+  act @(R x) = firstViaSwap @x
+instance Freyd (Coinduced Shift)
+
 instance Chirality Shift where
   type Negation Shift = Converse
   move @x @a @b (Shift f) = Shift (linDist @FINREL @x @a @b f)
@@ -172,12 +190,44 @@ lifts f =
        && unShift (unPlain turned) == dual f
        && backward == dual f
 
+-- Both derived strengths must carry the extra port unchanged, including
+-- across the wrappers used by the plain SMC model.
+strengths :: FinRel (FR Nat2) (FR Nat3) -> Bool
+strengths f =
+  let v = Induced (plain (Shift f)) :: Induced (Restricted (Plain Shift)) (FR Nat2) (FR Nat3)
+      c = Coinduced (plain (Shift f)) :: Coinduced (Restricted (Plain Shift)) (FR Nat2) (FR Nat3)
+      right = carryV @(Restricted (Plain Shift)) @(FR Nat2) v
+      left = act @Tensor @_ @(FR Nat2) c
+  in unShift (unPlain (unInduced right)) == f ** obj @(FR Nat2)
+       && unShift (unPlain (unCoinduced left)) == obj @(FR Nat2) ** f
+
+type RotConverse = Negation (Restricted (OpModel (Plain Shift)))
+
+-- Tensor a relation with its converse, so the two factors have different
+-- domains. Both presentations of the inverse must reverse their order.
+rotatedTensor :: FinRel (FR Nat2) (FR Nat3) -> Bool
+rotatedTensor f =
+  let r = Rev (Op f)
+      s = Rev (Op (dual f))
+      n = tabulate @RotConverse @(OP (Rot (FR Nat2))) r
+      m = tabulate @RotConverse @(OP (Rot (FR Nat3))) s
+      forward = CorepStar (Op r) :: CorepStar RotConverse (OP (Rot (FR Nat2))) (Rot (FR Nat3))
+      backward = CorepStar (Op s) :: CorepStar RotConverse (OP (Rot (FR Nat3))) (Rot (FR Nat2))
+      costar = RepCostar s :: RepCostar RotConverse (OP (Rot (FR Nat2))) (Rot (FR Nat3))
+  in unRotArrow (index (n ** m)) == dual f ** f
+       && unRotArrow (coindex (forward ** backward)) == f ** dual f
+       && unRotArrow (unOp (index (costar ** tabulate (Op s)))) == dual f ** f
+
 relations :: Bool
 relations = all check [FinRel (BS x ::: BS y ::: VNil) | x <- [0 .. 7], y <- [0 .. 7]]
   where
     check :: FinRel (FR Nat2) (FR Nat3) -> Bool
     check f =
       let g = turn (Shift f)
+          original :: Sequent (Plain Shift) 2 '[ '(0, CoNeg (G (FR Nat2)))] '[ '(1, Neg (F (FR Nat3)))]
+          original = Sequent (plain (Shift f))
+          rotated :: Sequent (OpModel (Plain Shift)) 2 '[ '(1, CoNeg (G (Rot (FR Nat3))))] '[ '(0, Neg (F (Rot (FR Nat2))))]
+          rotated = opSequent original
           d = Duploid (Shift f) :: Duploid (P (FR Nat2) :: DUPLOID Shift) (N (FR Nat3))
           back = dualInv @(DUPLOID Shift) @(N (FR Nat3)) @(P (FR Nat2)) (dual d)
           paired = d . rightUnitor @(DUPLOID Shift) @(P (FR Nat2))
@@ -187,6 +237,9 @@ relations = all check [FinRel (BS x ::: BS y ::: VNil) | x <- [0 .. 7], y <- [0 
            && (case uncurry @Unit @(N (FR Nat3)) fun of Duploid h -> unShift h == f . rightUnitor @FINREL @(FR Nat2))
            && unShift g == dual f
            && unShift (turn g) == f
+           && unShift (unPlain (unrotate (turn (unSequent rotated)))) == dual f
+           && rotatedTensor f
+           && strengths f
            && lifts f
            && binders f
 
@@ -213,6 +266,29 @@ ports = all check (tables (tables (tables bits)))
           back = restore @Pole @Bit @Bit @(OP Bit) q
       in sameOn bits pairs (unCps (index q)) (unCps (linDist @_ @Bit @Bit @Bit (index p)))
            && sameOn pairs bits (unCps (index back)) (unCps (index p))
+
+type RotPole = Restricted (OpModel (Plain (Pole @(CPS Bool))))
+
+-- Compare the independent cut-based strengths of Pole with the ones
+-- derived from chirality, including computations that inspect both replies.
+poleStrengths :: Bool
+poleStrengths = all check effects
+  where
+    pairs = [(x, y) | x <- bits, y <- bits]
+    replies = P.map P.uncurry (tables (tables bits))
+    check t =
+      let v = Induced (tabulate @Pole (Cps t)) :: Induced Pole Bit Bit
+          c = Coinduced (cotabulate @Pole (Op (Cps t))) :: Coinduced Pole (OP Bit) (OP Bit)
+          rv = Induced (rotate (plain (unCoinduced c))) :: Induced RotPole (Rot (OP Bit)) (Rot (OP Bit))
+          rc = Coinduced (rotate (plain (unInduced v))) :: Coinduced RotPole (Rot Bit) (Rot Bit)
+          runV = unCps . index . unInduced
+          runC = unCps . unOp . coindex . unCoinduced
+          runRV = unCps . unOp . coindex . unPlain . unrotate . unInduced
+          runRC = unCps . index . unPlain . unrotate . unCoinduced
+      in sameOn pairs replies (runV (carryV @Pole @Bit v)) (runV (act @RightTensor @_ @(R Bit) v))
+           && sameOn pairs replies (runC (carryC @Pole @(OP Bit) c)) (runC (act @Tensor @_ @(OP Bit) c))
+           && sameOn pairs replies (runRV (carryV @RotPole @(Rot (OP Bit)) rv)) (runRV (act @RightTensor @_ @(R (Rot (OP Bit))) rv))
+           && sameOn pairs replies (runRC (carryC @RotPole @(Rot Bit) rc)) (runRC (act @Tensor @_ @(Rot Bit) rc))
 
 type D = DUPLOID (Pole @(CPS Bool))
 type V = P Bit :: D
@@ -292,3 +368,56 @@ muEta = all check effects
           g = runExpr @(Plain Pole) @(F Bit) @(Up (F Bit)) \x ->
             mu \k -> k <| f -< x
       in sameOn bits (tables bits) (unCps (index (unPlain g))) t
+
+-- Each endpoint reads its own bit. Record both environments and both
+-- ports so that exchanging ports cannot silently exchange the readers.
+data Observation = Observation Bool Bool Bool Bool deriving stock (Eq)
+
+type ReadBit = Reader (OP Bool) :: Type +-> Type
+type Readers = KleisliFree ReadBit :.: PairingP (->) Observation :.: KleisliForget (Op ReadBit)
+type Reading = Restricted Readers
+
+instance Strong Tensor (Induced Reading) where
+  act = actHask
+instance Strong RightTensor (Induced Reading) where
+  act @(R x) = firstViaSwap @x
+instance Freyd (Induced Reading)
+
+instance Strong Tensor (Coinduced Reading) where
+  act @x = carryC @Reading @x
+instance Strong RightTensor (Coinduced Reading) where
+  act @(R x) = firstViaSwap @x
+instance Freyd (Coinduced Reading)
+
+instance Chirality Reading where
+  type Negation Reading = DoubleOp
+  move @_ @_ @(OP _) f = tabulate \x l (r, (a, b)) -> index f (x, a) l (r, b)
+  restore @_ @_ @(OP _) f = tabulate \(x, a) l (r, b) -> index f x l (r, (a, b))
+
+readInput :: Expr @Readers d g (F Bool) -> Expr @Readers d g (F Bool)
+readInput (Sequent (Reader f)) = Sequent (Reader (\(l, z) -> not l == f (l, z)))
+
+sampleReader :: Reading Bool (OP Bool)
+sampleReader =
+  Restricted
+    ( KleisliFree (Reader id)
+        :.: Pairing (\((l, x), (r, y)) -> Observation l r x y)
+        :.: KleisliForget (Op (Reader id))
+    )
+
+turnedReader :: Reading Bool (OP Bool)
+turnedReader = runExpr @Readers @(CoNeg (G (OP Bool))) @(Neg (F Bool)) (contraLiftAs sampleReader)
+
+appliedReader :: Reading Bool (OP Bool)
+appliedReader = runExpr @Readers @(F Bool) @(G (OP Bool)) \x ->
+  applyC (lamC @(F Bool) \a -> liftExpr @(G (OP Bool)) sampleReader a) (readInput x)
+
+readers :: Bool
+readers = all check [(l, r, x, y) | l <- bits, r <- bits, x <- bits, y <- bits]
+  where
+    check (l, r, x, y) =
+      let expected = Observation l r x y
+      in index sampleReader x l (r, y) == expected
+           && index turnedReader y l (r, x) == expected
+           && index (turn turnedReader) x l (r, y) == expected
+           && index appliedReader x l (r, y) == Observation l r (not l == x) y

@@ -27,7 +27,7 @@ import Proarrow.Profunctor.Instance.HaskValue (HaskValue (..))
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
 import Proarrow.Profunctor.Instance.Restricted (Plain, pattern Plain)
 import Proarrow.Profunctor.Representable (Representable (..))
-import Proarrow.Tools.SMC (cont, cut, give, thunk, (|>))
+import Proarrow.Tools.SMC (cont, cut, give, thunk)
 import Proarrow.Tools.SMC qualified as S
 import Proarrow.Tools.SMC.Internal.Term (Judgement (..))
 import Prelude (Bool (..), all, not, uncurry, ($), (&&), (==))
@@ -146,7 +146,7 @@ relay x = S.runClosed @(Plain Pole) @(S.Up BitP) $ S.doubleNegC $ cont @(S.CoNeg
   cut
     ( cont @BitP @1 \v ->
         cut
-          (cont @(S.Receiver BitP) @2 \k -> v |> S.force k)
+          (cont @(S.Receiver BitP) @2 \k -> cut (S.force k) v)
           (thunk (cont @BitP @2 \w -> S.cutN (give w) out))
     )
     (Cps (\() -> x) S.-< S.unit)

@@ -5,9 +5,14 @@ module Proarrow.Category.Monoidal.Rev where
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
+import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
+import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), WrappedOb, type (+->))
 import Proarrow.Functor (FunctorForRep (..))
-import Proarrow.Profunctor.Representable (Rep)
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Limit.Terminal (HasTerminalObject (..))
+import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
+import Proarrow.Profunctor.Representable (Rep, Representable (..))
 
 type data REV k = R k
 
@@ -20,6 +25,21 @@ data Rev p a b where
 instance (Profunctor p) => Profunctor (Rev p) where
   dimap (Rev l) (Rev r) (Rev p) = Rev (dimap l r p)
   r \\ Rev p = r \\ p
+
+-- Reversing tensor leaves the representing objects unchanged.
+instance (Representable p) => Representable (Rev p) where
+  type Rev p % R a = R (p % a)
+  index (Rev f) = Rev (index f)
+  tabulate (Rev f) = Rev (tabulate f)
+  repMap (Rev f) = Rev (repMap @p f)
+  repUniv = Rev repUniv
+
+instance (Corepresentable p) => Corepresentable (Rev p) where
+  type Rev p %% R a = R (p %% a)
+  coindex (Rev f) = Rev (coindex f)
+  cotabulate (Rev f) = Rev (cotabulate f)
+  corepMap (Rev f) = Rev (corepMap @p f)
+  corepUniv = Rev corepUniv
 
 instance (Promonad p) => Promonad (Rev p) where
   id = Rev id
@@ -63,3 +83,26 @@ instance (Monoidal k) => MonoidalAction (RightTensor :: (REV k, k) +-> k) where
   unitorInv = rightUnitorInv
   multiplicator @(R x) @(R y) @a = associatorInv @k @a @y @x
   multiplicatorInv @(R x) @(R y) @a = associator @k @a @y @x
+
+instance (HasTerminalObject k) => HasTerminalObject (REV k) where
+  type TerminalObject = R TerminalObject
+  terminate = Rev terminate
+
+instance (HasInitialObject k) => HasInitialObject (REV k) where
+  type InitialObject = R InitialObject
+  initiate = Rev initiate
+
+-- Reversing tensor leaves the order of the additive factors unchanged.
+instance (HasBinaryProducts k) => HasBinaryProducts (REV k) where
+  type R a && R b = R (a && b)
+  withObProd @(R a) @(R b) r = withObProd @k @a @b r
+  fst @(R a) @(R b) = Rev (fst @k @a @b)
+  snd @(R a) @(R b) = Rev (snd @k @a @b)
+  Rev f &&& Rev g = Rev (f &&& g)
+
+instance (HasBinaryCoproducts k) => HasBinaryCoproducts (REV k) where
+  type R a || R b = R (a || b)
+  withObCoprod @(R a) @(R b) r = withObCoprod @k @a @b r
+  lft @(R a) @(R b) = Rev (lft @k @a @b)
+  rgt @(R a) @(R b) = Rev (rgt @k @a @b)
+  Rev f ||| Rev g = Rev (f ||| g)

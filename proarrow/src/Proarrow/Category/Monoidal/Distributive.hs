@@ -36,7 +36,7 @@ import Proarrow.Category.Monoidal
   , type (**!)
   )
 import Proarrow.Category.Monoidal.Action (ActionAt, CoprodAction)
-import Proarrow.Category.Monoidal.Closed (Closed (..), uncurry)
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), uncurry, uncurryL)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Strength (MonStrong, Strong (..))
 import Proarrow.Colimit.BinaryCoproduct
@@ -189,12 +189,16 @@ instance (Distributive j, Distributive k) => Distributive (j, k) where
 
 distLClosed
   :: forall {k} (a :: k) (b :: k) (c :: k)
-   . (Closed k, SymMonoidal k, HasBinaryCoproducts k, Ob a, Ob b, Ob c) => (a ** (b || c)) ~> (a ** b || a ** c)
-distLClosed = (swap @k @b @a +++ swap @k @c @a) . distRClosed @b @c @a . withObCoprod @k @b @c (swap @k @a @(b || c))
+   . (LeftClosed k, HasBinaryCoproducts k, Ob a, Ob b, Ob c) => (a ** (b || c)) ~> (a ** b || a ** c)
+distLClosed =
+  withOb2 @k @a @b $
+    withOb2 @k @a @c $
+      withObCoprod @k @(a ** b) @(a ** c) $
+        uncurryL @a (curryL @k @b @a (lft @k @(a ** b) @(a ** c)) ||| curryL @k @c @a (rgt @k @(a ** b) @(a ** c)))
 
 distRClosed
   :: forall {k} (a :: k) (b :: k) (c :: k)
-   . (Closed k, HasBinaryCoproducts k, Ob a, Ob b, Ob c) => ((a || b) ** c) ~> (a ** c || b ** c)
+   . (RightClosed k, HasBinaryCoproducts k, Ob a, Ob b, Ob c) => ((a || b) ** c) ~> (a ** c || b ** c)
 distRClosed =
   withOb2 @k @a @c $
     withOb2 @k @b @c $

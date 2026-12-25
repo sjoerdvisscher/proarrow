@@ -3,7 +3,7 @@
 -- | Functor categories: 'Nat' is the type of natural transformations between functors @j -> k@,
 -- and the kind @j -> 'Data.Kind.Type'@ carries the category of 'Functor's with 'Nat' as its
 -- morphisms and pointwise (co)limits. On @'Data.Kind.Type' -> 'Data.Kind.Type'@, functor
--- composition additionally gives a (closed) monoidal structure, the home of monads as monoids.
+-- composition additionally gives a right closed and right coclosed monoidal structure, the home of monads as monoids.
 module Proarrow.Category.Instance.Nat where
 
 import Data.Bifunctor qualified as P
@@ -20,8 +20,8 @@ import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
-import Proarrow.Category.Monoidal.Coclosed (Coclosed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
+import Proarrow.Category.Monoidal.Coclosed (RightCoclosed (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Colimit.Copower (Copowered (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -97,7 +97,9 @@ data (f :~>: g) a where
 instance (Functor f, Functor g) => Functor (f :~>: g) where
   map ab (Exp k) = ab // Exp \bc fc -> k (bc . ab) fc
 
-instance (CategoryOf k1) => Closed (PROD (k1 -> Type)) where
+instance (CategoryOf k1) => LeftClosed (PROD (k1 -> Type))
+
+instance (CategoryOf k1) => RightClosed (PROD (k1 -> Type)) where
   type f ~~> g = PR (UN PR f :~>: UN PR g)
   withObExp r = r
   curry (Prod (Nat n)) = Prod (Nat \f -> Exp \ab g -> n (Pair (map ab f) g) \\ ab)
@@ -135,7 +137,7 @@ type Ran :: (j -> k) -> (j -> Type) -> k -> Type
 newtype Ran j h a = Ran {runRan :: forall b. (a ~> j b) -> h b}
 instance (CategoryOf k) => Functor (Ran j h :: k -> Type) where
   map f (Ran k) = Ran \j -> k (j . f)
-instance Closed (Type -> Type) where
+instance RightClosed (Type -> Type) where
   type j ~~> h = Ran j h
   withObExp r = r
   curry (Nat n) = Nat \fa -> Ran \ajb -> n (Compose (map ajb fa))
@@ -147,7 +149,7 @@ data Lan j f a where
   Lan :: (j b ~> a) -> f b -> Lan j f a
 instance (CategoryOf k) => Functor (Lan j f :: k -> Type) where
   map g (Lan k f) = Lan (g . k) f
-instance Coclosed (Type -> Type) where
+instance RightCoclosed (Type -> Type) where
   type f <~~ j = Lan j f
   withObCoExp r = r
   coeval = Nat (Compose . Lan id)

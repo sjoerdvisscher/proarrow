@@ -20,7 +20,7 @@ import Prelude (($))
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), type (**))
 import Proarrow.Category.Monoidal.Cartesian (CCC, productToTensor, tensorToProduct)
-import Proarrow.Category.Monoidal.Closed (Closed (..), Exp, comp, mkExponential, swapClosed)
+import Proarrow.Category.Monoidal.Closed (Exp, RightClosed (..), comp, mkExponential, swapClosed)
 import Proarrow.Category.Monoidal.CopyDiscard (fst, snd, (&&&))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj, type (+->))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (type (&&)), Product)
@@ -56,7 +56,7 @@ type Mod :: forall {k}. k -> k -> k -> k
 type Mod s a b = (s ~~> a) ~~> b
 
 -- | Feed a fixed selector @s ~> a@ to a 'Mod'.
-applySel :: forall {k} (s :: k) a b. (Closed k, Ob s, Ob a, Ob b) => (s ~> a) -> Mod s a b ~> b
+applySel :: forall {k} (s :: k) a b. (RightClosed k, Ob s, Ob a, Ob b) => (s ~> a) -> Mod s a b ~> b
 applySel sel =
   withObSel @s @a @b $
     apply @k @(s ~~> a) @b . (obj @(Mod s a b) ** mkExponential sel) . rightUnitorInv @k @(Mod s a b)
@@ -65,7 +65,7 @@ applySel sel =
 -- consumes it. Each 'GlassFl' instance below opens with this.
 withObSel
   :: forall {k} (s :: k) a b r
-   . (Closed k, Ob s, Ob a, Ob b) => ((Ob (s ~~> a), Ob (Mod s a b)) => r) -> r
+   . (RightClosed k, Ob s, Ob a, Ob b) => ((Ob (s ~~> a), Ob (Mod s a b)) => r) -> r
 withObSel r = withObExp @k @s @a (withObExp @k @(s ~~> a) @b r)
 
 -- | The product pair, a lens witness: the selector is the lens's own @get@, applied to the source
@@ -82,7 +82,7 @@ instance (HasBinaryProducts k, Ob (c :: k)) => GlassFl (Rep (Product c)) (Corep 
 
 -- | The exponential pair, a grate witness: the source is ignored, and the consumer is fed the
 -- selector @\\s -> h s d@ for each point @d@ of the exponent.
-instance (Closed k, Ob (d :: k)) => GlassFl (Rep (Exp d)) (Corep (Exp d)) where
+instance (RightClosed k, Ob (d :: k)) => GlassFl (Rep (Exp d)) (Corep (Exp d)) where
   glassP @s @a @b (Rep h@Objs) (Corep i) =
     withObSel @s @a @b $
       i
@@ -140,7 +140,7 @@ type Glass (s :: k) (t :: k) a b = Optic (Prostrong GlassFl) s t a b
 type Glass' s a = Glass s s a a
 
 -- | Evaluation at a point: @s@ goes to the functions out of it, applied to it.
-evalAt :: forall {k} (s :: k) a. (Closed k, SymMonoidal k, Ob s, Ob a) => s ~> ((s ~~> a) ~~> a)
+evalAt :: forall {k} (s :: k) a. (RightClosed k, SymMonoidal k, Ob s, Ob a) => s ~> ((s ~~> a) ~~> a)
 evalAt = toSMC @(F s) @((F s :-> F a) :-> F a) \s -> lam (! s)
 
 -- | Build a glass from its single leg. The residuals are the whole source and the "logarithm"

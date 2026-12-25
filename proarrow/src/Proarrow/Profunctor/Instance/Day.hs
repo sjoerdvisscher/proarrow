@@ -17,7 +17,7 @@ import Proarrow.Category.Monoidal
   , swapInner'
   , unitObj
   )
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.Rev (RightTensor)
@@ -135,7 +135,7 @@ duoidal
   => (p :.: p') `Day` (q :.: q') ~> (p `Day` q) :.: (p' `Day` q')
 duoidal = Prof \(Day f (p :.: p') (q :.: q') g) -> let b = tgt p ** tgt q in Day f p q b :.: Day b p' q' g
 
--- | The internal hom of 'Day' convolution, making the category of profunctors 'Closed'.
+-- | The right internal hom of 'Day' convolution. See 'DayExpL' for the left internal hom.
 data DayExp p q a b where
   DayExp
     :: forall p q a b. (Ob a, Ob b) => (forall c d e f. e ~> a ** c -> b ** d ~> f -> p c d -> q e f) -> DayExp p q a b
@@ -147,12 +147,31 @@ instance (Monoidal j, Monoidal k, Profunctor (p :: j +-> k), Profunctor q) => Pr
 instance (Monoidal j, Monoidal k, Profunctor (p :: j +-> k)) => Functor (DayExp p) where
   map (Prof n) = Prof \(DayExp m) -> DayExp \f g p -> n (m f g p)
 
-instance (Monoidal j, Monoidal k) => Closed (j +-> k) where
+instance (Monoidal j, Monoidal k) => RightClosed (j +-> k) where
   type p ~~> q = DayExp p q
   withObExp r = r
   curry (Prof n) = Prof \p -> p // DayExp \f g q -> n (Day f p q g)
   apply = Prof \(Day f (DayExp h) q g) -> h f g q
   (^^^) (Prof n) (Prof m) = Prof \(DayExp k) -> DayExp \f g p -> n (k f g (m p))
+
+-- | Left internal hom of Day convolution. The supplied profunctor
+-- occupies the first tensor factor at both endpoints.
+data DayExpL p q a b where
+  DayExpL
+    :: forall p q a b. (Ob a, Ob b) => (forall c d e f. e ~> c ** a -> d ** b ~> f -> p c d -> q e f) -> DayExpL p q a b
+
+instance (Monoidal j, Monoidal k, Profunctor (p :: j +-> k), Profunctor q) => Profunctor (DayExpL p q) where
+  dimap l r (DayExpL n) = l // r // DayExpL \f g p -> n ((src p ** l) . f) (g . (tgt p ** r)) p
+  r \\ DayExpL n = r \\ n
+
+instance (Monoidal j, Monoidal k, Profunctor (p :: j +-> k)) => Functor (DayExpL p) where
+  map (Prof n) = Prof \(DayExpL m) -> DayExpL \f g p -> n (m f g p)
+
+instance (Monoidal j, Monoidal k) => LeftClosed (j +-> k) where
+  type p ~>> q = DayExpL p q
+  withObExpL r = r
+  curryL (Prof n) = Prof \p -> p // DayExpL \f g q -> n (Day f q p g)
+  applyL = Prof \(Day f q (DayExpL h) g) -> h f g q
 
 multDayExp
   :: (SymMonoidal j, SymMonoidal k, Profunctor (p :: j +-> k), Profunctor q, Profunctor p', Profunctor q')

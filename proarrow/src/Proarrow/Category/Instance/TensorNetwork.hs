@@ -57,7 +57,7 @@ import Proarrow.Category.Instance.FinHask (unionFind)
 import Proarrow.Category.Instance.TensorNetwork.Blas (Gemm, gemmComplexDouble, gemmDouble, gemmFloat)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -605,7 +605,12 @@ instance (Scalar e) => StarAutonomous (TNET e) where
   dualInv = dual
   doubleNeg = id
 
-instance (Scalar e) => Closed (TNET e) where
+instance (Scalar e) => LeftClosed (TNET e) where
+  withObExpL @a @b r = withObExp @(TNET e) @a @b r
+  curryL @a @b = curryLViaSwap @(TNET e) @a @b
+  applyL @a @b = applyLViaSwap @(TNET e) @a @b
+
+instance (Scalar e) => RightClosed (TNET e) where
   type a ~~> b = ExpSA a b
   withObExp @(TN as) @(TN bs) r = withAppend @as @bs r
   curry @a @b = currySA @a @b

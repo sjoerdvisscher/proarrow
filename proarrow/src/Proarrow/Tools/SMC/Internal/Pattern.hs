@@ -17,6 +17,7 @@ import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..),
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Restricted
   ( Plain
+  , Restricted
   , ViaForget
   , plain
   , pattern ViaForget
@@ -218,8 +219,8 @@ lift f t = applyArrow @p @y @b @r @a f (toExpr @q @t @e @g @a t)
 returnA :: (Promonad p, Ob a) => p a a
 returnA = id
 
--- | The next fresh id after a pattern. Each variable takes one id,
--- from left to right. Units and tuple constructors take none.
+-- | The next fresh id after a pattern. Each variable takes one id.
+-- Inputs count from the left and outputs from the right. Units take no ids.
 type Next :: Nat -> Type -> Nat
 type family Next d t where
   Next d () = d
@@ -249,23 +250,15 @@ boundSequent body =
   let (vars, wiring) = patternWiring @p @d @a @t @h @r
   in lmap wiring (unSequent (body vars))
 
--- Pattern wiring expects the fresh variable last. Only a nonempty
--- captured context needs a swap to put the input focus first.
-class (KnownCtx h) => PlaceInput (h :: Context p) where
-  placeInput :: forall (a :: SYN p P). (KnownObj a) => ObjectOf (Focused a h) ~> (Env h ** V a)
-instance (Monoidal v) => PlaceInput ('[] :: Context (p :: Model @c @v cc vv)) where
-  placeInput @a = withSynOb @p @a leftUnitorInv
-instance (M.SymMonoidal v, KnownCtx (x ': xs)) => PlaceInput ((x ': xs) :: Context (p :: Model @c @v cc vv)) where
-  placeInput @a = withSynOb @p @a (withCtxOb @p @(x ': xs) (M.swap @v @(V a) @(Env (x ': xs))))
-
 {-# INLINE muTilde #-}
 muTilde
   :: forall {v} {c} {s} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) {depth} {t} {hs} {h} {e :: Interface p s}
-   . (Monoidal v, KnownObj a, PlaceInput h, Match depth a t hs h, Profunctor (Arrow p P s))
+   . (Monoidal v, KnownObj a, KnownCtx h, Match depth a t hs h, Profunctor (Arrow p P s))
   => (t -> Judgement p (Next depth t) (Open hs) e)
   -> Judgement p depth (Focused a h) e
 muTilde body =
-  Sequent (lmap (placeInput @p @h @a) (boundSequent @p @depth @h @a @e @t @hs body))
+  let f = boundSequent @p @depth @h @a @e @t @hs body
+  in Sequent (ctxCase @p @h (withSynOb @p @a (lmap leftUnitorInv f)) f)
 
 -- | Abstract a stack pattern over an open output context. The body
 -- can still use its value inputs and any other outputs in scope.
@@ -278,7 +271,7 @@ mu
 mu body =
   let (stacks, wiring) = patternWiring @p @depth @b @t @ds @d
       f = rmap wiring (unSequent (body stacks))
-  in Sequent (ctxCase @p @d (withSynOb @p @b (rmap leftUnitor f)) f)
+  in Sequent (ctxCase @p @d (withSynOb @p @b (rmap rightUnitor f)) f)
 
 -- A pair pattern must wait for the focus formula before choosing
 -- between a tensor and an embedded pair. Otherwise the single-port
@@ -292,8 +285,8 @@ class MatchPair @p d (a :: SYN p s) x y h r where
 instance (MatchPair @p d a x y h r) => Match @p d a (x, y) h r where
   patternWiring = pairWiring @p @d @a @x @y @h @r
 
--- Each component gets a fresh id. Remove the right component first
--- because it introduced the newest ports in the body.
+-- Remove the newest component first, the right one for inputs
+-- and the left one for outputs.
 instance
   {-# INCOHERENT #-}
   ( t ~ Expr @p (DepthOf t) (Local d a) a
@@ -336,23 +329,23 @@ instance
   patternWiring = (Sequent (arr (synOb @p @b)), bindVar @p @d @b @h @r)
 
 instance (Monoidal c, KnownCtx h, h ~ r) => Match @(p :: Model @c @v cc vv) d Bottom () h r where
-  patternWiring = ((), withCtxOb @p @h (rightUnitorInv @c @(Env h)))
+  patternWiring = ((), withCtxOb @p @h (leftUnitorInv @c @(Env h)))
 
 instance
   ( Monoidal c
   , KnownCtx r
   , KnownObj a
   , KnownObj b
-  , Match (Next d x) b y h m
-  , Match d a x m r
+  , Match (Next d y) a x h m
+  , Match d b y m r
   )
   => MatchPair @(p :: Model @c @v cc vv) d (a :## b) x y h r
   where
   pairWiring =
-    let (x, l) = patternWiring @p @d @a @x @m @r
-        (y, f) = patternWiring @p @(Next d x) @b @y @h @m
-        b = synOb @p @b
-    in ((x, y), M.associator' (ctxOb @p @r) (synOb @p @a) b . (l M.** b) . f)
+    let (y, r) = patternWiring @p @d @b @y @m @r
+        (x, f) = patternWiring @p @(Next d y) @a @x @h @m
+        a = synOb @p @a
+    in ((x, y), M.associatorInv' a (synOb @p @b) (ctxOb @p @r) . (a M.** r) . f)
 
 instance (a ~ Unit, Match d Bottom () h r) => Match @(p :: Model @k @v0 cc vv) d (G (a :: k)) () h r where
   patternWiring = patternWiring @p @d @Bottom @() @h @r
@@ -373,14 +366,14 @@ instance
   pairWiring = patternWiring @p @d @(F a1 :** F a2) @(x, y) @h @r
 
 instance
-  (Chirality (Base p), KnownCtx r, KnownObj a, KnownObj b, Match d (CoNeg a :** CoNeg b) (x, y) h r)
+  (Chirality (Restricted p), KnownCtx r, KnownObj a, KnownObj b, Match d (CoNeg a :** CoNeg b) (x, y) h r)
   => MatchPair @p d (CoNeg (a :## b)) x y h r
   where
   pairWiring = withSynOb @p @a $ withSynOb @p @b $ case patternWiring @p @d @(CoNeg a :** CoNeg b) @(x, y) @h @r of
-    (xy, f) -> (xy, f . (ctxOb @p @r M.** M.unparRep @(Negation (Base p)) @(OP (C a)) @(OP (C b))))
+    (xy, f) -> (xy, f . (ctxOb @p @r M.** M.unparRep @(Negation (Restricted p)) @(OP (C a)) @(OP (C b))))
 
-instance (Chirality (Base p), KnownCtx h, h ~ r) => Match @(p :: Model @c @v cc vv) d (CoNeg Bottom) () h r where
-  patternWiring = ((), withCtxOb @p @h (M.rightUnitorWith @(Env h) (M.unpar0Rep @(Negation (Base p)))))
+instance (Chirality (Restricted p), KnownCtx h, h ~ r) => Match @(p :: Model @c @v cc vv) d (CoNeg Bottom) () h r where
+  patternWiring = ((), withCtxOb @p @h (M.rightUnitorWith @(Env h) (M.unpar0Rep @(Negation (Restricted p)))))
 
 instance (Match d a ((x, y), z) h r) => Match @p d a (x, y, z) h r where
   patternWiring = let (((x, y), z), f) = patternWiring @p @d @a @((x, y), z) @h @r in ((x, y, z), f)

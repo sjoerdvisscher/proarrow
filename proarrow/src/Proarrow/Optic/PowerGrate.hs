@@ -39,7 +39,7 @@ import Proarrow.Category.Monoidal
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Action (CoprodAction)
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..), mkExponential)
+import Proarrow.Category.Monoidal.Closed (RightClosed (..), mkExponential)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..), fst, snd, (&&&))
 import Proarrow.Category.Monoidal.Distributive (Traversable (..), Traversing)
 import Proarrow.Category.Monoidal.Strength (Strong (..))
@@ -118,7 +118,7 @@ powDist rab = case snat @n of
 -- | Distribute the internal hom over the tensor power: split @x ~~> aⁿ@ into @(x ~~> a)ⁿ@ using
 -- 'CopyDiscard' projections. This makes an @n@-ary power grate a 'Proarrow.Optic.Grate.Grate'.
 splitPow
-  :: forall n k (x :: k) a. (SNatI n, Closed k, CopyDiscard k, Ob x, Ob a) => (x ~~> NFold n a) ~> NFold n (x ~~> a)
+  :: forall n k (x :: k) a. (SNatI n, RightClosed k, CopyDiscard k, Ob x, Ob a) => (x ~~> NFold n a) ~> NFold n (x ~~> a)
 splitPow = case snat @n of
   SZ -> withObExp @k @x @Unit (discard @k @(x ~~> Unit))
   SS @m ->

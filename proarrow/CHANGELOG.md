@@ -7,6 +7,8 @@
 * `Proarrow.Category.Monoidal.Chirality` associates a negation equivalence
   with a shift adjunction. `Neg` and `CoNeg` now work across both categories
   of a chirality. The dialogue interpretation uses `Chirality Pole`.
+  `Chirality adj` requires both `Freyd (Induced adj)` and `Freyd (Coinduced adj)`.
+  `carryV` and `carryC` derive their respective strengths from port movement.
 * `Chirality adj` gives `Dialogue`, `Closed` and `StarAutonomous` for
   `DUPLOID adj`. The internal hom uses `ExpSA` with polarity-reversing
   negation. The existing restriction on associativity still applies.
@@ -33,9 +35,15 @@
   category. It runs `proc` at `Id` and unwraps the resulting base arrow.
 * `runClosed` indexes a closed command through
   `Representable (Restricted p)`, including the value endpoint in the result.
-* `lam` abstracts a value pattern in `toSMC`, `proc` and `runExpr` with a closed
-  value category and `vv ~ Id`. Its first two visible type arguments are
-  the argument and result formulas, as in `lam @(F a) @(F b)`.
+* **Breaking**. SMC interprets `:->` and `:->>` as Freyd exponentials.
+  The result carries the selected endpoint's representation. Dually,
+  `:<-` and `:<<-` take the corepresentation of the first operand.
+  The interpretation is unchanged at an identity endpoint.
+* `lam` now works with any representable value promonad in a right closed
+  category. Its first two visible type arguments are the argument and
+  result formulas, as in `lam @(F a) @(F b)`. Application with `(!)` runs
+  the body after pairing the function and argument. Use `F (a ~~> b)`
+  for a pure embedded function at an effectful endpoint.
 * CCC uses the positive fragment of `toSMC` over `PROD k` and shares SMC’s
   `POS`, `Ctx`, `Term`, `unit`, `recast` and `lam`. For an explicit argument
   formula, write `lam @(F a)` in place of `lam @_ @_ @(F a)`.
@@ -43,17 +51,24 @@
   `(!)`, `delta`, `(*^)` and `(^*)` pair their operands in the same order as
   `(**)`. They require `PremonoidalProfunctor vv`, while `sumOver` only
   requires `Profunctor vv` for the value arrows.
-* For `Expr @(Plain p)` with `Chirality p`, use `lamC` and `applyC` to abstract
+* Logical negation now uses `Negation (Restricted p)`, including for models
+  with effectful endpoints. The shifts `Up` and `Dn` still use `p` directly.
+  At `Plain q` the negation reduces to `Negation q`.
+* With `Chirality (Restricted p)`, use `lamC` and `applyC` to abstract
   and supply a value argument to a computation of type `Neg a :## b`.
+  Application uses the strength of the value promonad to carry captured inputs.
   When no outputs remain, `cont` and `cut` work directly with `Neg a` and
   commands of type `Bottom`.
+* Removed the SMC aliases `Consumer d g a` and `Command d g`. Use
+  `Expr d g (Neg a)` and `Expr d g Bottom`, respectively.
 * `mu` binds a stack pattern without requiring `Chirality`. Use
   `k <| m` to send a computation to a stack. For a first-class
   covalue use `doubleNegC (cont body)` and `cutN m k` instead.
   `(##)` pairs covalues using the lax monoidal structure of negation.
   This requires `KnownObj` for both formulas, including at `Plain Pole`.
   `doubleNegV` and `doubleNegC` eliminate logical double negation on each
-  side. Their inverses are `doubleNegInvV` and `doubleNegInvC`.
+  side. Their inverses are `doubleNegInvV` and `doubleNegInvC`. The first
+  visible type argument of all four functions is now the model, e.g. `@(Plain q)`.
 * SMC's `(-<)` also applies an adjunction arrow to CBPV values of that
   adjunction, returning a computation of type `Up (F b)`. Its fixity
   changes from `infixr 0` to `infixr 2` so it binds more tightly than
@@ -85,7 +100,8 @@
   `fromCollage` for sequents. `plug f k` uses collage composition when
   their interfaces match. Write `f |> k` or `k <| f` to connect an expression
   and a coexpression at either polarity. Both operators accept tuples.
-  SMC exports the collage `<|`. Its `|>` still supplies a value to a dialogue consumer.
+  **Breaking change.** SMC now exports both operators from the collage.
+  For a dialogue consumer `k`, replace `x |> k` with `cut k x`.
 * In open commands, use `x <- SMC.output f` to bind the returned value
   of an `Out` or `k <- SMC.input g` to bind the stack of an `In`.
   The focus has no port id. Pair open commands with `(**)` to merge
@@ -98,10 +114,11 @@
 * `Proarrow.Tools.SMC.Internal.Pattern` exports the sequent binders
   `muTilde` and `mu`. Both use `Match` for tuples and units. Positive
   patterns supply pure values and negative patterns supply pure stacks.
+  Neither binder needs symmetry to expose a port.
   `mu` no longer requires `Representable p`. Use `(**)` to tensor
   stacks, `give` to return a value as a computation and `receive` to feed a
-  suspended computation to a stack. Like `give`, `receive` can be used at
-  any depth.
+  suspended computation to a stack or tuple of stacks. Like `give`,
+  `receive` can be used at any depth.
 * In `Proarrow.Tools.SMC.Internal.Term`,
   `cutPositive` connects a focused `Up a` output to an `a` input.
   `cutNegative` connects `b` to `Dn b`. Both cuts combine the remaining
@@ -125,13 +142,22 @@
 * `Neg` and `CoNeg` express logical negation. `Up` and `Dn` shift between values
   and computations. For negative `b`,
   `thunk` turns a computation at `b` into a value at `Dn b`.
-* `I`, `:**`, `:->`, `Top`, `:&&`, `Zero` and `:||` work at either polarity.
+* `I`, `:**`, `:->`, `:->>`, `:<-`, `:<<-`, `Top`, `:&&`, `Zero` and `:||` work at either polarity.
+  `OpSyn` exchanges right closure with left coclosure and left closure with
+  right coclosure without requiring symmetry.
   `Bottom` and `:##` name the negative tensor unit and tensor. `with` builds products
   at either polarity using corepresentability. For the dialogue pole a negative
   product is a coproduct in the base category.
-* Additives support effectful value arrows. `caseOf` runs the scrutinee once
-  before the selected branch. Projections, injections and `absorb` preserve
-  the effects of their input.
+* `copair` combines two coexpressions into one accepting a coproduct at
+  either polarity. `Thin` now works on both contexts and cocontexts.
+  It supplies the monoid unit for each output absent from a branch.
+* `exl`, `exr`, `inl`, `inr`, `absorb` and `absurd` now work on expressions of
+  either polarity. Projections, injections and `absorb` preserve the effects
+  of their input. `caseOf` runs the value scrutinee once before the selected branch.
+* `pairP` in `Proarrow.Limit.BinaryProduct` pairs corepresentable profunctor
+  arrows with a shared input. Its dual `copairP` in
+  `Proarrow.Colimit.BinaryCoproduct` copairs representable arrows with a shared
+  output. SMC, Kleisli and Duploid use both operations.
 * `runCoexpr @p @a @b` binds an output pattern at `b`. A positive input
   gives a command of `Restricted p` and a negative input gives a stack arrow.
 * `runExpr1 @p` abbreviates `runExpr @p @(F _) @(F _)` for value morphisms.
@@ -146,10 +172,27 @@
   results and passes negative results through unchanged. Use `thunk` and
   `force` to suspend and resume computations. A bound suspension can be
   forced again under later binders without adjusting its depth by hand.
-* `Env` tensors the interpreted ports directly. `KnownCtx`, `Union`,
-  `Merge` and `Unmerge` work at either polarity. `Merge` can copy shared
+* Added `OpModel`, `OpSyn`, `Mirrored` and `opSequent` to SMC. Turning a command
+  around exchanges the endpoint promonads, preserves port ids and
+  exchanges positive and negative cuts. `Mirrored` applies `OpSyn` to each
+  formula, so shifts, negations and connectives remain visible after rotation.
+  `withOpSyn` derives `KnownObj (OpSyn a)` from `KnownObj a` at either polarity.
+  Object evidence for shifts now requires both endpoint promonads and
+  object evidence for negation requires an adjoint equivalence.
+  `REV` now inherits initial and terminal objects.
+  The rotated model uses the inverse
+  negation equivalence for chirality and exchanges the two Freyd structures.
+  `moveOutput` and `restoreOutput` move a port in the opposite direction
+  to `move` and `restore`.
+* `Env` tensors the interpreted ports directly, with the newest input on
+  the right and newest output on the left. Input patterns assign ids from
+  left to right and output patterns from right to left to preserve tuple order. `KnownCtx`, `Union`,
+  `Merge` and `Unmerge` work at either polarity. Even with an empty context,
+  `unmerge` uses `merge` in the reversed opposite category. `Merge` can copy shared
   inputs using a cocommutative comonoid. `Unmerge` can combine shared
   outputs using a commutative monoid. Feedback inputs remain disjoint.
+  Internal code that derives `Unmerge` with an abstract polarity `s`
+  may need `Mirrorable v c s`. This equality reduces at both `P` and `N`.
   Removed the unused `HeadId` family from `Proarrow.Tools.SMC.Internal.Context`.
 * `(**)` pairs expressions, stacks and open commands. The input and
   output interfaces determine how to combine each side independently.
@@ -190,8 +233,10 @@
 * `loop` and recursive `do` now work at `Values q` for corepresentable `q`
   with `Costrong Tensor (Induced q)`. Recursive blocks also use
   `Strong Tensor (Induced q)` to run the continuation. Existing `proc`
-  programs inherit both operations from their promonad.
-* `thenOpen` carries captured inputs using `Strong Tensor (Induced p)`.
+  programs inherit both operations from their promonad. A `rec` block
+  that uses none of its own bindings runs directly, avoiding a loop
+  through the unit in lazy models.
+* `thenOpen` carries captured inputs on the left using `Strong Tensor (Induced p)`.
   See [SMC on one page](SMC.md) and the
   [API inventory](SMC-API.md).
 
@@ -199,7 +244,9 @@
 
 * `Proarrow.Category.Monoidal.Cut` adds `PositiveCut p` and
   `NegativeCut p` for profunctors between Kleisli categories.
-  `cutP` and `cutN` tensor residual ports in the base categories.
+  `cutP` and `cutN` connect the first output of the producer to the last
+  input of the consumer. Residual ports use the base tensors, with the
+  consumer on the left. Ordered cuts still run the producer first.
   `UpAt` and `DnAt` take the shifts of the original profunctor.
   For `Freyd q`, use `ViaForget q` for positive cut and
   `ViaFree q` for negative cut. Both use `orderedCut`.
@@ -208,6 +255,11 @@
   The action interfaces `PositiveAction t p` and `NegativeAction t p`
   remain available via `cutWithP` and `cutWithN`. The law suites `testPositiveCut`
   and `testNegativeCut` include agreement with closed composition.
+* `Examples.Duploid.DuoidalCuts` models parallel inputs with Day convolution
+  and ordered outputs with composition of strong endoprofunctors. Its
+  two-object example shows when reassociating mixed cuts changes the result.
+  `Examples.Duploid.Fin` uses the value side of this model to implement
+  the minimum example from Jules Hedges' Poly post.
 * `PremonoidalProfunctor` in `Proarrow.Category.Monoidal.Strength` pairs
   arrows with `premon` and has unit `preone`, including between different categories.
   Monoidal profunctors inherit `one` and `(**)` unless they supply their own instance.
@@ -235,32 +287,34 @@
   noncommutative log monoids.
 * The `Promonad` instances for `ReaderT` and `WriterT` require `Freyd p`
   for the underlying promonad. The instance for `StateT` no longer
-  requires strength.
+  requires strength. Representability of `Reader`, `ReaderT` and `StateT`
+  uses `LeftClosed` because the environment or state is the left tensor factor.
 * `KleisliForget p` is corepresentable for every promonad and representable for a
   monad. Dually, `KleisliFree p` is representable for every promonad and
   corepresentable for a comonad. Binary products in `KLEISLI p` require only
   `Comonad p` and base products, and binary coproducts require only `Monad p` and
   base coproducts.
-* `Proarrow.Profunctor.Instance.Pairing` represents commands `p (x ** y) r`. In a
-  symmetric closed category, currying either input gives an adjunction for
-  representable `p`. `fromPole` and `toPole` convert between a dialogue pole and a
+* `Proarrow.Profunctor.Instance.Pairing` represents commands `p (x ** y) r`.
+  For representable `p`, right closure gives representability of `PairingP p r`
+  and left closure gives corepresentability. Together they give an adjunction
+  without symmetry. `fromPole` and `toPole` convert between a dialogue pole and a
   pure pairing into `Dual Unit`.
 * `Proarrow.Profunctor.Instance.Restricted` restricts a profunctor between
   Kleisli categories to their base categories. It stores one command and
   supports conversion to and from `KleisliForget v :.: p :.: KleisliFree c`.
   `Values` and `Stacks` embed an ordinary input or output category via
   the identity promonad `Id`. `Plain p` combines both embeddings.
-  Positive cut supplies `Strong RightTensor (Restricted (Induced p))`.
-  Negative cut supplies `Strong Tensor (Restricted (Coinduced p))`.
+  Positive cut supplies `Strong Tensor (Restricted (Induced p))`.
+  Negative cut supplies `Strong RightTensor (Restricted (Coinduced p))`.
 * `Proarrow.Profunctor.Instance.Induced` provides the promonad of arrows between
   free computations and conversions to and from `AdjMonad`. Its dual
   `Coinduced` composes arrows between represented objects and converts to
   and from `AdjComonad`. Positive and negative cut give tensor strength to
   `Induced` and `Coinduced`, respectively. The specialised Hask instance,
   `Induced (KleisliForget p)` and `Coinduced (KleisliFree p)` also work
-  without cut. Use `rightFromCutP` or `actFromCutN` to select the
-  corresponding cut explicitly for an abstract profunctor. `actFromCutP`
-  uses symmetry to carry the extra input on the left.
+  without cut. Use `actFromCutP` or `rightFromCutN` to select the
+  corresponding cut explicitly for an abstract profunctor. `rightFromCutP` and
+  `actFromCutN` use symmetry to carry the context on the other side.
 * `HaskValue` gains tensor strength and now combines monoid values in
   execution order. `HaskValue g . HaskValue f` stores `f <> g`, matching
   `(**)` and `premon`. This reverses the previous composition order for
@@ -351,6 +405,8 @@
 
 ### Categories and instances
 
+* `REV` inherits binary products and coproducts with their original factor order.
+  `Rev p` inherits `Representable` and `Corepresentable` from `p`.
 * `Simplex` supports equalizers, coequalizers, epi–mono factorisation,
   `Comonoid Z` and `Sized`.
 * `Proarrow.Category.Instance.Bimonoid` adds the walking bimonoid with
@@ -366,8 +422,17 @@
   construction/matching pattern, and `unStr` exposes the underlying arrow.
 * `Proarrow.Category.Instance.Product` adds `interchange` and `interchangeInv` to
   distribute composition over componentwise products.
-* New `Coclosed` instances for `OPPOSITE k`, `COPROD (OPPOSITE k)` and
-  `COPROD (KLEISLI (Cont r))`.
+* **Breaking**. `Closed` and `Coclosed` now require `SymMonoidal` and both
+  one-sided instances. Move existing methods and explicit imports to
+  `RightClosed(..)` and `RightCoclosed(..)`. For symmetric tensors,
+  `LeftClosed` and `LeftCoclosed` provide defaults using `swap`.
+  Use `RightClosed` in `FREE` structure lists. `ClosedStructures` and
+  `testClosed` still describe right closure. `FREE` derives left closure
+  from right closure and symmetry.
+* `REV` exchanges sides and `OPPOSITE` exchanges closure with coclosure.
+  Endofunctor composition has right closure and coclosure via Kan extensions.
+  Day convolution has both internal homs, `DayExp` and `DayExpL`.
+  `COPROD (KLEISLI (Cont r))` has both coexponentials.
 
 ### Open games, optics and testing
 

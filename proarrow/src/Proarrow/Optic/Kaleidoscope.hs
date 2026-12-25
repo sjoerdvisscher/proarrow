@@ -56,7 +56,7 @@ import Prelude qualified as P
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt, CoprodAction)
-import Proarrow.Category.Monoidal.Closed (Closed (..), Exp)
+import Proarrow.Category.Monoidal.Closed (Exp, RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive
   ( Cotraversable (..)
   , StrongDistributiveProfunctor
@@ -173,7 +173,7 @@ instance
 -- Rendered on @'Rep' ('Exp' m)@ (legs @a ~> (m ~~> b)@) this is a
 -- 'Proarrow.Category.Monoidal.Distributive.StrongDistributiveProfunctor', so a
 -- 'Proarrow.Optic.Grate.Grate' is a 'Proarrow.Optic.Kaleidoscope.Kaleidoscope'.
-instance (Closed k, SymMonoidal k, CocommutativeComonoid (m :: k)) => MonoidalProfunctor (Rep (Exp m) :: k +-> k) where
+instance (RightClosed k, SymMonoidal k, CocommutativeComonoid (m :: k)) => MonoidalProfunctor (Rep (Exp m) :: k +-> k) where
   one = Rep (toSMC @I @(F m :-> I) \u -> lam (P.const u))
   Rep @x2 @_ @x1 l@Objs ** Rep @y2 @_ @y1 r@Objs =
     withOb2 @k @x2 @y2 (Rep both)
@@ -181,17 +181,17 @@ instance (Closed k, SymMonoidal k, CocommutativeComonoid (m :: k)) => MonoidalPr
       both = toSMC @(F x1 :** F y1) @(F m :-> F x2 :** F y2) \(x, y) ->
         lam \i -> ((l -< x) ! i, (r -< y) ! i)
 
-instance (Closed k, HasCoproducts k, Ob (m :: k)) => MonoidalProfunctor (Coprod (Rep (Exp m)) :: COPROD k +-> COPROD k) where
+instance (RightClosed k, HasCoproducts k, Ob (m :: k)) => MonoidalProfunctor (Coprod (Rep (Exp m)) :: COPROD k +-> COPROD k) where
   one = withObExp @k @m @InitialObject (Coprod (Rep initiate))
   Coprod (Rep @x2 l) ** Coprod (Rep @y2 r) =
     withObCoprod @k @x2 @y2 (Coprod (Rep ((lft @k @x2 @y2 ^^^ obj @m) . l ||| (rgt @k @x2 @y2 ^^^ obj @m) . r)))
-instance (Closed k, SymMonoidal k, Ob (m :: k)) => Strong Tensor (Rep (Exp m) :: k +-> k) where
+instance (RightClosed k, SymMonoidal k, Ob (m :: k)) => Strong Tensor (Rep (Exp m) :: k +-> k) where
   act @a (Rep @y @_ @x p@Objs) =
     withOb2 @k @a @y (Rep strong)
     where
       strong = toSMC @(F a :** F x) @(F m :-> F a :** F y) \(a, x) ->
         lam \i -> (a, (p -< x) ! i)
-instance (Closed k, HasCoproducts k, Comonoid (m :: k)) => Strong CoprodAction (Rep (Exp m) :: k +-> k) where
+instance (RightClosed k, HasCoproducts k, Comonoid (m :: k)) => Strong CoprodAction (Rep (Exp m) :: k +-> k) where
   act @(COPR a) (Rep @y p) =
     p //
       withObCoprod @k @a @y
@@ -206,13 +206,13 @@ instance (Closed k, HasCoproducts k, Comonoid (m :: k)) => Strong CoprodAction (
 -- | The exponential pair for a comonoid exponent: @m ~~> -@ is the reader applicative. So every
 -- 'Proarrow.Optic.Grate.Grate' is a kaleidoscope.
 instance
-  (Closed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (m :: k))
+  (RightClosed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (m :: k))
   => CotravFl (Rep (Exp m) :: k +-> k) (Corep (Exp m))
 
-instance (Closed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (m :: k)) => Traversing (Rep (Exp m) :: k +-> k)
+instance (RightClosed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (m :: k)) => Traversing (Rep (Exp m) :: k +-> k)
 
 instance
-  (Closed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (m :: k))
+  (RightClosed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid (m :: k))
   => KaleidoFl (Rep (Exp m) :: k +-> k) (Corep (Exp m))
   where
   kaleidoP (Rep h) (Corep i) rab = dimap h i (kaleidoAct @_ @(Rep (Exp m)) rab)

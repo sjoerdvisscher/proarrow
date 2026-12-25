@@ -22,11 +22,11 @@ import Proarrow.Category.Monoidal
   , unpar0Corep
   )
 import Proarrow.Category.Monoidal.Chirality (Chirality (..), cancelPositive, negateInput, turn)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
 import Proarrow.Category.Monoidal.Strength (Freyd, premon)
-import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
+import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core
   ( CAT
@@ -43,7 +43,7 @@ import Proarrow.Core
   , (//)
   , type (+->)
   )
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), pairP)
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepUniv, withObCorep)
 import Proarrow.Profunctor.Instance.Induced (Induced (..))
@@ -228,7 +228,7 @@ instance (HasBinaryCoproducts p, Adjunction adj) => HasBinaryCoproducts (DUPLOID
       withPosOb @y $
         withObCoprod @p @(Pos x) @(Pos y) $
           withNegOb @a $
-            Duploid (tabulate (index f ||| index g))
+            Duploid (copairP f g)
 
 instance (HasBinaryProducts n, Adjunction adj) => HasBinaryProducts (DUPLOID (adj :: n +-> p)) where
   type a && b = N (Neg a && Neg b)
@@ -240,7 +240,7 @@ instance (HasBinaryProducts n, Adjunction adj) => HasBinaryProducts (DUPLOID (ad
       withNegOb @y $
         withObProd @n @(Neg x) @(Neg y) $
           withPosOb @a $
-            Duploid (cotabulate (coindex f &&& coindex g))
+            Duploid (pairP f g)
 
 -- | Negating a thunk is equivalent to returning the negated computation.
 -- For positive objects there is no shift to exchange.
@@ -295,7 +295,12 @@ instance (Chirality adj, neg ~ Negation adj) => Dialogue (DUPLOID (adj :: c +-> 
 
 -- | The internal hom is negative. Currying moves the argument into par.
 -- As with tensor, unrestricted naturality would require interchange.
-instance (Chirality adj) => Closed (DUPLOID adj) where
+instance (Chirality adj) => LeftClosed (DUPLOID adj) where
+  withObExpL @a @b r = withObExp @(DUPLOID adj) @a @b r
+  curryL @a @b = curryLViaSwap @(DUPLOID adj) @a @b
+  applyL @a @b = applyLViaSwap @(DUPLOID adj) @a @b
+
+instance (Chirality adj) => RightClosed (DUPLOID adj) where
   type a ~~> b = ExpSA a b
   withObExp @a @b r =
     withObDual @(DUPLOID adj) @b $

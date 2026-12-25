@@ -1,12 +1,12 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Closed monoidal categories: 'Closed' provides the internal hom @a '~~>' b@, right adjoint to
+-- | Closed monoidal categories. 'RightClosed' provides the internal hom @a '~~>' b@, right adjoint to
 -- tensoring, with 'curry', 'apply' and functoriality @('^^^')@. Also defines cartesian closed
 -- ('CCC') and bicartesian closed ('BiCCC') categories.
 module Proarrow.Category.Monoidal.Closed where
 
 import Data.Kind (Constraint, Type)
-import Prelude (($))
+import Prelude (($), type (~))
 import Prelude qualified as P
 
 import Type.Reflection (SomeTypeRep (..), typeRep)
@@ -30,8 +30,9 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), type (**!))
+import Proarrow.Category.Monoidal.Rev (REV (R), Rev (..))
 import Proarrow.Category.Monoidal.Strictified (Fold, Strictified (..), concatMany, obj1, singleton, splitMany, (==))
-import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), obj, type (+->))
+import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), UN, obj, type (+->))
 import Proarrow.Functor (FunctorForRep (..))
 import Proarrow.Limit.BinaryProduct ()
 import Proarrow.Object (SomeOf (..), pattern Objs)
@@ -39,7 +40,7 @@ import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Representable (Rep (..))
 import Proarrow.Tools.Laws (Bijection (..), Law (..), Laws (..), bijection, (===))
 
-infixr 2 ~~>
+infixr 2 ~~>, ~>>
 
 -- | A (right) closed monoidal category: every @b '~~>' c@ is an internal hom, right adjoint to
 -- tensoring with @b@. 'curry' and 'Proarrow.Category.Monoidal.Closed.uncurry' witness the
@@ -58,7 +59,7 @@ infixr 2 ~~>
 -- contravariant in its second argument and covariant in its first.
 --
 -- Checked by 'Proarrow.Testing.Laws.testClosed'.
-class (Monoidal k) => Closed k where
+class (Monoidal k) => RightClosed k where
   -- | The internal hom (exponential) object.
   type (a :: k) ~~> (b :: k) :: k
 
@@ -77,57 +78,115 @@ class (Monoidal k) => Closed k where
     withObExp @k @a @b $
       let ab = obj @(a ~~> b) in curry @k @(a ~~> b) @x (f . apply @k @a @b . (ab ** g))
 
-uncurry :: forall {k} b c (a :: k). (Closed k) => (Ob b, Ob c) => a ~> b ~~> c -> a ** b ~> c
+uncurry :: forall {k} b c (a :: k). (RightClosed k) => (Ob b, Ob c) => a ~> b ~~> c -> a ** b ~> c
 uncurry f = apply @k @b @c . (f ** obj @b)
 
-curryS :: forall {k} b c (a :: k). (Closed k) => [a, b] ~> '[c] -> '[a] ~> '[b ~~> c]
+curryS :: forall {k} b c (a :: k). (RightClosed k) => [a, b] ~> '[c] -> '[a] ~> '[b ~~> c]
 curryS (Str f) = withObExp @k @b @c $ Str (curry @k @a @b @c f)
 
 curryS'
-  :: forall {k} as c (b :: k). (Closed k, Ob as, Ob b) => (as ** '[b]) ~> '[c] -> as ~> '[b ~~> c]
+  :: forall {k} as c (b :: k). (RightClosed k, Ob as, Ob b) => (as ** '[b]) ~> '[c] -> as ~> '[b ~~> c]
 curryS' f = concatMany == curryS @b @c @(Fold as) (splitMany @as ** obj1 == f)
 
-applyS :: forall {k} (a :: k) b. (Closed k, Ob a, Ob b) => '[a ~~> b, a] ~> '[b]
+applyS :: forall {k} (a :: k) b. (RightClosed k, Ob a, Ob b) => '[a ~~> b, a] ~> '[b]
 applyS = withObExp @k @a @b $ Str (apply @k @a @b)
 
-uncurryS :: forall {k} b c (a :: k). (Closed k, Ob b, Ob c) => '[a] ~> '[b ~~> c] -> '[a, b] ~> '[c]
+uncurryS :: forall {k} b c (a :: k). (RightClosed k, Ob b, Ob c) => '[a] ~> '[b ~~> c] -> '[a, b] ~> '[c]
 uncurryS f = f ** obj1 == applyS
 
-uncurryS' :: forall {k} as b (c :: k). (Closed k, Ob b, Ob c) => as ~> '[b ~~> c] -> (as ** '[b]) ~> '[c]
+uncurryS' :: forall {k} as b (c :: k). (RightClosed k, Ob b, Ob c) => as ~> '[b ~~> c] -> (as ** '[b]) ~> '[c]
 uncurryS' f@Str{} = concatMany @as ** obj1 == uncurryS @b @c @(Fold as) (splitMany == f)
 
-compS :: forall {k} (a :: k) b c. (Closed k, Ob a, Ob b, Ob c) => '[b ~~> c, a ~~> b] ~> '[a ~~> c]
+compS :: forall {k} (a :: k) b c. (RightClosed k, Ob a, Ob b, Ob c) => '[b ~~> c, a ~~> b] ~> '[a ~~> c]
 compS =
   withObExp @k @b @c $
     withObExp @k @a @b $
       curryS' (obj1 ** applyS @a @b == applyS @b @c)
 
-comp :: forall {k} (a :: k) b c. (Closed k, Ob a, Ob b, Ob c) => (b ~~> c) ** (a ~~> b) ~> a ~~> c
+comp :: forall {k} (a :: k) b c. (RightClosed k, Ob a, Ob b, Ob c) => (b ~~> c) ** (a ~~> b) ~> a ~~> c
 comp = unStr (compS @a @b @c)
 
-mkExponentialS :: forall {k} (a :: k) b. (Closed k) => '[a] ~> '[b] -> '[] ~> '[a ~~> b]
+mkExponentialS :: forall {k} (a :: k) b. (RightClosed k) => '[a] ~> '[b] -> '[] ~> '[a ~~> b]
 mkExponentialS f@Str{} = curryS' f
 
-mkExponential :: forall {k} a b. (Closed k) => (a :: k) ~> b -> Unit ~> (a ~~> b)
+mkExponential :: forall {k} a b. (RightClosed k) => (a :: k) ~> b -> Unit ~> (a ~~> b)
 mkExponential ab = unStr (mkExponentialS (singleton ab))
 
-lowerS :: forall {k} (a :: k) b. (Closed k, Ob a, Ob b) => ('[] ~> '[a ~~> b]) -> '[a] ~> '[b]
+lowerS :: forall {k} (a :: k) b. (RightClosed k, Ob a, Ob b) => ('[] ~> '[a ~~> b]) -> '[a] ~> '[b]
 lowerS = uncurryS'
 
-lower :: forall {k} (a :: k) b. (Closed k, Ob a, Ob b) => (Unit ~> (a ~~> b)) -> a ~> b
+lower :: forall {k} (a :: k) b. (RightClosed k, Ob a, Ob b) => (Unit ~> (a ~~> b)) -> a ~> b
 lower f = unStr (lowerS (Str f)) \\ f
 
-toEl :: forall {k} (a :: k). (Closed k, Ob a) => a ~> Unit ~~> a
+toEl :: forall {k} (a :: k). (RightClosed k, Ob a) => a ~> Unit ~~> a
 toEl = curry @k @a @Unit @a rightUnitor
 
-instance Closed Type where
+-- | Left closure gives the natural bijection
+-- @Hom(b '**' a, c) ≅ Hom(a, b '~>>' c)@. The defaults use right closure
+-- and symmetry. The laws are those of 'RightClosed' with tensor reversed.
+class (Monoidal k) => LeftClosed k where
+  type (a :: k) ~>> (b :: k) :: k
+  type a ~>> b = a ~~> b
+
+  withObExpL :: (Ob (a :: k), Ob b) => ((Ob (a ~>> b)) => r) -> r
+  default withObExpL :: (RightClosed k, (a ~>> b) ~ (a ~~> b), Ob (a :: k), Ob b) => ((Ob (a ~>> b)) => r) -> r
+  withObExpL @a @b r = withObExp @k @a @b r
+
+  curryL :: (Ob (a :: k), Ob b) => b ** a ~> c -> a ~> b ~>> c
+  default curryL
+    :: forall a b c. (RightClosed k, SymMonoidal k, (b ~>> c) ~ (b ~~> c), Ob (a :: k), Ob b) => b ** a ~> c -> a ~> b ~>> c
+  curryL = curryLViaSwap @k @a @b
+
+  applyL :: (Ob (a :: k), Ob b) => a ** (a ~>> b) ~> b
+  default applyL :: (RightClosed k, SymMonoidal k, (a ~>> b) ~ (a ~~> b), Ob (a :: k), Ob b) => a ** (a ~>> b) ~> b
+  applyL @a @b = applyLViaSwap @k @a @b
+
+curryLViaSwap :: forall k (a :: k) b c. (SymMonoidal k, RightClosed k, Ob a, Ob b) => b ** a ~> c -> a ~> b ~~> c
+curryLViaSwap f = curry @k @a @b (f . swap @k @a @b)
+
+applyLViaSwap :: forall k (a :: k) b. (SymMonoidal k, RightClosed k, Ob a, Ob b) => a ** (a ~~> b) ~> b
+applyLViaSwap = withObExp @k @a @b (apply @k @a @b . swap @k @a @(a ~~> b))
+
+uncurryL :: forall {k} b c (a :: k). (LeftClosed k, Ob b, Ob c) => a ~> b ~>> c -> b ** a ~> c
+uncurryL f = applyL @k @b @c . (obj @b ** f)
+
+-- | The left internal hom acts on arrows as the right hom in 'REV'.
+mapExpL :: forall {k} (a :: k) b x y. (LeftClosed k) => b ~> y -> x ~> a -> a ~>> b ~> x ~>> y
+mapExpL f g = case Rev f ^^^ Rev g of Rev h -> h
+
+-- | Symmetric monoidal closure. The two internal homs are canonically
+-- isomorphic by transposing evaluation across the symmetry.
+class (SymMonoidal k, LeftClosed k, RightClosed k) => Closed k
+
+instance (SymMonoidal k, LeftClosed k, RightClosed k) => Closed k
+
+instance (LeftClosed k) => RightClosed (REV k) where
+  type R a ~~> R b = R (a ~>> b)
+  withObExp @(R a) @(R b) r = withObExpL @k @a @b r
+  curry @(R a) @(R b) (Rev f) = Rev (curryL @k @a @b f)
+  apply @(R a) @(R b) = Rev (applyL @k @a @b)
+
+instance (RightClosed k) => LeftClosed (REV k) where
+  type R a ~>> R b = R (a ~~> b)
+  withObExpL @(R a) @(R b) r = withObExp @k @a @b r
+  curryL @(R a) @(R b) (Rev f) = Rev (curry @k @a @b f)
+  applyL @(R a) @(R b) = Rev (apply @k @a @b)
+
+instance LeftClosed Type
+instance LeftClosed ()
+instance LeftClosed BOOL where
+  withObExpL @a @b r = withObExp @BOOL @a @b r
+  curryL @a @b = curryLViaSwap @BOOL @a @b
+  applyL @a @b = applyLViaSwap @BOOL @a @b
+
+instance RightClosed Type where
   type a ~~> b = a -> b
   withObExp r = r
   curry = P.curry
   apply = P.uncurry id
   (^^^) = P.flip dimap
 
-instance Closed () where
+instance RightClosed () where
   type '() ~~> '() = '()
   withObExp r = r
   curry U.Unit = U.Unit
@@ -135,7 +194,7 @@ instance Closed () where
   U.Unit ^^^ U.Unit = U.Unit
 
 -- | Implication is the internal hom of the walking arrow: @a ~~> b@ is @'BoolLeq' a b@.
-instance Closed BOOL where
+instance RightClosed BOOL where
   type a ~~> b = BoolLeq a b
   withObExp @a @b r = case (obj @a, obj @b) of
     (Fls, Fls) -> r
@@ -160,55 +219,62 @@ instance Closed BOOL where
     (Tru, Fls) -> Fls
     (Tru, Tru) -> Tru
 
-instance (Closed j, Closed k) => Closed (j, k) where
+instance (RightClosed j, RightClosed k) => RightClosed (j, k) where
   type '(a1, a2) ~~> '(b1, b2) = '(a1 ~~> b1, a2 ~~> b2)
   withObExp @'(a1, a2) @'(b1, b2) r = withObExp @j @a1 @b1 (withObExp @k @a2 @b2 r)
   curry @'(a1, a2) @'(b1, b2) (f1 :**: f2) = curry @j @a1 @b1 f1 :**: curry @k @a2 @b2 f2
   apply @'(a1, a2) @'(b1, b2) = apply @j @a1 @b1 :**: apply @k @a2 @b2
   (f1 :**: f2) ^^^ (g1 :**: g2) = (f1 ^^^ g1) :**: (f2 ^^^ g2)
 
+instance (LeftClosed j, LeftClosed k) => LeftClosed (j, k) where
+  type '(a1, a2) ~>> '(b1, b2) = '(a1 ~>> b1, a2 ~>> b2)
+  withObExpL @'(a1, a2) @'(b1, b2) r = withObExpL @j @a1 @b1 (withObExpL @k @a2 @b2 r)
+  curryL @'(a1, a2) @'(b1, b2) (f1 :**: f2) = curryL @j @a1 @b1 f1 :**: curryL @k @a2 @b2 f2
+  applyL @'(a1, a2) @'(b1, b2) = applyL @j @a1 @b1 :**: applyL @k @a2 @b2
+
 data family ExpRep :: (OPPOSITE k, k) +-> k
-instance (Closed k) => FunctorForRep (ExpRep :: (OPPOSITE k, k) +-> k) where
+instance (RightClosed k) => FunctorForRep (ExpRep :: (OPPOSITE k, k) +-> k) where
   type ExpRep @ '(OP a, b) = a ~~> b
   fmap (Op f :**: g) = g ^^^ f
 
 data family Not (r :: k) :: OPPOSITE k +-> k
-instance (Closed k, Ob r) => FunctorForRep (Not (r :: k)) where
+instance (RightClosed k, Ob r) => FunctorForRep (Not (r :: k)) where
   type Not r @ OP a = a ~~> r
   fmap (Op f) = obj @r ^^^ f
 
 -- | The "reader"\/exponential-by-@m@ functor, covariant unlike 'Not' (which fixes the codomain).
 data family Exp (m :: k) :: k +-> k
 
-instance (Closed k, Ob m) => FunctorForRep (Exp m :: k +-> k) where
+instance (RightClosed k, Ob m) => FunctorForRep (Exp m :: k +-> k) where
   type Exp m @ a = m ~~> a
   fmap f = f ^^^ obj @m
 
--- | The Op-Op adjunction, giving rise to the continuation monad.
-instance (Closed k, SymMonoidal k, Ob r) => Corepresentable (Rep (Not (r :: k))) where
-  type Rep (Not r) %% a = OP (a ~~> r)
-  cotabulate (Op f) = Rep (swapClosed @r f) \\ f
-  coindex (Rep f) = Op (swapClosed @r f)
-  corepMap f = Op (obj @r ^^^ f)
+-- | Currying opposite factors gives the continuation adjunction.
+-- The two internal homs need not coincide.
+instance (RightClosed k, LeftClosed k, Ob r) => Corepresentable (Rep (Not (r :: k))) where
+  type Rep (Not r) %% a = OP (a ~>> r)
+  cotabulate @a @b (Op f) = Rep (curry @k @a @(UN OP b) (uncurryL @a @r f)) \\ f
+  coindex @a @b (Rep f) = Op (curryL @k @(UN OP b) @a (uncurry @(UN OP b) @r f)) \\ f
+  corepMap f = Op (mapExpL (obj @r) f)
 
-swapClosed :: forall {k} (c :: k) a b. (Closed k, SymMonoidal k, Ob b, Ob c) => a ~> b ~~> c -> b ~> a ~~> c
+swapClosed :: forall {k} (c :: k) a b. (RightClosed k, SymMonoidal k, Ob b, Ob c) => a ~> b ~~> c -> b ~> a ~~> c
 swapClosed f = curry @k @b @a (uncurry @b @c f . swap @k @b @a) \\ f
 
 data family (-->) (a :: k) (b :: k) :: k
 
--- | The structures the free category needs for 'Closed', and those its laws are stated for.
+-- | The structures the free category needs for 'RightClosed', and those its laws are stated for.
 type ClosedStructures :: [Kind -> Constraint]
-type ClosedStructures = '[Monoidal, Closed]
+type ClosedStructures = '[Monoidal, RightClosed]
 
 instance (IsFreeOb (a :: FREE cs p), IsFreeOb b, ClosedStructures `Elems` cs) => IsFreeOb (a --> b) where
   type Lower f (a --> b) = Lower f a ~~> Lower f b
   withTypeableFreeOb r = withTypeableFreeOb @a (withTypeableFreeOb @b r)
   freeObChildren = [Some @a, Some @b]
-  lowerOb @k' @f r = fromAll @Closed @cs @k' (withLowerOb @f @a (withLowerOb @f @b (withObExp @k' @(Lower f a) @(Lower f b) r)))
-instance (ClosedStructures `Elems` cs) => HasStructure cs (p :: CAT k) Closed where
-  data Struct Closed a b where
-    Apply :: (Ob a, Ob b) => Struct Closed ((a --> b) **! a) b
-    Curry :: forall a b c. (Ob a, Ob b) => (a **! b) ~> c -> Struct Closed a (b --> c)
+  lowerOb @k' @f r = fromAll @RightClosed @cs @k' (withLowerOb @f @a (withLowerOb @f @b (withObExp @k' @(Lower f a) @(Lower f b) r)))
+instance (ClosedStructures `Elems` cs) => HasStructure cs (p :: CAT k) RightClosed where
+  data Struct RightClosed a b where
+    Apply :: (Ob a, Ob b) => Struct RightClosed ((a --> b) **! a) b
+    Curry :: forall a b c. (Ob a, Ob b) => (a **! b) ~> c -> Struct RightClosed a (b --> c)
   sameStructure Apply Apply = P.True
   sameStructure (Curry _) (Curry _) = P.True
   sameStructure _ _ = P.False
@@ -228,15 +294,17 @@ instance (ClosedStructures `Elems` cs) => HasStructure cs (p :: CAT k) Closed wh
     withLowerOb @f @a (withLowerOb @f @b (curry @_ @(Lower f a) @(Lower f b)))
       P.<$> go f
 
-instance (WithShow a) => P.Show (Struct Closed a b) where
+instance (WithShow a) => P.Show (Struct RightClosed a b) where
   showsPrec _ Apply = P.showString "apply"
   showsPrec d (Curry f) = P.showParen (d P.> 10) $ P.showString "curry " . P.showsPrec 11 f
 
-instance (ClosedStructures `Elems` cs) => Closed (FREE cs (p :: CAT k)) where
+instance (ClosedStructures `Elems` cs) => RightClosed (FREE cs (p :: CAT k)) where
   type a ~~> b = a --> b
   withObExp r = r
   curry f = St (Curry f) Nil \\ f
   apply = St Apply Nil
+
+instance (ClosedStructures `Elems` cs, SymMonoidal (FREE cs p)) => LeftClosed (FREE cs (p :: CAT k))
 
 -- | 'apply' undoes 'curry' and every arrow into an exponential is the 'curry' of one ('curry' is
 -- a bijection with inverse @f |-> 'apply' . (f '**' 'id')@), 'curry' is natural in all three

@@ -7,8 +7,8 @@ import Prelude (Either (..), either, ($))
 
 import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
 import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Tensor)
-import Proarrow.Category.Monoidal.Closed (Closed (..), curry, uncurry)
-import Proarrow.Category.Monoidal.Coclosed (Coclosed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..), curry, uncurry)
+import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed, RightCoclosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
@@ -71,13 +71,17 @@ instance Dialogue (KLEISLI (Cont (r :: Type))) where
 instance StarAutonomous (KLEISLI (Cont (r :: Type))) where
   dualInv (Kleisli (Cont f)) = Kleisli (Cont \k b -> f (\g -> g b) k)
   doubleNeg = Kleisli (Cont \k nn -> nn k)
-instance Closed (KLEISLI (Cont (r :: Type))) where
+instance LeftClosed (KLEISLI (Cont (r :: Type)))
+
+instance RightClosed (KLEISLI (Cont (r :: Type))) where
   type a ~~> b = ExpSA a b
   withObExp r = r
   curry = currySA
   apply = applySA
   (^^^) = expSA
-instance Coclosed (COPROD (KLEISLI (Cont (r :: Type)))) where
+instance LeftCoclosed (COPROD (KLEISLI (Cont (r :: Type))))
+
+instance RightCoclosed (COPROD (KLEISLI (Cont (r :: Type)))) where
   type (<~~) @(COPROD (KLEISLI (Cont r))) (COPR (KL a)) (COPR (KL b)) = COPR (KL (a, b -> r))
   withObCoExp r = r
   coeval = Coprod (Kleisli (Cont \k a -> k (Left (a, \b -> k (Right b)))))

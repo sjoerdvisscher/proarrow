@@ -12,7 +12,7 @@ import Prelude qualified as P
 import Proarrow.Category.Enriched.Thin (ThinProfunctor (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Core (CategoryOf (..), Is, Profunctor (..), Promonad (..), UN, dimapDefault)
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
@@ -92,7 +92,9 @@ instance ((b) => c) => (b :=> c) where
 reifyExp :: forall b c r. CNSTRNT b :- CNSTRNT c -> ((b :=> c) => r) -> r
 reifyExp = withDict @(b :=> c)
 
-instance Closed CONSTRAINT where
+instance LeftClosed CONSTRAINT
+
+instance RightClosed CONSTRAINT where
   type a ~~> b = CNSTRNT (UN CNSTRNT a :=> UN CNSTRNT b)
   withObExp r = r
   curry @_ @(CNSTRNT b) (Entails @_ @c f) = Entails \r -> reifyExp (Entails @b @c f) r

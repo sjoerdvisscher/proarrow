@@ -116,9 +116,9 @@ Both `plug x m |> k` and `plug m k <| x` compose the same three arrows.
 For a value `x`, command `m` and stack `k`, this computes
 `dimap (Kleisli x) (Kleisli k) (unRestricted m)` on the underlying arrows.
 In [Jermaine](Jermaine.hs), `liftCoexpr` extends the stack and the final
-`<|` applies it to the stream producer. SMC exports `mu` and `<|` directly.
-Import `plug` and this version of `|>` from `Internal.Collage`.
-The public `SMC.|>` supplies a value to a dialogue consumer.
+`<|` applies it to the stream producer. SMC exports `mu`, `<|` and `|>`.
+Import `plug` from `Internal.Collage` for composition at a general interface.
+Use `cut k x` to supply a value to a dialogue consumer.
 
 A value can feed a value or a command. A command can feed a stack,
 and two stacks can compose. In each case `plug` requires only
@@ -244,14 +244,14 @@ The sequent operators build tuples with the same `(**)` used for terms.
 For terms, `(**)` merges the inputs. For stacks, it collects the outputs.
 Here the tuple expands to `(first ** till) ** (second ** till)`.
 
-Inside the binder, the left stack writes ports 0 and 2, the right stack
-writes ports 1 and 2. The outer pair therefore has three outputs.
+Inside the binder, the left stack writes ports 2 and 0, the right stack
+writes ports 1 and 0. The outer pair therefore has three outputs.
 
 ~~~haskell
-'[ '(2, G Cents), '(1, G String), '(0, G String)]
+'[ '(2, G String), '(1, G String), '(0, G Cents)]
 ~~~
 
-Only port 2 needs a commutative monoid. `Cents` uses integer addition.
+Only port 0 needs a commutative monoid. `Cents` uses integer addition.
 The two strings have the same type and different port ids, so they
 remain separate. The binder packages the outputs as
 `((firstReceipt, secondReceipt), total)`. Exchanging tea at 250 cents
@@ -367,8 +367,8 @@ a state. The exhaustive test compares both orders with `outside` and
 
 A cut connects the focused output of the first judgement to the focused input of the second.
 The depth in `Sequent p depth gamma delta` supplies the fresh id.
-Each variable or covariable advances the depth by one, from left to
-right. A unit pattern uses no ids. In the example above, `mu` binds
+Each variable or covariable advances the depth by one. Input patterns
+count from the left and output patterns from the right. A unit pattern uses no ids. In the example above, `mu` binds
 `done` at depth 0. The first cut is at depth 1 and the second at depth 2.
 
 Two nested binders can have the same formula. The fresh variables
@@ -478,10 +478,10 @@ object constraints, are
 type UpAt p a = UN KL (p %% KL a)
 type DnAt p b = UN KL (p % KL b)
 
-cutP :: Restricted p x (y ** UpAt p a) -> Restricted p (a ** z) w
-     -> Restricted p (x ** z) (y ** w)
-cutN :: Restricted p x (y ** b) -> Restricted p (DnAt p b ** z) w
-     -> Restricted p (x ** z) (y ** w)
+cutP :: Restricted p x (UpAt p a ** y) -> Restricted p (z ** a) w
+     -> Restricted p (z ** x) (w ** y)
+cutN :: Restricted p x (b ** y) -> Restricted p (z ** DnAt p b) w
+     -> Restricted p (z ** x) (w ** y)
 ~~~
 
 Here `Restricted` supplies the base-category `dimap` for wiring. We
@@ -506,23 +506,23 @@ Restricted (Coinduced p) a b  ≅ Restricted p (DnAt p a) b
 
 For positive strength, start with `f :: Restricted p a (UpAt p b)`.
 Introduce an empty residual output and cut against the variable for
-`b ** z`. For negative strength use the covariable for `y ** a` and
+`z ** b`. For negative strength use the covariable for `a ** y` and
 introduce an empty residual input on the consumer. Suppressing object
 evidence and the constructors for induced arrows, the implementations compute
 
 ~~~haskell
-carryRight z f =
-  rmap leftUnitor
-    (cutP (rmap leftUnitorInv f) (Restricted (corepUniv @p @(KL (b ** z)))))
+carryLeft z f =
+  rmap rightUnitor
+    (cutP (rmap rightUnitorInv f) (Restricted (corepUniv @p @(KL (z ** b)))))
 
-carryLeft y g =
-  lmap rightUnitorInv
-    (cutN (Restricted (repUniv @p @(KL (y ** a)))) (lmap rightUnitor g))
+carryRight y g =
+  lmap leftUnitorInv
+    (cutN (Restricted (repUniv @p @(KL (a ** y)))) (lmap leftUnitor g))
 ~~~
 
-Positive cut gives `Strong RightTensor` directly. Moving `z` to the left
+Positive cut gives `Strong Tensor` directly. Moving `z` to the right
 requires swaps in the base category. Negative cut already carries `y`
-on the left and gives `Strong Tensor`. Both implementations
+on the right and gives `Strong RightTensor`. Both implementations
 typecheck without a tensor on Kleisli morphisms. In the logged examples,
 both satisfy the unit, tensor, naturality and dinaturality checks for
 `Strong Tensor`, preserve identity and composition, and pair left to right.
@@ -599,13 +599,13 @@ Using the representation of `Restricted p` here could introduce an
 additional endpoint effect. In particular, if `p = Plain q` the shifts
 above recover the shifts of `q`.
 
-The focus sits to the right of the producer's remaining outputs and
-to the left of the consumer's remaining inputs. When either context
+The focus sits to the left of the producer's remaining outputs and
+to the right of the consumer's remaining inputs. When either context
 is empty, `connect` inserts the corresponding unitor. Only the two
 residual contexts on each side need wiring.
 
 ~~~haskell
-type Wiring p g d h e = (Merge @p g h, Unmerge @p d e)
+type Wiring p g d h e = (Merge @p h g, Unmerge @p e d)
 ~~~
 
 The [Jermaine example](Jermaine.hs) uses `runClosed @(Plain Pole)` and
@@ -643,7 +643,7 @@ They also provide the *other* transpose in their respective presentations.
 With a lawful symmetric monoidal Kleisli category and the canonical
 tensor-preserving embedding, both rows extend to the
 [full cut laws](../../../src/Proarrow/Category/Monoidal/Cut.hs).
-Inside that category both use `second g . associator . first f`.
+Inside that category both use `first g . associatorInv . second f`.
 For noncommuting effects this expression still gives an evaluation order.
 External naturality can change it. For example, take all ports to be
 units and start with identity commands. A writer on each residual
@@ -733,14 +733,16 @@ compatible with promonad identity and composition.
 
 ~~~haskell
 orderedCut :: Freyd p
-           => p x (y ** a) -> p (a ** z) w -> p (x ** z) (y ** w)
-orderedCut f g = second' g . rmap associator (first' f)
+           => p x (a ** y) -> p (z ** a) w -> p (z ** x) (w ** y)
+orderedCut f g = first' g . rmap associatorInv (second' f)
 ~~~
 
 Object constraints and type applications are omitted. The only change
 of grouping is pure. A chain runs `f`, `g`, `h` in order under either
 bracketing. The strength laws let us carry the untouched wires past
-each step. With `a = Unit` the cut gives `premon f g` up to unitors.
+each step. With `a = Unit` the producer runs first on the right, followed
+by the consumer on the left. In a symmetric base, exchanging both
+inputs and outputs gives `premon f g` up to unitors.
 With `y = Unit` it gives open positive bind up to input order.
 
 Consider moving one map from a command to the outside of the cut.
@@ -756,36 +758,36 @@ For `KleisliForget`, input maps already come from the base, so only
 `j` needs a restriction. For `KleisliFree`, output maps already come
 from the base, so only `k` needs one. A central map commutes with every
 independent command. Lifting a base map with `arr` suffices in both
-cases. The writer test exercises each move and compares a unit cut
-with SMC pairing.
+cases. The writer test exercises each move. The Kleisli tests compare unit cuts
+with `premon` after exchanging the residuals.
 
 ### Actions on the residual ports
 
-Write `y ▷ b` for the
-action of an output context on a computation object, and `a ◁ z`
+Write `b ◁ y` for the
+action of an output context on a computation object, and `z ▷ a`
 for the action of an input context on a value object. The [action interfaces](../../../src/Proarrow/Category/Monoidal/Cut.hs)
 use the following signatures, omitting object constraints.
 
 ~~~haskell
-cutWithP :: p x (y ▷ (p %% a)) -> p (a ** z) w       -> p (x ** z) (y ▷ w)
-cutWithN :: p x (y ** b)       -> p ((p % b) ◁ z) w  -> p (x ◁ z) (y ** w)
+cutWithP :: p x ((p %% a) ◁ y) -> p (z ** a) w       -> p (z ** x) (w ◁ y)
+cutWithN :: p x (b ** y)       -> p (z ▷ (p % b)) w  -> p (z ▷ x) (w ** y)
 ~~~
 
 For `p :: c +-> v`, positive cut keeps the tensor of `v` and uses
-`Act out y b` for `y ▷ b`. Negative cut keeps the tensor of `c` and
-uses `Act inp (R z) a` for `a ◁ z`. The existing
+`Act out (R y) b` for `b ◁ y`. Negative cut keeps the tensor of `c` and
+uses `Act inp z a` for `z ▷ a`. The existing
 [`MonoidalAction`](../../../src/Proarrow/Category/Monoidal/Action.hs)
 is a left action. [`REV`](../../../src/Proarrow/Category/Monoidal/Rev.hs)
-lets it express a right action while keeping the input order.
+lets it express a right action while keeping the output order.
 
 | Interpretation | Action on objects | Action on maps |
 | --- | --- | --- |
-| Ordinary positive cut | `y ** b` | `j ** g` |
-| Ordinary negative cut | `a ** z` | `f ** k` |
-| Positive cut for `KleisliForget q` | `KL (y ** b)` | `Kleisli (premon (arr j) g)` |
-| Negative cut for `KleisliFree q` | `KL (a ** z)` | `Kleisli (premon f (arr k))` |
+| Ordinary positive cut | `b ** y` | `g ** j` |
+| Ordinary negative cut | `z ** a` | `k ** f` |
+| Positive cut for `KleisliForget q` | `KL (b ** y)` | `Kleisli (premon g (arr j))` |
+| Negative cut for `KleisliFree q` | `KL (z ** a)` | `Kleisli (premon (arr k) f)` |
 
-The last two rows use [`FreydLeft q` and `FreydRight q`](../../../src/Proarrow/Category/Instance/Kleisli.hs).
+The last two rows use [`FreydRight q` and `FreydLeft q`](../../../src/Proarrow/Category/Instance/Kleisli.hs).
 Here `arr` is the lift into `q` from `Proarrow.Core`.
 Both actions use the base of `q` for the residual context. The map
 crossing the other command is pure by construction. The other
@@ -799,7 +801,7 @@ reversed for the right action. Naturality uses `actHom` for the pair
 of maps on that side. The existing `ProLaw` runner draws arrows from
 the two endpoint categories. A general action can have a third
 acting category, so a generic test needs a source of residual maps.
-The `ProLaws` instances use `Tensor` and `RightTensor`. The
+The `ProLaws` instances use `RightTensor` and `Tensor`. The
 [Kleisli tests](../../Props/Kleisli.hs) generate pure base maps and
 logged commands separately.
 
@@ -811,8 +813,8 @@ ordinary tensor actions the required maps are
 
 | Cut | Extra output of the first command | Extra input of the second command |
 | --- | --- | --- |
-| Positive | `y → y ** F I` | `I ** z → z` |
-| Negative | `y → y ** I` | `U I ** z → z` |
+| Positive | `y → F I ** y` | `z ** I → z` |
+| Negative | `y → I ** y` | `z ** U I → z` |
 
 For positive cut the second map is a unitor. For negative cut the
 first map is an inverse unitor. The other map needs some information
@@ -820,15 +822,15 @@ about the interpretation. For example, with the dialogue pole, supplying
 `I → F I` in the opposite category and consuming `U I → I` in the base
 both amount to a map `Dual Unit → Unit`. IsoMix supplies one.
 
-For `KleisliForget`, `unitCutP` takes the lifted inverse right unitor.
-For `KleisliFree`, `unitCutN` takes the lifted left unitor. Removing
-the unitors from either ordered cut leaves `premon`. The two
+For `KleisliForget`, `unitCutP` takes the lifted inverse left unitor.
+For `KleisliFree`, `unitCutN` takes the lifted right unitor. Exchanging
+the residuals at both ends recovers `premon` in a symmetric base. The two
 `PremonoidalProfunctor` instances use that operation directly so a specialised
 implementation remains available. The [Kleisli tests](../../Props/Kleisli.hs)
 compare both computations with their respective cuts.
 
 For `BitState`, the negative cut can discard the suspended unit
-`Bool → ()` with `snd` on the extra input pair. Each command sees the
+`Bool → ()` with `fst` on the extra input pair. Each command sees the
 incoming state and returns its own state. The [direct tests](Direct.hs)
 check that the ordinary profunctor tensor gives this same pair.
 A positive cut at the unit would need to supply a state.

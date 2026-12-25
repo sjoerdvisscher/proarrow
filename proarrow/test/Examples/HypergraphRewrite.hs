@@ -36,7 +36,7 @@ import Proarrow.Category.Monoidal
   , SymMonoidal (..)
   , SymMonoidalStructures
   )
-import Proarrow.Category.Monoidal.Closed (Closed, ClosedStructures)
+import Proarrow.Category.Monoidal.Closed (ClosedStructures, RightClosed)
 import Proarrow.Category.Monoidal.Closed qualified as C
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), CompactClosedStructures)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -135,7 +135,7 @@ type Structures =
    , HasInitialObject
    , Monoidal
    , SymMonoidal
-   , Closed
+   , RightClosed
    , Distributive
    , Dialogue
    , StarAutonomous
@@ -495,7 +495,7 @@ test =
             checkNormalisation compiled productExpression productNormalForm
         ]
     , testGroup
-        "Closed structure"
+        "RightClosed structure"
         [ testProperty "CCC projection swap reduces with learned pairing fusion" $ do
             rules <- either testFailed pure (map snd <$> freeLawRules @'[HasBinaryProducts] @Structures)
             limited <- either testFailed pure (completeSubgraphs lawCompletionOptions{subgraphMaxRules = 0} rules)

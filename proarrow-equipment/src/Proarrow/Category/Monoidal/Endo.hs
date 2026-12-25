@@ -4,12 +4,12 @@ module Proarrow.Category.Monoidal.Endo where
 
 import Proarrow.Bicategory (Bicategory (..), Comonad (..), Monad (..))
 import Proarrow.Bicategory qualified as B
-import Proarrow.Bicategory.Kan (LeftKanExtension (..), RightKanExtension (..), dimapLan, dimapRan)
+import Proarrow.Bicategory.Kan (LeftKanExtension (..), RightKanExtension (..), LeftKanLift (..), RightKanLift (..), dimapLift, dimapRift, dimapLan, dimapRan)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), WrappedOb, dimapDefault, obj)
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
-import Proarrow.Category.Monoidal.Coclosed (Coclosed (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..), RightCoclosed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
 
 type data ENDO (kk :: CAT j) (k :: j) = E (kk k k)
 
@@ -48,7 +48,7 @@ instance (Bicategory kk, Ob0 kk k, (Ob (I :: kk k k))) => Monoidal (ENDO kk k) w
 
 instance
   (Bicategory kk, Ob0 kk k, Ob (I :: kk k k), forall (f :: kk k k) (g :: kk k k). (Ob f, Ob g) => RightKanExtension f g)
-  => Closed (ENDO kk k)
+  => RightClosed (ENDO kk k)
   where
   type E f ~~> E g = E (Ran f g)
   withObExp @(E a) @(E b) r = r \\ dimapRan (obj @a) (obj @b)
@@ -58,12 +58,30 @@ instance
 
 instance
   (Bicategory kk, Ob0 kk k, Ob (I :: kk k k), forall (f :: kk k k) (g :: kk k k). (Ob f, Ob g) => LeftKanExtension f g)
-  => Coclosed (ENDO kk k)
+  => RightCoclosed (ENDO kk k)
   where
   type E f <~~ E g = E (Lan g f)
   withObCoExp @(E f) @(E g) r = r \\ dimapLan (obj @g) (obj @f)
   coeval @(E g) @(E j) = Endo (lan @j @g)
   coevalUniv @(E j) @(E f) (Endo h) = Endo (lanUniv @j @_ @f h) \\ h
+
+instance
+  (Bicategory kk, Ob0 kk k, Ob (I :: kk k k), forall (f :: kk k k) (g :: kk k k). (Ob f, Ob g) => RightKanLift f g)
+  => LeftClosed (ENDO kk k)
+  where
+  type E f ~>> E g = E (Rift f g)
+  withObExpL @(E a) @(E b) r = r \\ dimapRift (obj @a) (obj @b)
+  curryL @(E g) @(E j) (Endo h) = Endo (riftUniv @j @_ @g h) \\ h
+  applyL @(E j) @(E f) = Endo (rift @j @f)
+
+instance
+  (Bicategory kk, Ob0 kk k, Ob (I :: kk k k), forall (f :: kk k k) (g :: kk k k). (Ob f, Ob g) => LeftKanLift f g)
+  => LeftCoclosed (ENDO kk k)
+  where
+  type E f <<~ E g = E (Lift g f)
+  withObCoExpL @(E f) @(E g) r = r \\ dimapLift (obj @g) (obj @f)
+  coevalL @(E g) @(E j) = Endo (lift @j @g)
+  coevalUnivL @(E j) @(E f) (Endo h) = Endo (liftUniv @j @_ @f h) \\ h
 
 -- | Monads are monoids in the category of endo-1-cells.
 instance (Bicategory kk, Ob (I :: kk a a), Monad m, Ob m, Ob0 kk a) => Monoid (E m :: ENDO kk a) where

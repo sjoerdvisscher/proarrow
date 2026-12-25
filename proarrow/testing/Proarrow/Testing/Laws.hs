@@ -819,7 +819,7 @@ testDistributive_ =
 -- 'Exponential.apply'.
 testClosed
   :: forall k
-   . (Testable k, Exponential.Closed k, TestOb (M.Unit @k))
+   . (Testable k, Exponential.RightClosed k, TestOb (M.Unit @k))
   => WithTestOb2 k
   -> WithTestObExp k
   -> TestTree
@@ -829,7 +829,7 @@ testClosed withTestOb2 withTestObExp =
     "Closed"
     (MonoidalW (\ @a @b r -> withTestOb2 @a @b r) :& ClosedW (\ @a @b r -> withTestObExp @a @b r) :& WNil)
 
-testClosed_ :: forall k. (Testable k, Exponential.Closed k, TestObIsOb k) => TestTree
+testClosed_ :: forall k. (Testable k, Exponential.RightClosed k, TestObIsOb k) => TestTree
 testClosed_ =
   testClosed @k
     (\ @a @b -> withTestOb2Def @a @b)
@@ -1688,11 +1688,11 @@ testPlusFixes =
 -- | Check both identities, closed composition, external naturality and associativity of 'Cut.cutWithP'.
 testPositiveCut
   :: forall {c} {v} (p :: c +-> v)
-   . (Cut.PositiveAction M.Tensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+   . (Cut.PositiveAction RightTensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
   => WithTestOb2 c -> WithTestOb2 v -> WithTestObCorep v p -> TestTree
 testPositiveCut tensorC tensorV shift =
   testProLaws @'[CategoryOf, M.Monoidal, CorepresentedBy '[CategoryOf, M.Monoidal] p] @'[CategoryOf, M.Monoidal]
-    @(Cut.PositiveAction M.Tensor)
+    @(Cut.PositiveAction RightTensor)
     @p
     defaultTestOptions
     genSome
@@ -1706,11 +1706,11 @@ testPositiveCut tensorC tensorV shift =
 -- | Check both identities, closed composition, external naturality and associativity of 'Cut.cutWithN'.
 testNegativeCut
   :: forall {c} {v} (p :: c +-> v)
-   . (Cut.NegativeAction RightTensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+   . (Cut.NegativeAction M.Tensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
   => WithTestOb2 c -> WithTestOb2 v -> WithTestObRep c p -> TestTree
 testNegativeCut tensorC tensorV shift =
   testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal, RepresentedBy '[CategoryOf, M.Monoidal] p]
-    @(Cut.NegativeAction RightTensor)
+    @(Cut.NegativeAction M.Tensor)
     @p
     defaultTestOptions
     genSome

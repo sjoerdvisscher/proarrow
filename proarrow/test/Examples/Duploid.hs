@@ -14,6 +14,8 @@ import Examples.Duploid.Comparison qualified as Comparison
 import Examples.Duploid.Contexts qualified as Contexts
 import Examples.Duploid.Dialogue qualified as Dialogue
 import Examples.Duploid.Direct qualified as Direct
+import Examples.Duploid.DuoidalCuts qualified as DuoidalCuts
+import Examples.Duploid.Fin qualified as Fin
 import Examples.Duploid.Games qualified as Games
 import Examples.Duploid.Generated qualified as Generated
 import Examples.Duploid.IsoMix qualified as IsoMix
@@ -351,6 +353,8 @@ test =
     , Jermaine.test
     , Contexts.test
     , Direct.test
+    , DuoidalCuts.test
+    , Fin.test
     , Transform.test
     , RowLaws.test
     , IsoMix.test
@@ -379,9 +383,11 @@ test =
         check "the rejected twist is observable on commands" Comparison.distinct
         check "ordinary monoid preserves both arrows" Comparison.canonical
     , testProperty "turn is derived from dialogue chirality" $ do
+        check "both strengths agree with moving ports" Chirality.poleStrengths
         check "transpose on Boolean pairings" Chirality.pairings
         check "moving a single port agrees with linDist" Chirality.ports
         check "converse on finite relations" Chirality.relations
+        check "turn and application preserve the two readers" Chirality.readers
         check "duploid negation and negative abstraction" Chirality.duploid
         check "duploid tensor sequences the left computation first" Chirality.tensorOrder
         check "bind and supply par covalues and bottom" Chirality.outputs

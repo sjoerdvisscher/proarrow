@@ -3,37 +3,37 @@
 
 -- | Internal module of "Proarrow.Tools.SMC": the type expressions of terms, and how they stand for
 -- objects. It exports everything, also what the public module keeps hidden.
-module Proarrow.Tools.SMC.Internal.Syntax where
+module Proarrow.Tools.SMC.Internal.Syntax (module Proarrow.Tools.SMC.Internal.Syntax, module Proarrow.Tools.SMC.Internal.Model) where
 
 import Data.Kind (Constraint, Type)
+import Proarrow.Adjunction (AdjointEquivalence)
 import Proarrow.Category.Instance.Kleisli (KLEISLI (KL))
-import Proarrow.Category.Instance.Kleisli qualified as K
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
 import Proarrow.Category.Monoidal (Monoidal (..))
 import Proarrow.Category.Monoidal.Chirality (Chirality (Negation))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
+import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..), RightCoclosed (..))
 import Proarrow.Category.Monoidal.Cut (DnAt, UpAt)
 import Proarrow.Category.Monoidal.Dialogue (Pole)
+import Proarrow.Category.Monoidal.Rev (REV)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
-import Proarrow.Core (CAT, CategoryOf (..), UN, obj, type (+->))
+import Proarrow.Core (CategoryOf (..), Promonad, UN, obj)
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Object (Obj)
-import Proarrow.Profunctor.Corepresentable (Corepresentable ((%%)), withObCorep)
-import Proarrow.Profunctor.Instance.Restricted (Plain)
-import Proarrow.Profunctor.Representable (Representable ((%)), withObRep)
+import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
+import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted)
+import Proarrow.Profunctor.Representable (Representable (..), withObRep)
+import Proarrow.Tools.SMC.Internal.Model
+import Prelude (type (~))
 
 infixl 7 :**
 infixl 7 :##
 infixl 6 :&&
 infixl 6 :||
-infixr 5 :->
-
--- | The kind of a sequent interpretation. The two promonads fix the
--- categories of values and stacks and their underlying object kinds.
-type Model :: forall k j. CAT k -> CAT j -> Type
-type Model c v = K.KLEISLI c +-> K.KLEISLI v
+infixr 5 :->, :->>
+infixl 5 :<-, :<<-
 
 -- | Keep the sides distinct even when both categories are Hask.
 type data SIDE = P | N
@@ -59,7 +59,10 @@ type data SYN (p :: Model @c @v cc vv) s where
   (:||) :: SYN p s -> SYN p s -> SYN p s
   Top :: SYN p s
   (:&&) :: SYN p s -> SYN p s -> SYN p s
+  (:->>) :: SYN p s -> SYN p s -> SYN p s
   (:->) :: SYN p s -> SYN p s -> SYN p s
+  (:<<-) :: SYN p s -> SYN p s -> SYN p s
+  (:<-) :: SYN p s -> SYN p s -> SYN p s
   Negate :: SYN p (Flip s) -> SYN p s
 
 -- | Embed an object of the value category.
@@ -104,16 +107,32 @@ type Bottom @p = (I :: SYN p N)
 type (:##) :: SYN p N -> SYN p N -> SYN p N
 type a :## b = a :** b
 
+-- | Rotate a formula, exchanging the two polarities. Tensor reverses its
+-- factors. Products and coproducts exchange roles without reordering branches.
+type OpSyn :: forall {c} {v} {cc} {vv} {p :: Model @c @v cc vv} {s}. SYN p s -> SYN (OpModel p) (Flip s)
+type family OpSyn a where
+  OpSyn (F a) = G (Rot a)
+  OpSyn (G b) = F (Rot b)
+  OpSyn (Up a) = Dn (OpSyn a)
+  OpSyn (Dn b) = Up (OpSyn b)
+  OpSyn (Neg a) = CoNeg (OpSyn a)
+  OpSyn (CoNeg b) = Neg (OpSyn b)
+  OpSyn I = I
+  OpSyn (a :** b) = OpSyn b :** OpSyn a
+  OpSyn (a :-> b) = OpSyn b :<<- OpSyn a
+  OpSyn (a :<- b) = OpSyn b :->> OpSyn a
+  OpSyn (a :->> b) = OpSyn b :<- OpSyn a
+  OpSyn (a :<<- b) = OpSyn b :-> OpSyn a
+  OpSyn Zero = Top
+  OpSyn Top = Zero
+  OpSyn (a :|| b) = OpSyn a :&& OpSyn b
+  OpSyn (a :&& b) = OpSyn a :|| OpSyn b
+
 -- | The category in which a formula denotes an object.
 type Target :: Type -> Type -> SIDE -> Type
 type family Target v c s where
   Target v c P = v
   Target v c N = c
-
--- Recover the ordinary profunctor that supplies logical negation.
-type Base :: forall {v} {c} {cc :: CAT c} {vv :: CAT v}. Model cc vv -> c +-> v
-type family Base p where
-  Base (Plain p) = p
 
 -- | Interpret a positive formula in the value base.
 type V :: forall {v} {c} {cc} {vv} (p :: Model @c @v cc vv). SYN p P -> v
@@ -139,13 +158,20 @@ type family Eval a where
   Eval @p (Up a) = UpAt p (V a)
   Eval I = Unit
   Eval (a :** b) = Eval a ** Eval b
-  Eval (a :-> b) = Eval a ~~> Eval b
+  Eval (a :-> b :: SYN (p :: Model @c @v cc vv) P) = V a ~~> (vv % V b)
+  Eval (a :-> b :: SYN (p :: Model @c @v cc vv) N) = C a ~~> (cc % C b)
+  Eval (a :<- b :: SYN (p :: Model @c @v cc vv) P) = (vv %% V a) <~~ V b
+  Eval (a :<- b :: SYN (p :: Model @c @v cc vv) N) = (cc %% C a) <~~ C b
+  Eval (a :->> b :: SYN (p :: Model @c @v cc vv) P) = V a ~>> (vv % V b)
+  Eval (a :->> b :: SYN (p :: Model @c @v cc vv) N) = C a ~>> (cc % C b)
+  Eval (a :<<- b :: SYN (p :: Model @c @v cc vv) P) = (vv %% V a) <<~ V b
+  Eval (a :<<- b :: SYN (p :: Model @c @v cc vv) N) = (cc %% C a) <<~ C b
   Eval Zero = InitialObject
   Eval (a :|| b) = Eval a || Eval b
   Eval Top = TerminalObject
   Eval (a :&& b) = Eval a && Eval b
-  Eval @p (CoNeg b) = Negation (Base p) % OP (C b)
-  Eval @p (Neg a) = UN OP (Negation (Base p) %% V a)
+  Eval @p (CoNeg b) = Negation (Restricted p) % OP (C b)
+  Eval @p (Neg a) = UN OP (Negation (Restricted p) %% V a)
 
 -- | Specialise the two sides to a category and its opposite.
 type DialogueForm k s = SYN (Plain (Pole @k)) s
@@ -156,60 +182,115 @@ type POS k = DialogueForm k P
 -- | Negative SMC formulas.
 type NEG k = DialogueForm k N
 
+-- At either polarity the other endpoint of the mirrored model is
+-- the reversed opposite of the original endpoint.
+type Mirrorable k c s = Target (REV (OPPOSITE c)) (REV (OPPOSITE k)) (Flip s) ~ REV (OPPOSITE (Target k c s))
+
 -- | Object evidence in the category selected by the formula.
 type KnownObj :: forall {v} {c} {s} {cc} {vv} (p :: Model @c @v cc vv). SYN p s -> Constraint
-class (CategoryOf (Target v c s)) => KnownObj @(p :: Model @c @v cc vv) (a :: SYN p s) where
+class (CategoryOf (Target v c s), Eval (OpSyn a) ~ Rot (Interp a)) => KnownObj @(p :: Model @c @v cc vv) (a :: SYN p s) where
+  -- | Recover object evidence for the rotated formula, including abstract subformulas.
+  withOpSyn :: (Mirrorable v c s) => ((KnownObj (OpSyn a)) => r) -> r
+
   withSynOb :: ((Ob (Interp a)) => r) -> r
 
 instance (CategoryOf v, Ob (a :: v)) => KnownObj @(p :: Model @c @v cc vv) (F a) where
+  withOpSyn r = r
   {-# INLINE withSynOb #-}
   withSynOb r = r
 
 instance (CategoryOf c, Ob (b :: c)) => KnownObj @(p :: Model @c @v cc vv) (G b) where
+  withOpSyn r = r
   {-# INLINE withSynOb #-}
   withSynOb r = r
 
-instance (CategoryOf c, Corepresentable (p :: Model @c @v0 cc vv), KnownObj a) => KnownObj @p (Up a) where
+instance (Promonad cc, Promonad vv, Corepresentable (p :: Model @c @v0 cc vv), KnownObj a) => KnownObj @p (Up a) where
+  withOpSyn r = withOpSyn @p @a r
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @p @a (withObCorep @p @(KL (V a)) r)
 
-instance (CategoryOf v, Representable (p :: Model @c0 @v cc vv), KnownObj b) => KnownObj @p (Dn b) where
+instance (Promonad cc, Promonad vv, Representable (p :: Model @c0 @v cc vv), KnownObj b) => KnownObj @p (Dn b) where
+  withOpSyn r = withOpSyn @p @b r
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @p @b (withObRep @p @(KL (C b)) r)
 
-instance (CategoryOf c, Corepresentable (Negation (Base p)), KnownObj a) => KnownObj @(p :: Model @c @v cc vv) (Neg a) where
+instance (CategoryOf c, AdjointEquivalence (Negation (Restricted p)), KnownObj a) => KnownObj @(p :: Model @c @v cc vv) (Neg a) where
+  withOpSyn r = withOpSyn @p @a r
   {-# INLINE withSynOb #-}
-  withSynOb r = withSynOb @p @a (withObCorep @(Negation (Base p)) @(V a) r)
+  withSynOb r = withSynOb @p @a (withObCorep @(Negation (Restricted p)) @(V a) r)
 
-instance (CategoryOf v, Representable (Negation (Base p)), KnownObj b) => KnownObj @(p :: Model @c @v cc vv) (CoNeg b) where
+instance (CategoryOf v, AdjointEquivalence (Negation (Restricted p)), KnownObj b) => KnownObj @(p :: Model @c @v cc vv) (CoNeg b) where
+  withOpSyn r = withOpSyn @p @b r
   {-# INLINE withSynOb #-}
-  withSynOb r = withSynOb @p @b (withObRep @(Negation (Base p)) @(OP (C b)) r)
+  withSynOb r = withSynOb @p @b (withObRep @(Negation (Restricted p)) @(OP (C b)) r)
 
 instance (CategoryOf (Target v c s), Ob (Unit :: Target v c s)) => KnownObj @p (I :: SYN (p :: Model @c @v cc vv) s) where
+  withOpSyn r = r
   {-# INLINE withSynOb #-}
   withSynOb r = r
 
 instance (Monoidal (Target v c s), KnownObj a, KnownObj b) => KnownObj @p (a :** b :: SYN (p :: Model @c @v cc vv) s) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @p @a (withSynOb @p @b (withOb2 @_ @(Interp a) @(Interp b) r))
 
-instance (Closed (Target v c s), KnownObj a, KnownObj b) => KnownObj @p (a :-> b :: SYN (p :: Model @c @v cc vv) s) where
+instance (RightClosed v, Representable vv, KnownObj a, KnownObj b) => KnownObj @p (a :-> b :: SYN (p :: Model @c @v cc vv) P) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
   {-# INLINE withSynOb #-}
-  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObExp @_ @(Interp a) @(Interp b) r))
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObRep @vv @(V b) (withObExp @_ @(V a) @(vv % V b) r)))
+
+instance (RightClosed c, Representable cc, KnownObj a, KnownObj b) => KnownObj @p (a :-> b :: SYN (p :: Model @c @v cc vv) N) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
+  {-# INLINE withSynOb #-}
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObRep @cc @(C b) (withObExp @_ @(C a) @(cc % C b) r)))
+
+instance (RightCoclosed v, Corepresentable vv, KnownObj a, KnownObj b) => KnownObj @p (a :<- b :: SYN (p :: Model @c @v cc vv) P) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
+  {-# INLINE withSynOb #-}
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObCorep @vv @(V a) (withObCoExp @_ @(vv %% V a) @(V b) r)))
+
+instance (RightCoclosed c, Corepresentable cc, KnownObj a, KnownObj b) => KnownObj @p (a :<- b :: SYN (p :: Model @c @v cc vv) N) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
+  {-# INLINE withSynOb #-}
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObCorep @cc @(C a) (withObCoExp @_ @(cc %% C a) @(C b) r)))
+
+instance (LeftClosed v, Representable vv, KnownObj a, KnownObj b) => KnownObj @p (a :->> b :: SYN (p :: Model @c @v cc vv) P) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
+  {-# INLINE withSynOb #-}
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObRep @vv @(V b) (withObExpL @_ @(V a) @(vv % V b) r)))
+
+instance (LeftClosed c, Representable cc, KnownObj a, KnownObj b) => KnownObj @p (a :->> b :: SYN (p :: Model @c @v cc vv) N) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
+  {-# INLINE withSynOb #-}
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObRep @cc @(C b) (withObExpL @_ @(C a) @(cc % C b) r)))
+
+instance (LeftCoclosed v, Corepresentable vv, KnownObj a, KnownObj b) => KnownObj @p (a :<<- b :: SYN (p :: Model @c @v cc vv) P) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
+  {-# INLINE withSynOb #-}
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObCorep @vv @(V a) (withObCoExpL @_ @(vv %% V a) @(V b) r)))
+
+instance (LeftCoclosed c, Corepresentable cc, KnownObj a, KnownObj b) => KnownObj @p (a :<<- b :: SYN (p :: Model @c @v cc vv) N) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
+  {-# INLINE withSynOb #-}
+  withSynOb r = withSynOb @p @a (withSynOb @p @b (withObCorep @cc @(C a) (withObCoExpL @_ @(cc %% C a) @(C b) r)))
 
 instance (CategoryOf (Target v c s), HasInitialObject (Target v c s)) => KnownObj @p (Zero :: SYN (p :: Model @c @v cc vv) s) where
+  withOpSyn r = r
   {-# INLINE withSynOb #-}
   withSynOb r = r
 
 instance (HasBinaryCoproducts (Target v c s), KnownObj a, KnownObj b) => KnownObj @p (a :|| b :: SYN (p :: Model @c @v cc vv) s) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @p @a (withSynOb @p @b (withObCoprod @_ @(Interp a) @(Interp b) r))
 
 instance (CategoryOf (Target v c s), HasTerminalObject (Target v c s)) => KnownObj @p (Top :: SYN (p :: Model @c @v cc vv) s) where
+  withOpSyn r = r
   {-# INLINE withSynOb #-}
   withSynOb r = r
 
 instance (HasBinaryProducts (Target v c s), KnownObj a, KnownObj b) => KnownObj @p (a :&& b :: SYN (p :: Model @c @v cc vv) s) where
+  withOpSyn r = withOpSyn @p @a (withOpSyn @p @b r)
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @p @a (withSynOb @p @b (withObProd @_ @(Interp a) @(Interp b) r))
 

@@ -13,7 +13,7 @@ module Proarrow.Category.Instance.Cps (CPS (..), Cps (..), answerUnit) where
 import Prelude (type (~))
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..), toEl)
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), toEl)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Colimit.NaturalNumbers (HasParamNNO (..))
@@ -64,7 +64,13 @@ instance (HasParamNNO k) => HasParamNNO (CPS (r :: k)) where
   succ = Cps succ
   nnoUniv (Cps z) (Cps s) = Cps (nnoUniv z s)
 
-instance (Closed k) => Closed (CPS (r :: k)) where
+instance (LeftClosed k) => LeftClosed (CPS (r :: k)) where
+  type a ~>> b = C (UN C a ~>> UN C b)
+  withObExpL @(C a) @(C b) r = withObExpL @k @a @b r
+  curryL @(C a) @(C b) (Cps f) = Cps (curryL @k @a @b f)
+  applyL @(C a) @(C b) = Cps (applyL @k @a @b)
+
+instance (RightClosed k) => RightClosed (CPS (r :: k)) where
   type a ~~> b = C (UN C a ~~> UN C b)
   withObExp @(C a) @(C b) r = withObExp @k @a @b r
   curry @(C a) @(C b) (Cps f) = Cps (curry @k @a @b f)
@@ -73,7 +79,7 @@ instance (Closed k) => Closed (CPS (r :: k)) where
 
 -- | The dual of @a@ is @a '~~>' r@, the functor 'Proarrow.Category.Monoidal.Closed.Not' @r@ on
 -- objects. The pole is @Unit ~~> r@, isomorphic to @r@ by evaluation at the unit and 'toEl'.
-instance (Closed k, SymMonoidal k, Ob r) => Dialogue (CPS (r :: k)) where
+instance (RightClosed k, SymMonoidal k, Ob r) => Dialogue (CPS (r :: k)) where
   type Dual (a :: CPS r) = C (UN C a ~~> r)
   withObDual @(C a) r' = withObExp @k @a @r r'
   curryDual @(C a) @(C b) (Cps f) =
@@ -84,13 +90,13 @@ instance (Closed k, SymMonoidal k, Ob r) => Dialogue (CPS (r :: k)) where
 -- its value in 'apply'. With any other answer object the units differ, so this is the only isomix
 -- instance; the constraint on @r@ says so, since 'Unit' is a type family and cannot head an
 -- instance.
-instance (Closed k, SymMonoidal k, r ~ Unit) => IsoMix (CPS (r :: k)) where
+instance (RightClosed k, SymMonoidal k, r ~ Unit) => IsoMix (CPS (r :: k)) where
   dualUnit = withObExp @k @Unit @Unit (Cps (apply @k @Unit @Unit . rightUnitorInv @k @(Unit ~~> Unit)))
   dualUnitInv = Cps (toEl @Unit)
   dualityCounit @(C a) = Cps (apply @k @a @Unit)
 
 -- | The converse: an isomix structure on @CPS r@ makes @r@ the unit, through @Unit ~~> r ≅ r@.
-answerUnit :: forall {k} (r :: k). (Closed k, Ob r, IsoMix (CPS r)) => PIso' r Unit
+answerUnit :: forall {k} (r :: k). (RightClosed k, Ob r, IsoMix (CPS r)) => PIso' r Unit
 answerUnit =
   withObExp @k @Unit @r
     ( iso

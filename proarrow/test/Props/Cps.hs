@@ -28,7 +28,7 @@ import Proarrow.Testing
   , testEq
   )
 import Proarrow.Testing.Laws
-import Proarrow.Tools.SMC.Internal.Context (Local, Merge (..), Unmerge (..))
+import Proarrow.Tools.SMC.Internal.Context (Local, merge, unmerge)
 import Proarrow.Tools.SMC.Internal.Syntax (Dn, SIDE (N, P), SYN, Up, type F, type G)
 import Proarrow.Tools.SMC.Internal.Term (In, Judgement (..), Out, Sequent, cutNegative, cutPositive)
 import Props.Hask ()
@@ -65,60 +65,59 @@ test =
         , testClosed @(CPS Bool) (\r -> r) (\r -> r)
         , testDialogue @(CPS Bool) (\r -> r) (\r -> r)
         , testProperty "output wiring at the pole acts on continuation arguments" do
-            let join = unCps (unOp (unmerge @Session @(PlainReply 2) @Earlier))
-                split = unCps (unOp (merge @Session @(PlainReply 2) @Earlier))
+            let join = unCps (unOp (unmerge @Session @Earlier @(PlainReply 2)))
+                split = unCps (unOp (merge @Session @Earlier @(PlainReply 2)))
                 shared = unCps (unOp (unmerge @Session @(PlainReply 0) @(PlainReply 0)))
                 sharedWithRest = unCps (unOp (unmerge @Session @AllReplies @(PlainReply 2)))
-            expect "move last to first" (True, (3, 'a')) (join ((3, 'a'), True))
-            expect "round trip" ((3, 'a'), True) (split (join ((3, 'a'), True)))
+            expect "move first to last" (('a', 3), True) (join (True, ('a', 3)))
+            expect "round trip" (True, ('a', 3)) (split (join (True, ('a', 3))))
             expect "share" (True, True) (shared True)
-            expect "share with earlier outputs" (((3, 'a'), True), True) (sharedWithRest ((3, 'a'), True))
+            expect "share with earlier outputs" ((True, ('a', 3)), True) (sharedWithRest (True, ('a', 3)))
         , testProperty "positive cut supplies the consumer as a continuation" do
-            f <- genNamed @((Bool, (Bool, Bool -> Bool)) -> Bool) "f"
+            f <- genNamed @((Bool, (Bool -> Bool, Bool)) -> Bool) "f"
             g <- genNamed @(((Bool, Bool), Bool) -> Bool) "g"
-            let expected ((x, z), (y, w)) = f (x, (y, \a -> g ((a, z), w)))
+            let expected ((z, x), (w, y)) = f (x, (\a -> g ((z, a), w), y))
             case cutWithP @_ @(Pairing Bool) @Bool @Bool @(OP Bool) @Bool (Pairing f) (Pairing g) of
               Pairing h -> testEq "positive" "expected" expected "Pairing" h
-            let producer = Sequent (command f) :: Out Session 3 (Arg 0) (Reply 0) (Up A)
-                consumer = Sequent (command g) :: In Session 3 (Arg 2) (Reply 2) A
+            let producer = Sequent (command f) :: Out Session 3 (Arg 2) (Reply 0) (Up A)
+                consumer = Sequent (command g) :: In Session 3 (Arg 0) (Reply 2) A
             case cutPositive producer consumer :: TwoByTwo of
               Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "positive" "expected" expected "Pole" (`h` ())
-            let shared (x, y) = f (x, (y, \a -> g ((x, a), y)))
-                reuse = Sequent (command (\((a, x), y) -> g ((x, a), y))) :: In Session 3 (Arg 0) (Reply 0) A
+            let shared (x, y) = f (x, (\a -> g ((a, x), y), y))
+                reuse = Sequent (command (\((x, a), y) -> g ((a, x), y))) :: In Session 3 (Arg 2) (Reply 0) A
             case cutPositive producer reuse of
               Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "shared positive" "expected" shared "Pole" (`h` ())
         , testProperty "negative cut supplies the producer as a continuation" do
             f <- genNamed @((Bool, (Bool, Bool)) -> Bool) "f"
-            g <- genNamed @(((Bool -> Bool, Bool), Bool) -> Bool) "g"
-            let expected ((x, z), (y, w)) = g ((\b -> f (x, (y, b)), z), w)
+            g <- genNamed @(((Bool, Bool -> Bool), Bool) -> Bool) "g"
+            let expected ((z, x), (w, y)) = g ((z, \b -> f (x, (b, y))), w)
             case cutWithN @_ @(Pairing Bool) @(OP Bool) @Bool @(OP Bool) @Bool (Pairing f) (Pairing g) of
               Pairing h -> testEq "negative" "expected" expected "Pairing" h
-            let producer = Sequent (command f) :: Out Session 3 (Arg 0) (Reply 0) B
-                consumer = Sequent (command g) :: In Session 3 (Arg 2) (Reply 2) (Dn B)
+            let producer = Sequent (command f) :: Out Session 3 (Arg 2) (Reply 0) B
+                consumer = Sequent (command g) :: In Session 3 (Arg 0) (Reply 2) (Dn B)
             case cutNegative producer consumer :: TwoByTwo of
               Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "negative" "expected" expected "Pole" (`h` ())
             consume <- genNamed @(((Bool, Bool -> Bool), Bool) -> Bool) "consume"
-            let shared (x, y) = consume ((x, \b -> f (x, (y, b))), y)
-                reuse = Sequent (command (\((b, x), y) -> consume ((x, b), y))) :: In Session 3 (Arg 0) (Reply 0) (Dn B)
+            let shared (x, y) = consume ((x, \b -> f (x, (b, y))), y)
+                reuse = Sequent (command consume) :: In Session 3 (Arg 2) (Reply 0) (Dn B)
             case cutNegative producer reuse of
               Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "shared negative" "expected" shared "Pole" (`h` ())
         , testProperty "negative then positive cut associates with residual ports" do
             f <- genNamed @((Bool, (Bool, Bool)) -> Bool) "f"
-            g <- genNamed @(((Bool -> Bool, Bool), (Bool, Bool -> Bool)) -> Bool) "g"
+            g <- genNamed @(((Bool, Bool -> Bool), (Bool -> Bool, Bool)) -> Bool) "g"
             h <- genNamed @(((Bool, Bool), Bool) -> Bool) "h"
-            let first = Sequent (command f) :: Out Session 5 (Arg 0) (Reply 0) B
-                lastCmd = Sequent (command h) :: In Session 5 (Arg 4) (Reply 4) A
+            let first = Sequent (command f) :: Out Session 5 (Arg 4) (Reply 0) B
+                lastCmd = Sequent (command h) :: In Session 5 (Arg 0) (Reply 4) A
                 -- Expose the middle command at the end used by the inner cut.
                 midN = Sequent (command g) :: In Session 5 (Arg 2) '[ '(3, Up A), '(2, B)] (Dn B)
-                midP = Sequent (command g) :: Out Session 5 '[ '(2, A), '(1, Dn B)] (Reply 2) (Up A)
-                afterN :: Out Session 5 '[ '(2, A), '(0, A)] '[ '(2, B), '(0, B)] (Up A)
+                midP = Sequent (command g) :: Out Session 5 '[ '(3, Dn B), '(2, A)] (Reply 2) (Up A)
+                afterN :: Out Session 5 '[ '(4, A), '(2, A)] '[ '(2, B), '(0, B)] (Up A)
                 afterN = Sequent (unSequent (cutNegative first midN))
-                afterP :: In Session 5 '[ '(4, A), '(2, A)] '[ '(4, B), '(2, B)] (Dn B)
-                afterP = case cutPositive midP lastCmd of
-                  Sequent (Restricted (Plain (Pole (Cps r)))) -> Sequent (command (\((b, (z, t)), wu) -> r (((b, z), t), wu) ()))
+                afterP :: In Session 5 '[ '(2, A), '(0, A)] '[ '(4, B), '(2, B)] (Dn B)
+                afterP = Sequent (unSequent (cutPositive midP lastCmd))
                 left = cutPositive afterN lastCmd
                 right = cutNegative first afterP
-                expected (((x, z), t), ((y, w), u)) = g ((\b -> f (x, (y, b)), z), (w, \a -> h ((a, t), u)))
+                expected (((t, z), x), (u, (w, y))) = g ((z, \b -> f (x, (b, y))), (\a -> h ((t, a), u), w))
             case (left, right) of
               (Sequent (Restricted (Plain (Pole (Cps l)))), Sequent (Restricted (Plain (Pole (Cps r))))) -> do
                 testEq "left" "expected" expected "Pole" (`l` ())

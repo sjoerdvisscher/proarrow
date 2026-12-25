@@ -92,7 +92,7 @@ mapSq f (Sq n) = Sq (unProf (f (Prof n)))
 -- >>> import Proarrow.Profunctor.Instance.Star (Star, pattern Star, unStar)
 -- >>> import Prelude qualified as P
 -- >>> type Crossing = Sq (Star [] ::: Nil) (Star [] ::: Nil) (Star P.Maybe ::: Nil) (Star P.Maybe ::: Nil)
--- >>> let crossing = mkSquare (\(Star f) -> Star (P.traverse f)) :: Crossing
+-- >>> let crossing = mkSquare (Star . P.traverse . unStar) :: Crossing
 -- >>> unStar (runSquare crossing (Star (\x -> [x, P.not x]))) (P.Just P.True)
 -- [Just True,Just False]
 -- >>> unStar (runSquare crossing (Star (\x -> [x, P.not x]))) P.Nothing

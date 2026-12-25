@@ -20,7 +20,7 @@ import Proarrow.Monoid (Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Initial (InitialProfunctor)
-import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted (..), ViaForget, pattern Plain)
+import Proarrow.Profunctor.Instance.Restricted (Restricted (..), ViaForget)
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 import Prelude (($), type (~))
 
@@ -42,7 +42,7 @@ type family Arrow p i o where
   Arrow p N P = InitialProfunctor
 
 -- | Open ports have names. A focus sits outside that context, on the
--- left of the inputs or the right of the outputs.
+-- right of the inputs or the left of the outputs.
 type data Interface p s = Focused (SYN p s) (Ports p s) | Open (Ports p s)
 
 type Single a = Focused a '[]
@@ -50,8 +50,8 @@ type ObjectOf :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s}. Interfac
 type family ObjectOf x where
   ObjectOf (Single a) = Interp a
   ObjectOf (Open g) = Env g
-  ObjectOf (Focused (a :: SYN p P) (x ': xs)) = V a ** Env (x ': xs)
-  ObjectOf (Focused (b :: SYN p N) (x ': xs)) = Env (x ': xs) ** C b
+  ObjectOf (Focused (a :: SYN p P) (x ': xs)) = Env (x ': xs) ** V a
+  ObjectOf (Focused (b :: SYN p N) (x ': xs)) = C b ** Env (x ': xs)
 
 -- | The depth supplies the next free id for either polarity.
 -- Start above all free ports. Only a binder advances the depth.
@@ -66,6 +66,15 @@ newtype Judgement p depth (g :: Interface p i) (delta :: Interface p s)
 
 -- | A judgement with two open interfaces and no focus.
 type Sequent p d g e = Judgement p d (Open g) (Open e)
+
+-- | Exchange the inputs and outputs of a command. Mirrored ports keep
+-- their ids and rotate their formulas with 'OpSyn'.
+{-# INLINE opSequent #-}
+opSequent
+  :: forall {c} {v} {cc} {vv} {p :: Model @c @v cc vv} {g :: Context p} {d :: CoContext p} {depth}
+   . (KnownCtx g, KnownCtx d)
+  => Sequent p depth g d -> Sequent (OpModel p) depth (Mirrored d) (Mirrored g)
+opSequent (Sequent h) = withMirror @p @g (withMirror @p @d (Sequent (rotate h)))
 
 -- | An expression has value inputs and one focused output.
 -- A positive output gives a value and a negative output gives a computation.
@@ -87,19 +96,19 @@ type NoOutputs @p = '[]
 
 type Denote (g :: Context p) (a :: SYN p s) = Arrow p P s (Env g) (Interp a)
 
--- | A command with a focused output to the right of the named outputs.
+-- | A command with a focused output to the left of the named outputs.
 type Out p depth g d b = Judgement p depth (Open (g :: Context p)) (Focused (b :: SYN p N) d)
 
--- | A command with a focused input to the left of the named inputs.
+-- | A command with a focused input to the right of the named inputs.
 type In p depth h e a = Judgement p depth (Focused (a :: SYN p P) h) (Open (e :: CoContext p))
 
-type Wiring p g d h e = (Merge @p g h, Unmerge @p d e)
+type Wiring p g d h e = (Merge @p h g, Unmerge @p e d)
 
 {-# INLINE cutPositive #-}
 cutPositive
   :: forall {v} {c} (p :: Model c v) depth g d h e a
    . (PositiveCut p, Wiring p g d h e, KnownObj a)
-  => Out p depth g d (Up a) -> In p depth h e a -> Sequent p depth (Union g h) (Union d e)
+  => Out p depth g d (Up a) -> In p depth h e a -> Sequent p depth (Union h g) (Union e d)
 cutPositive =
   withSynOb @p @a
     ( connect @p @g @d @h @e @a @(Up a)
@@ -110,7 +119,7 @@ cutPositive =
 cutNegative
   :: forall {v} {c} (p :: Model c v) depth g d h e b
    . (NegativeCut p, Wiring p g d h e, KnownObj b)
-  => Out p depth g d b -> In p depth h e (Dn b) -> Sequent p depth (Union g h) (Union d e)
+  => Out p depth g d b -> In p depth h e (Dn b) -> Sequent p depth (Union h g) (Union e d)
 cutNegative =
   withSynOb @p @b
     ( connect @p @g @d @h @e @(Dn b) @b
@@ -122,13 +131,13 @@ connect
   :: forall {i} {j} {v :: CAT i} {c :: CAT j} (p :: Model c v) (g :: Context p) (d :: CoContext p) h e a b depth
    . (Wiring p g d h e, Profunctor (Restricted p), Monoidal i, Monoidal j, KnownObj a, KnownObj b)
   => ( (Ob (Env g), Ob (Env h), Ob (Env d), Ob (Env e))
-       => Restricted p (Env g) (Env d ** C b)
-       -> Restricted p (V a ** Env h) (Env e)
-       -> Restricted p (Env g ** Env h) (Env d ** Env e)
+       => Restricted p (Env g) (C b ** Env d)
+       -> Restricted p (Env h ** V a) (Env e)
+       -> Restricted p (Env h ** Env g) (Env e ** Env d)
      )
   -> Out p depth g d b
   -> In p depth h e a
-  -> Sequent p depth (Union g h) (Union d e)
+  -> Sequent p depth (Union h g) (Union e d)
 connect cutHere (Sequent f) (Sequent k) =
   withCtxOb @p @g $
     withCtxOb @p @h $
@@ -138,9 +147,9 @@ connect cutHere (Sequent f) (Sequent k) =
             withSynOb @p @b $
               Sequent
                 ( dimap
-                    (merge @p @g @h)
-                    (unmerge @p @d @e)
-                    (cutHere (ctxCase @p @d (rmap leftUnitorInv f) f) (ctxCase @p @h (lmap rightUnitor k) k))
+                    (merge @p @h @g)
+                    (unmerge @p @e @d)
+                    (cutHere (ctxCase @p @d (rmap rightUnitorInv f) f) (ctxCase @p @h (lmap leftUnitor k) k))
                 )
 
 -- | The positive identity. Return the input at the focus.
@@ -149,14 +158,6 @@ var
   :: forall n {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {depth} (a :: SYN p P)
    . (Corepresentable p, Ob (V a)) => Expr @p depth (Local n a) (Up a)
 var = withObCorep @p @(K.KL (V a)) (Sequent (Restricted corepUniv))
-
--- | Resume a suspended computation and pass its result to a stack.
--- Like 'give', this can be used at any depth.
-{-# INLINE receive #-}
-receive
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {m} {depth} {delta} {b}
-   . (Representable p, Profunctor cc) => Coexpr @p m delta b -> Coexpr @p depth delta (Dn b)
-receive (Sequent k) = Sequent (withObRep @p @(K.KL (C b)) (Restricted (rmap (K.Kleisli k) repUniv)) \\ k)
 
 -- | The negative identity. Resume the suspended input at the focus.
 {-# INLINE covar #-}
@@ -329,17 +330,17 @@ class ContraArrow (a :: SYN p i) (b :: SYN p j) where
   type Reversed a b :: Type
   reverseArrow :: Reversed a b -> Morphism a b
 
-instance (Corepresentable (Negation (Base p))) => ContraArrow (Neg b :: SYN p N) (Neg a) where
+instance (Corepresentable (Negation (Restricted p))) => ContraArrow (Neg b :: SYN p N) (Neg a) where
   type Reversed (Neg b) (Neg a) = Morphism a b
-  reverseArrow f = case corepMap @(Negation (Base p)) f of Op g -> g
+  reverseArrow f = case corepMap @(Negation (Restricted p)) f of Op g -> g
 
-instance (p ~~ Plain (Base p), Chirality (Base p)) => ContraArrow (CoNeg n :: SYN p P) (Neg a) where
+instance (Chirality (Restricted p)) => ContraArrow (CoNeg n :: SYN p P) (Neg a) where
   type Reversed (CoNeg n) (Neg a) = Morphism a n
-  reverseArrow (Restricted (Plain x)) = Restricted (Plain (turn @(Base p) x)) \\ x
+  reverseArrow x = turn @(Restricted p) x \\ x
 
-instance (Representable (Negation (Base p))) => ContraArrow (CoNeg n :: SYN p P) (CoNeg m) where
+instance (Representable (Negation (Restricted p))) => ContraArrow (CoNeg n :: SYN p P) (CoNeg m) where
   type Reversed (CoNeg n) (CoNeg m) = Morphism m n
-  reverseArrow f = repMap @(Negation (Base p)) (Op f)
+  reverseArrow f = repMap @(Negation (Restricted p)) (Op f)
 
 -- | Lift an arrow backwards on consumers and covalues.
 {-# INLINE contraLiftAs #-}
@@ -384,13 +385,13 @@ Sequent u ** Sequent v =
 -- | Pair covalues using the lax monoidal structure of negation.
 {-# INLINE (##) #-}
 (##)
-  :: forall {v} {c} {p :: c +-> v} d g h (a :: SYN (Plain p) N) b
-   . (M.LaxMonoidal (Negation p), Merge g h, KnownObj a, KnownObj b)
+  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} d g h (a :: SYN p N) b
+   . (PremonoidalProfunctor vv, M.LaxMonoidal (Negation (Restricted p)), Merge g h, KnownObj a, KnownObj b)
   => Expr d g (CoNeg a) -> Expr d h (CoNeg b) -> Expr d (Union g h) (CoNeg (a :## b))
 x ## y =
-  withSynOb @(Plain p) @a $
-    withSynOb @(Plain p) @b $
-      liftExpr (M.parRep @(Negation p) @(OP (C a)) @(OP (C b))) (x, y)
+  withSynOb @p @a $
+    withSynOb @p @b $
+      liftExpr (M.parRep @(Negation (Restricted p)) @(OP (C a)) @(OP (C b))) (x, y)
 
 -- | The tensor unit in the value category.
 unitV :: forall {v} {c} {cc} {vv} (p :: Model @c @v cc vv) d. (Monoidal v, Promonad vv) => Expr d '[] (I :: SYN p P)
@@ -428,6 +429,16 @@ operation = Sequent
 give :: forall p a d g t e. (Corepresentable p, ToExpr t e g a, Profunctor (Arrow p P P)) => t -> Monadic @p d g a
 give t = case toExpr @p @t @e @g @a t of
   Sequent x -> Sequent (withObCorep @p @(K.KL (V a)) (Restricted (lmap (K.Kleisli x) corepUniv)) \\ x)
+
+-- | Resume a suspended computation and pass its result to a stack
+-- or tuple of stacks. Like 'give', this can be used at any depth.
+{-# INLINE receive #-}
+receive
+  :: forall p b d delta t e
+   . (Representable p, Assemble p N e t (Coexpr @p e delta b), Profunctor (Arrow p N N))
+  => t -> Coexpr @p d delta (Dn b)
+receive t = case assemble @p @N @e t of
+  Sequent k -> Sequent (withObRep @p @(K.KL (C b)) (Restricted (rmap (K.Kleisli k) repUniv)) \\ k)
 
 -- | Store a computation as a value.
 {-# INLINE thunk #-}

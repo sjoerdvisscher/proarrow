@@ -75,8 +75,8 @@ import Proarrow.Tools.SMC qualified as SMC
 import Proarrow.Tools.SMC.Internal.Collage (plug)
 import Proarrow.Tools.SMC.Internal.Context
   ( Local
-  , Merge (..)
-  , Unmerge (..)
+  , merge
+  , unmerge
   )
 import Proarrow.Tools.SMC.Internal.Pattern (mu, muTilde)
 import Proarrow.Tools.SMC.Internal.Syntax (Dn, SIDE (..), SYN ((:**)), Up, type F, type G)
@@ -134,14 +134,24 @@ type LoggedValues = SMC.ViaFree (Writer [String])
 tensorOrder :: TestTree
 tensorOrder = testProperty "application and scalar multiplication preserve tensor order" do
   let f :: Expr @LoggedValues 0 '[] (F Bool SMC.:-> F Bool)
-      f = Sequent (Writer (const (["function"], not)))
+      f = Sequent (Writer (const (["function"], \b -> (["body"], not b))))
+      pureF :: Expr @LoggedValues 0 '[] (F (Bool -> Bool))
+      pureF = Sequent (Writer (const (["function"], not)))
+      delayed :: Expr @LoggedValues 0 '[] (F Bool SMC.:-> F Bool)
+      delayed = SMC.lam @(F Bool) body
+      body :: Expr @LoggedValues 1 (Local 0 (F Bool)) (F Bool) -> Expr @LoggedValues 1 (Local 0 (F Bool)) (F Bool)
+      body (Sequent arg) = Sequent (Writer (\b -> (["body"], not b)) . arg)
       x :: Expr @LoggedValues 0 '[] (F Bool)
       x = Sequent (Writer (const (["argument"], True)))
       s :: Expr @LoggedValues 0 '[] (F ())
       s = Sequent (Writer (const (["scalar"], ())))
       run :: Expr @LoggedValues 0 '[] (F Bool) -> ([String], Bool)
       run (Sequent (Writer g)) = g ()
-  expect "application" (["function", "argument"], False) (run (f SMC.! x))
+  expect "application" (["function", "argument", "body"], False) (run (f SMC.! x))
+  expect "embedded pure function" (["function", "argument"], False) (run (pureF SMC.! x))
+  case unSequent delayed of
+    Writer make -> expect "abstraction is pure" [] (fst (make ()))
+  expect "body runs on application" (["argument", "body"], False) (run (delayed SMC.! x))
   expect "left scalar" (["scalar", "argument"], True) (run (s SMC.*^ x))
   expect "right scalar" (["argument", "scalar"], True) (run (x SMC.^* s))
 
@@ -240,9 +250,9 @@ actions =
        , testProperty "ordered cut respects endoprofunctor composition" do
            let input :: (Writer [String] :.: Reader (OP Bool)) Int Int
                input = Writer (\x -> (["tick"], x + 1)) :.: Reader (\(flag, x) -> if flag then 2 * x else x)
-               send = Id (rightUnitorInv @(ENDO Type) @WritePort)
-               receive = Id (leftUnitor @(ENDO Type) @ReadPort)
-           case orderedCut @Id @(E Id) @WritePort @ReadPort send receive of
+               send = Id (leftUnitorInv @(ENDO Type) @ReadPort)
+               receive = Id (rightUnitor @(ENDO Type) @WritePort)
+           case orderedCut @Id @(E Id) @ReadPort @WritePort send receive of
              Id (Endo pass) -> case pass input of
                Writer write :.: Reader readPort -> do
                  let (events, a) = write 3
@@ -275,26 +285,26 @@ type Suspended a = Dn (G a)
 
 positive
   :: forall x y a z w
-   . Log x (y, a)
-  -> Log (a, z) w
-  -> Sequent PositiveLog 3 (Ports 0 (F x) 2 (F z)) (Ports 0 (Return y) 2 (Return w))
+   . Log x (a, y)
+  -> Log (z, a) w
+  -> Sequent PositiveLog 3 (Ports 0 (F z) 2 (F x)) (Ports 0 (Return y) 2 (Return w))
 positive f g = cutPositive producer consumer
   where
-    producer :: Out PositiveLog 3 (Local 0 (F x)) (Local 0 (Return y)) (Return a)
+    producer :: Out PositiveLog 3 (Local 2 (F x)) (Local 0 (Return y)) (Return a)
     producer = Sequent (Restricted (OnV (KleisliForget f)))
-    consumer :: In PositiveLog 3 (Local 2 (F z)) (Local 2 (Return w)) (F a)
+    consumer :: In PositiveLog 3 (Local 0 (F z)) (Local 2 (Return w)) (F a)
     consumer = Sequent (Restricted (OnV (KleisliForget g)))
 
 negative
   :: forall x y a z w
-   . Log x (y, a)
-  -> Log (a, z) w
-  -> Sequent NegativeLog 3 (Ports 0 (Suspended x) 2 (Suspended z)) (Ports 0 (G y) 2 (G w))
+   . Log x (a, y)
+  -> Log (z, a) w
+  -> Sequent NegativeLog 3 (Ports 0 (Suspended z) 2 (Suspended x)) (Ports 0 (G y) 2 (G w))
 negative f g = cutNegative producer consumer
   where
-    producer :: Out NegativeLog 3 (Local 0 (Suspended x)) (Local 0 (G y)) (G a)
+    producer :: Out NegativeLog 3 (Local 2 (Suspended x)) (Local 0 (G y)) (G a)
     producer = Sequent (Restricted (OnC (KleisliFree f)))
-    consumer :: In NegativeLog 3 (Local 2 (Suspended z)) (Local 2 (G w)) (Suspended a)
+    consumer :: In NegativeLog 3 (Local 0 (Suspended z)) (Local 2 (G w)) (Suspended a)
     consumer = Sequent (Restricted (OnC (KleisliFree g)))
 
 -- Both endpoints are already Kleisli categories here. The Log side
@@ -338,8 +348,8 @@ cuts = testProperty "Kleisli cuts carry pure residuals across ordered effects" d
       liftedN = Restricted (Coinduced @(KL Bool) (OnC (KleisliFree right)))
       pairP = premon (KleisliForget left) (KleisliForget right)
       pairN = premon (KleisliFree left) (KleisliFree right)
-      viaP = unitCutP @(KleisliForget Log) @Bool (K.arr (,())) (KleisliForget left) (KleisliForget right)
-      viaN = unitCutN @(KleisliFree Log) @Bool (K.arr snd) (KleisliFree left) (KleisliFree right)
+      viaP = unitCutP @(KleisliForget Log) @Bool (K.arr ((),)) (KleisliForget left) (KleisliForget right)
+      viaN = unitCutN @(KleisliFree Log) @Bool (K.arr fst) (KleisliFree left) (KleisliFree right)
       pos = positive producer consumer
       Restricted (OnV p) = unSequent pos
       -- Exchange the residual names and connect the other components.
@@ -347,25 +357,25 @@ cuts = testProperty "Kleisli cuts carry pure residuals across ordered effects" d
       reversedP =
         cutPositive
           ( Sequent (Restricted (OnV (KleisliForget (rmap swap producer))))
-              :: Out PositiveLog 3 (Local 2 VBit) (Local 2 (Up VBit)) (Up VBit)
+              :: Out PositiveLog 3 (Local 0 VBit) (Local 2 (Up VBit)) (Up VBit)
           )
           ( Sequent (Restricted (OnV (KleisliForget (lmap swap consumer))))
-              :: In PositiveLog 3 (Local 0 VBit) (Local 0 (Up VBit)) VBit
+              :: In PositiveLog 3 (Local 2 VBit) (Local 0 (Up VBit)) VBit
           )
       reversedN =
         cutNegative
           ( Sequent (Restricted (OnC (KleisliFree (rmap swap producer))))
-              :: Out NegativeLog 3 (Local 2 (Dn CBit)) (Local 2 CBit) CBit
+              :: Out NegativeLog 3 (Local 0 (Dn CBit)) (Local 2 CBit) CBit
           )
           ( Sequent (Restricted (OnC (KleisliFree (lmap swap consumer))))
-              :: In NegativeLog 3 (Local 0 (Dn CBit)) (Local 0 CBit) (Dn CBit)
+              :: In NegativeLog 3 (Local 2 (Dn CBit)) (Local 0 CBit) (Dn CBit)
           )
-      posIn = Sequent (unSequent pos) :: In PositiveLog 3 (Local 2 VBit) (Ports 0 (Up VBit) 2 (Up VBit)) VBit
+      posIn = Sequent (unSequent pos) :: In PositiveLog 3 (Local 0 VBit) (Ports 0 (Up VBit) 2 (Up VBit)) VBit
       posOut = Sequent (unSequent pos) :: Out PositiveLog 3 (Ports 0 VBit 2 VBit) (Local 0 (Up VBit)) (Up VBit)
-      negIn = Sequent (unSequent neg) :: In NegativeLog 3 (Local 2 (Dn CBit)) (Ports 0 CBit 2 CBit) (Dn CBit)
+      negIn = Sequent (unSequent neg) :: In NegativeLog 3 (Local 0 (Dn CBit)) (Ports 0 CBit 2 CBit) (Dn CBit)
       negOut = Sequent (unSequent neg) :: Out NegativeLog 3 (Ports 0 (Dn CBit) 2 (Dn CBit)) (Local 0 CBit) CBit
       returnBit = Sequent (unSequent (var @2 @VBit)) :: S.Coexpr @PositiveLog 3 (Local 2 (Up VBit)) VBit
-      resumeBit = Sequent (unSequent (covar @0 @CBit)) :: Expr @NegativeLog 3 (Local 0 (Dn CBit)) CBit
+      resumeBit = Sequent (unSequent (covar @2 @CBit)) :: Expr @NegativeLog 3 (Local 2 (Dn CBit)) CBit
       returned :: Expr @PositiveLog 0 '[] (Return Bool)
       returned = operation (Restricted (OnV (KleisliForget (mark "f" (const True)))))
       body :: S.Coexpr @PositiveLog 0 NoOutputs VBit
@@ -381,25 +391,25 @@ cuts = testProperty "Kleisli cuts carry pure residuals across ordered effects" d
       stack = Sequent (unKleisli (coindex (unRestricted (unSequent body))))
       neg = negative producer consumer
       Restricted (OnC n) = unSequent neg
-      swappedP = rmap (K.arr (unmerge @PositiveLog @(Output 1) @(Output 0))) p
-      restoredP = rmap (K.arr (merge @PositiveLog @(Output 1) @(Output 0))) swappedP
+      swappedP = rmap (K.arr (unmerge @PositiveLog @(Output 0) @(Output 1))) p
+      restoredP = rmap (K.arr (merge @PositiveLog @(Output 0) @(Output 1))) swappedP
       swappedN = lmap (K.arr (merge @NegativeLog @(Input 1) @(Input 0))) n
       restoredN = lmap (K.arr (unmerge @NegativeLog @(Input 1) @(Input 0))) swappedN
       sharedN = lmap (K.arr (merge @NegativeLog @(Input 0) @(Input 0))) n
-      l = actHom @(FreydLeft Log) j step
-      r = actHom @(FreydRight Log) (Rev k) step
-      p' = cutWithP (rmap (actHom @(FreydLeft Log) j id) (KleisliForget producer)) (rmap step (KleisliForget consumer))
-      n' = cutWithN (lmap step (KleisliFree producer)) (lmap (actHom @(FreydRight Log) (Rev k) id) (KleisliFree consumer))
+      l = actHom @(FreydRight Log) (Rev j) step
+      r = actHom @(FreydLeft Log) k step
+      p' = cutWithP (rmap (actHom @(FreydRight Log) (Rev j) id) (KleisliForget producer)) (rmap step (KleisliForget consumer))
+      n' = cutWithN (lmap step (KleisliFree producer)) (lmap (actHom @(FreydLeft Log) k id) (KleisliFree consumer))
   expect "no residuals positive" (["f", "g"], ()) (observeP (unSequent emptyP) ())
   expect "no residuals negative" (["f", "g"], ()) (observeN (unSequent emptyN) ())
   expect "plug stack" (observeP (unSequent emptyP) ()) (observeP (unSequent (plug returned stack)) ())
   expect "plug thunk" (observeN (unSequent emptyN) ()) (observeN (unSequent (plug (thunk produced) consumerN)) ())
   mapM_
     ( \input@(x, z) -> do
-        let (y, a) = f x
-            (y', a') = f (not x)
-            expected = (["f", "g"], (y, g (a, z)))
-            reversed = (["f", "g"], (g (z, y), a))
+        let (a, y) = f x
+            (a', y') = f (not x)
+            expected = (["f", "g"], (g (z, a), y))
+            reversed = (["f", "g"], (a, g (y, z)))
         expect "pair" (["left", "right"], (j x, k z)) (runP pairP input)
         expect
           "positive strength"
@@ -419,26 +429,26 @@ cuts = testProperty "Kleisli cuts carry pure residuals across ordered effects" d
           Restricted (Induced (OnV h)) -> expect "restricted positive strength" (["right"], (x, k z)) (runP h input)
         case act @Tensor @_ @Bool liftedN of
           Restricted (Coinduced (OnC h)) -> expect "restricted negative strength" (["right"], (x, k z)) (runN h input)
-        expect "positive unit cut" (runP viaP input) (runP pairP input)
-        expect "negative unit cut" (runN viaN input) (runN pairN input)
+        expect "positive unit cut" (fmap swap (runP viaP (z, x))) (runP pairP input)
+        expect "negative unit cut" (fmap swap (runN viaN (z, x))) (runN pairN input)
         expect "both polarities" (runP pairP input) (runN pairN input)
-        case reversedP of { Sequent (Restricted (OnV arrow)) -> expect "reorder positive" reversed (runP arrow (z, x)) }
-        case reversedN of { Sequent (Restricted (OnC arrow)) -> expect "reorder negative" reversed (runN arrow (z, x)) }
-        expect "positive" expected (runP p input)
-        expect "var as producer" expected (observeP (unSequent (cutPositive (var @0) posIn)) input)
-        expect "var as consumer" expected (observeP (unSequent (cutPositive posOut returnBit)) input)
-        expect "covar as producer" expected (observeN (unSequent (cutNegative resumeBit negIn)) input)
-        expect "covar as consumer" expected (observeN (unSequent (cutNegative negOut (covar @2))) input)
-        expect "negative" expected (runN n input)
-        expect "swap outputs" (["f", "g"], (g (a, z), y)) (runP swappedP input)
-        expect "restore outputs" expected (runP restoredP input)
-        expect "swap inputs" expected (runN swappedN (z, x))
-        expect "restore inputs" expected (runN restoredN input)
-        expect "share input" (["f", "g"], (y, g (a, x))) (runN sharedN x)
-        expect "output action" (["f", "g", "step"], (j y, not (g (a, z)))) (runP (rmap l p) input)
-        expect "input action" (["step", "f", "g"], (y', g (a', k z))) (runN (lmap r n) input)
-        expect "positive naturality" (runP (rmap l p) input) (runP p' input)
-        expect "negative naturality" (runN (lmap r n) input) (runN n' input)
+        case reversedP of { Sequent (Restricted (OnV arrow)) -> expect "reorder positive" reversed (runP arrow input) }
+        case reversedN of { Sequent (Restricted (OnC arrow)) -> expect "reorder negative" reversed (runN arrow input) }
+        expect "positive" expected (runP p (z, x))
+        expect "var as producer" expected (observeP (unSequent (cutPositive (var @2) posIn)) (z, x))
+        expect "var as consumer" expected (observeP (unSequent (cutPositive posOut returnBit)) (z, x))
+        expect "covar as producer" expected (observeN (unSequent (cutNegative resumeBit negIn)) (z, x))
+        expect "covar as consumer" expected (observeN (unSequent (cutNegative negOut (covar @2))) (z, x))
+        expect "negative" expected (runN n (z, x))
+        expect "swap outputs" (["f", "g"], (y, g (z, a))) (runP swappedP (z, x))
+        expect "restore outputs" expected (runP restoredP (z, x))
+        expect "swap inputs" expected (runN swappedN input)
+        expect "restore inputs" expected (runN restoredN (z, x))
+        expect "share input" (["f", "g"], (g (x, a), y)) (runN sharedN x)
+        expect "output action" (["f", "g", "step"], (not (g (z, a)), j y)) (runP (rmap l p) (z, x))
+        expect "input action" (["step", "f", "g"], (g (k z, a'), y')) (runN (lmap r n) (z, x))
+        expect "positive naturality" (runP (rmap l p) (z, x)) (runP p' (z, x))
+        expect "negative naturality" (runN (lmap r n) (z, x)) (runN n' (z, x))
     )
     [(x, z) | x <- [False, True], z <- [False, True]]
 
@@ -465,11 +475,11 @@ binders = testProperty "structural maps on effectful sides" do
       output :: forall n. String -> S.Coexpr @PositiveLog 2 (Local n (G Bool)) (G Bool)
       output label = Sequent (Log (Writer (\x -> ([label], not x))))
       Sequent (Log (Writer values)) = input @0 "left" S.** input @1 "right"
-      Sequent (Log (Writer stacks)) = output @0 "left" S.** output @1 "right"
-      -- Env puts port 1 on the right. Exchanging the ids swaps the
-      -- inputs or outputs while the two effects still run left to right.
+      Sequent (Log (Writer stacks)) = output @1 "left" S.** output @0 "right"
+      -- Port 1 is the rightmost input and leftmost output. Exchanging
+      -- the ids leaves the effects in their original order.
       Sequent (Log (Writer swappedInputs)) = input @1 "left" S.** input @0 "right"
-      Sequent (Log (Writer swappedOutputs)) = output @1 "left" S.** output @0 "right"
+      Sequent (Log (Writer swappedOutputs)) = output @0 "left" S.** output @1 "right"
   expect "value order" (["left", "right"], (False, True)) (values (True, False))
   expect "stack order" (["left", "right"], (False, True)) (stacks (True, False))
   expect "exchange inputs" (["left", "right"], (True, False)) (swappedInputs (True, False))

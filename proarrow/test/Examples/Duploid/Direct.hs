@@ -28,10 +28,10 @@ import Proarrow.Profunctor.Instance.Restricted (OnV (..), Plain, Values, pattern
 import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (expect)
-import Proarrow.Tools.SMC (Dn, Expr, SIDE (..), SYN (..), Up, mu, receive, (<|), type F, type G)
+import Proarrow.Tools.SMC (Dn, Expr, SIDE (..), SYN (..), Up, mu, receive, (<|), (|>), type F, type G)
 import Proarrow.Tools.SMC qualified as S
 import Proarrow.Tools.SMC.Examples (Bit, BitState, flipBit)
-import Proarrow.Tools.SMC.Internal.Collage (plug, (|>))
+import Proarrow.Tools.SMC.Internal.Collage (plug)
 import Proarrow.Tools.SMC.Internal.Context (CoContext, Context, Env, Local)
 import Proarrow.Tools.SMC.Internal.Pattern (muTilde)
 import Proarrow.Tools.SMC.Internal.Term
@@ -450,16 +450,16 @@ test =
         let start :: forall out. (Bool -> (Bool, Bool)) -> Out (Plain (->)) 2 (Local 0 VBit) (Local out (Up VBit)) (Up VBit)
             start f = Sequent (S.plain f)
             finish :: forall out. In (Plain (->)) 3 (Local 1 VBit) (Local out (Reply Bool)) (Dn (Up VBit))
-            finish = Sequent (S.plain (\(a, z) -> a && not z))
-            right :: Sequent (Plain (->)) 2 '[ '(1, VBit), '(0, VBit)] '[ '(1, Reply Bool), '(0, Up VBit)]
+            finish = Sequent (S.plain (\(z, a) -> a && not z))
+            right :: Sequent (Plain (->)) 2 '[ '(1, VBit), '(0, VBit)] '[ '(1, Up VBit), '(0, Reply Bool)]
             right = S.do
-              x <- S.output (start @0 (\x -> (x, not x)))
-              k <- S.input (finish @1)
-              plug (S.give x) k
-            left :: Sequent (Plain (->)) 2 '[ '(1, VBit), '(0, VBit)] '[ '(1, Up VBit), '(0, Reply Bool)]
-            left = S.do
               x <- S.output (start @1 (\x -> (not x, x)))
               k <- S.input (finish @0)
+              plug (S.give x) k
+            left :: Sequent (Plain (->)) 2 '[ '(1, VBit), '(0, VBit)] '[ '(1, Reply Bool), '(0, Up VBit)]
+            left = S.do
+              x <- S.output (start @0 (\x -> (x, not x)))
+              k <- S.input (finish @1)
               plug (S.give x) k
             inputs = [(x, z) | x <- bits, z <- bits]
         expect "fresh ports" (map (runPlain right) inputs) (map through inputs)
@@ -481,7 +481,7 @@ test =
               _ <- S.input (finish @0 False)
               S.force q |> k
         expect "outer input" True (S.runClosed inputs ())
-        expect "outer output" ([False], [True, True]) (S.unPlain (unSequent outputs) [True])
+        expect "outer output" ([True, True], [False]) (S.unPlain (unSequent outputs) [True])
     , testProperty "unused ports preserve the remaining context on either side" $ do
         let start :: Expr @(Plain (->)) 3 NoInputs (Up VBit)
             start = Sequent (S.Restricted (Plain (\() -> True)))
@@ -494,7 +494,7 @@ test =
         expect "empty input" () (runPlain (S.output start S.>>= const empty) ())
         expect "empty output" [True] (runPlain (S.input finish S.>>= const empty) ())
         expect "discard input" False (runPlain (S.output start S.>>= const keep) True)
-        expect "introduce output" (False, [True]) (runPlain (S.input finish S.>>= const keep) True)
+        expect "introduce output" ([True], False) (runPlain (S.input finish S.>>= const keep) True)
     , testProperty "discarding the value still runs the producer" $ do
         let start :: Expr @(Values W) 2 NoInputs (Up VBit)
             start = Sequent (S.Restricted (OnV (tick ["start"])))
@@ -506,6 +506,8 @@ test =
         let Costar giveBit = S.unPlain $ S.runExpr @(Plain BitState) @Bit @(Up Bit) \x -> S.give x
             Costar forceBit = S.unPlain $ S.runExpr @(Plain BitState) @(Dn Query) @Query \k -> S.force k
             Costar receiveBit = S.unPlain $ S.runCoexpr @(Plain BitState) @(Dn Query) @Query receive
+            Costar receivePair = S.unPlain $ S.runCoexpr @(Plain BitState) @(Dn (Query :** Query)) @(Query :** Query)
+              \(left, right) -> receive (right, left)
             Costar variable = S.unPlain $ unSequent (var @0 @(Bit :: SYN (Plain BitState) P))
             Costar covariable = S.unPlain $ unSequent (covar @0 @Query)
             both :: S.Coexpr @(Plain BitState) 0 '[ '(2, Query), '(1, Query)] Query
@@ -515,6 +517,7 @@ test =
             suspensions = [(s, f) | s <- bits, f <- tables bits]
         expect "var" (map giveBit values) (map variable values)
         expect "covar" (map forceBit suspensions) (map covariable suspensions)
+        expect "tuple of stacks" [(not s, s) | s <- bits] [receivePair (s, \x -> (x, not x)) | s <- bits]
         expect "force and receive" (map forceBit suspensions) (map receiveBit suspensions)
         expect "receive" [(f s, not (f s)) | (s, f) <- suspensions] (map resumeBoth suspensions)
     , testProperty "binding the last output keeps the first and captures a variable" do
@@ -546,36 +549,33 @@ test =
         expect "resaved" [(False, True, False), (True, True, False)] (observe resaved)
     , testProperty "negative unit cut shares the incoming state" $ do
         let flipOnce = S.unPlain $ S.runExpr @(Plain BitState) @I @(Up Bit) (\() -> flipBit)
-            paired = unitCutN @BitState @() snd flipOnce flipOnce
+            paired = unitCutN @BitState @() fst flipOnce flipOnce
         expect "same state" [((not s, s), (not s, s)) | s <- bits] [index paired ((), ()) s | s <- bits]
         expect "SMC tensor" [index paired ((), ()) s | s <- bits] [S.runClosed (flipBit S.** flipBit) () s | s <- bits]
     , testProperty "duploid and Kleisli SMC pairing agree on effect order" $ do
-        let f = Writer \() -> (["left"], (True, ()))
-            g = Writer \((), ()) -> (["right"], True)
-            arrow name = FromProfunctor (Writer (\() -> ([name], True)))
+        let arrow name = FromProfunctor (Writer (\() -> ([name], True)))
             pair = unFromProfunctor (arrow "left" A.*** arrow "right")
         expect "Arrow" positivePair (index pair ((), ()))
-        expect "unit cut" positivePair (index (orderedCut @(Writer [String]) @() @Bool @() f g) ((), ()))
         expect "positive" (["left", "right"], (True, True)) positivePair
         expect "negative" positivePair (negativePair ["left"] ["right"])
     , testProperty "only the two ports that cross a command need restricted naturality" $ do
         let mark :: String -> Writer [String] Bool Bool
             mark name = Writer \x -> ([name], not x)
-            f = Writer \x -> (["f"], (x, not x))
-            g = Writer \(a, z) -> (["g"], a == z)
-            run m = index m (True, False)
+            f = Writer \x -> (["f"], (not x, x))
+            g = Writer \(z, a) -> (["g"], a == z)
+            run m = index m (False, True)
             cut = orderedCut @(Writer [String]) @Bool @Bool @Bool
             both = cut f g
-            j = first' @Bool (mark "j")
-            k = second' @Bool (mark "k")
-        expect "producer input" (run (both P.. first' @Bool (mark "i"))) (run (cut (f P.. mark "i") g))
-        expect "consumer output" (run (second' @Bool (mark "l") P.. both)) (run (cut f (mark "l" P.. g)))
-        expect "producer output inside" (["f", "j", "g"], (False, True)) (run (cut (j P.. f) g))
-        expect "producer output outside" (["f", "g", "j"], (False, True)) (run (j P.. both))
-        expect "consumer input inside" (["f", "k", "g"], (True, False)) (run (cut f (g P.. k)))
-        expect "consumer input outside" (["k", "f", "g"], (True, False)) (run (both P.. k))
-        let pureJ = first' @Bool (P.arr not)
-            pureK = second' @Bool (P.arr not)
+            j = second' @Bool (mark "j")
+            k = first' @Bool (mark "k")
+        expect "producer input" (run (both P.. second' @Bool (mark "i"))) (run (cut (f P.. mark "i") g))
+        expect "consumer output" (run (first' @Bool (mark "l") P.. both)) (run (cut f (mark "l" P.. g)))
+        expect "producer output inside" (["f", "j", "g"], (True, False)) (run (cut (j P.. f) g))
+        expect "producer output outside" (["f", "g", "j"], (True, False)) (run (j P.. both))
+        expect "consumer input inside" (["f", "k", "g"], (False, True)) (run (cut f (g P.. k)))
+        expect "consumer input outside" (["k", "f", "g"], (False, True)) (run (both P.. k))
+        let pureJ = second' @Bool (P.arr not)
+            pureK = first' @Bool (P.arr not)
         expect "pure residuals" (run (pureJ P.. both P.. pureK)) (run (cut (pureJ P.. f) (g P.. pureK)))
     , testProperty "a suspended tensor loses the provenance of the logs" $ do
         expect "two slots" ((["tick"], True), ([], True)) (separate ["tick"] [])

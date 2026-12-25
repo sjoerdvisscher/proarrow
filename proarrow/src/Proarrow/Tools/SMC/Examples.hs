@@ -42,7 +42,7 @@ module Proarrow.Tools.SMC.Examples
 
 import Data.Kind (Type)
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Closed qualified as Closed
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Par)
@@ -76,7 +76,7 @@ swapT = toSMC @(F a :** F b) \(a, b) -> (b, a)
 -- >>> import Prelude (Bool (..), not)
 -- >>> applyT @Bool @Bool (not, True)
 -- False
-applyT :: forall {k} (a :: k) b. (Closed k, Ob a, Ob b) => (a ~~> b) ** a ~> b
+applyT :: forall {k} (a :: k) b. (RightClosed k, Ob a, Ob b) => (a ~~> b) ** a ~> b
 applyT = toSMC @((F a :-> F b) :** F a) (P.uncurry (!))
 
 -- | Curry the tensor.
@@ -84,7 +84,7 @@ applyT = toSMC @((F a :-> F b) :** F a) (P.uncurry (!))
 -- >>> import Prelude (Bool (..))
 -- >>> curryT @Bool @Bool True False
 -- (True,False)
-curryT :: forall {k} (a :: k) b. (Closed k, Ob a, Ob b) => a ~> b ~~> a ** b
+curryT :: forall {k} (a :: k) b. (RightClosed k, Ob a, Ob b) => a ~> b ~~> a ** b
 curryT = toSMC @(F a) @(F b :-> F a :** F b) \x -> lam (x,)
 
 -- | Rotate a triple, with a triple pattern.
@@ -137,8 +137,8 @@ combineDualT :: forall {k} (a :: k) b. (IsoMix k, Ob a, Ob b) => Dual a ** Dual 
 combineDualT = toSMC @(Receiver (F a) :** Receiver (F b)) @(Receiver (F a :** F b)) \(da, db) ->
   thunk
     ( cont \(a, b) -> SMC.do
-        a |> force da
-        b |> force db
+        send da a
+        send db b
     )
 
 -- | The tensor distributes over the coproduct: the shared @a@ goes to whichever branch is taken.

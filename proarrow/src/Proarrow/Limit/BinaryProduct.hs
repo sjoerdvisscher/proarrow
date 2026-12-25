@@ -92,6 +92,11 @@ second f = obj @c *** f
 diag :: forall {k} (a :: k). (HasBinaryProducts k, Ob a) => a ~> a && a
 diag = id &&& id
 
+-- | Pair two arrows with a shared input through their corepresentation.
+{-# INLINE pairP #-}
+pairP :: (Corepresentable (p :: j +-> k), HasBinaryProducts j) => p a x -> p a y -> p a (x && y)
+pairP f g = cotabulate (coindex f &&& coindex g) \\ f
+
 data family Product :: k -> k +-> k
 instance (HasBinaryProducts k, Ob a) => FunctorForRep (Product a :: k +-> k) where
   type Product a @ b = a && b

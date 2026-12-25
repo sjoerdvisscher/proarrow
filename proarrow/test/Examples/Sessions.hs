@@ -33,8 +33,7 @@ import Proarrow.Profunctor.Instance.Restricted (Plain, plain, unPlain)
 import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Testing (check)
 import Proarrow.Tools.SMC
-  ( Consumer
-  , Expr
+  ( Expr
   , Neg
   , Receiver
   , SYN (I, (:**), (:||))
@@ -56,7 +55,6 @@ import Proarrow.Tools.SMC
   , thunk
   , toExpr
   , (-<)
-  , (|>)
   , type F
   , type G
   , type (:##)
@@ -114,7 +112,7 @@ deal = runClosed @(Plain Pole) @(Up Result) (applyC seller (tea, card))
 
 -- Supplying the return address explicitly turns the same seller into
 -- a consumer of a complete order.
-acceptOrder :: Consumer @(Plain Pole) d '[] Buy
+acceptOrder :: Expr @(Plain Pole) d '[] (Neg Buy)
 acceptOrder = operation (runExpr @(Plain Pole) @I @Sell \() -> seller)
 
 -- * Asking the price
@@ -128,7 +126,7 @@ quoter = lamC @(F Name) \name -> give (lookupPrice -< name)
 ask :: Unit ~> Dual (Dual Price)
 ask = runClosed @(Plain Pole) @(Up (F Price)) (applyC quoter tea)
 
-acceptQuery :: Consumer @(Plain Pole) d '[] Shop
+acceptQuery :: Expr @(Plain Pole) d '[] (Neg Shop)
 acceptQuery = operation (runExpr @(Plain Pole) @I @Quote \() -> quoter)
 
 -- * Choosing
@@ -137,7 +135,7 @@ acceptQuery = operation (runExpr @(Plain Pole) @I @Quote \() -> quoter)
 -- therefore end in a command, even though their replies differ.
 type Select = Buy :|| Shop
 
-choice :: Consumer @(Plain Pole) 0 '[] Select
+choice :: Expr @(Plain Pole) 0 '[] (Neg Select)
 choice = cont @Select \x ->
   caseOf x (cut acceptOrder) (cut acceptQuery)
 
@@ -156,15 +154,15 @@ selectShop = runClosed @(Plain Pole) @(Neg (Receiver (F Price))) $ cont \r ->
 -- address so the receipt gets annotated on the way back.
 type Ports = Thunk Buy :** Receiver Buy
 
-broker :: Consumer @(Plain Pole) 0 '[] Ports
+broker :: Expr @(Plain Pole) 0 '[] (Neg Ports)
 broker = cont \(fromBuyer, toSeller) -> SMC.do
   (name, credit, toBuyer) <- force fromBuyer
-  forward <- thunk (cont \receipt -> annotate -< receipt |> force toBuyer)
-  (name, credit, forward) |> force toSeller
+  forward <- thunk (cont \receipt -> cut (force toBuyer) (annotate -< receipt))
+  cut (force toSeller) (name, credit, forward)
 
 brokeredDeal :: Unit ~> Dual (Dual Receipt)
 brokeredDeal = runClosed @(Plain Pole) @(Neg (Receiver Result)) $ cont \reply ->
-  (thunk (give (tea, card, reply)), thunk acceptOrder) |> broker
+  cut broker (thunk (give (tea, card, reply)), thunk acceptOrder)
 
 -- * Buying through the broker in direct style
 
