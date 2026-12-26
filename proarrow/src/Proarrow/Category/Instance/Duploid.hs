@@ -15,6 +15,7 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
   ( Monoidal (..)
   , MonoidalProfunctor (..)
+  , StrongMonoidalCorep
   , SymMonoidal (..)
   , par0Corep
   , rightUnitorInvWith
@@ -242,10 +243,16 @@ instance (HasBinaryProducts n, Adjunction adj) => HasBinaryProducts (DUPLOID (ad
           withPosOb @a $
             Duploid (pairP f g)
 
+-- The positive tensor uses the induced Freyd structure. Turning a
+-- command exchanges outputs, and duality transports the tensor unit.
+type DuploidChirality (adj :: c +-> v) =
+  (Chirality adj, StrongSymMonAdj adj, SymMonoidal c, StrongMonoidalCorep (Negation adj))
+
 -- | Negating a thunk is equivalent to returning the negated computation.
 -- For positive objects there is no shift to exchange.
 toDual
-  :: forall {adj} (a :: DUPLOID adj) {neg}. (Chirality adj, Ob a, neg ~ Negation adj) => UN OP (neg %% Pos a) ~> Neg (Dual a)
+  :: forall {adj} (a :: DUPLOID adj) {neg}
+   . (DuploidChirality adj, Ob a, neg ~ Negation adj) => UN OP (neg %% Pos a) ~> Neg (Dual a)
 toDual = withPosOb @a $ withObCorep @neg @(Pos a) $ case pn @a of
   SP -> id
   SN @b ->
@@ -256,14 +263,15 @@ toDual = withPosOb @a $ withObCorep @neg @(Pos a) $ case pn @a of
 
 -- | Inverse of 'toDual', obtained by turning the negative identity.
 fromDual
-  :: forall {adj} (a :: DUPLOID adj) {neg}. (Chirality adj, Ob a, neg ~ Negation adj) => Neg (Dual a) ~> UN OP (neg %% Pos a)
+  :: forall {adj} (a :: DUPLOID adj) {neg}
+   . (DuploidChirality adj, Ob a, neg ~ Negation adj) => Neg (Dual a) ~> UN OP (neg %% Pos a)
 fromDual = withPosOb @a $ withObCorep @neg @(Pos a) $ case pn @a of
   SP -> id
   SN @b -> coindex (turn @adj (repUniv @adj @b))
 
 -- | Dialogue duploid. As for 'Promonad', the usual category laws
 -- cannot be assumed for arbitrary mixtures of the two polarities.
-instance (Chirality adj, neg ~ Negation adj) => Dialogue (DUPLOID (adj :: c +-> v)) where
+instance (DuploidChirality adj, neg ~ Negation adj) => Dialogue (DUPLOID (adj :: c +-> v)) where
   type Dual (P a :: DUPLOID adj) = N (UN OP (Negation adj %% a))
   type Dual (N b :: DUPLOID adj) = P (Negation adj % OP b)
   withObDual @a r = case pn @a of
@@ -295,12 +303,12 @@ instance (Chirality adj, neg ~ Negation adj) => Dialogue (DUPLOID (adj :: c +-> 
 
 -- | The internal hom is negative. Currying moves the argument into par.
 -- As with tensor, unrestricted naturality would require interchange.
-instance (Chirality adj) => LeftClosed (DUPLOID adj) where
+instance (DuploidChirality adj) => LeftClosed (DUPLOID adj) where
   withObExpL @a @b r = withObExp @(DUPLOID adj) @a @b r
   curryL @a @b = curryLViaSwap @(DUPLOID adj) @a @b
   applyL @a @b = applyLViaSwap @(DUPLOID adj) @a @b
 
-instance (Chirality adj) => RightClosed (DUPLOID adj) where
+instance (DuploidChirality adj) => RightClosed (DUPLOID adj) where
   type a ~~> b = ExpSA a b
   withObExp @a @b r =
     withObDual @(DUPLOID adj) @b $
@@ -312,7 +320,7 @@ instance (Chirality adj) => RightClosed (DUPLOID adj) where
 
 -- | Involution comes from the negation equivalence, independently of
 -- the shift adjunction. Composition still has the duploid restriction.
-instance (Chirality adj, neg ~ Negation adj) => StarAutonomous (DUPLOID adj) where
+instance (DuploidChirality adj, neg ~ Negation adj) => StarAutonomous (DUPLOID adj) where
   doubleNeg @a = withObDual @(DUPLOID adj) @a $ withObDual @(DUPLOID adj) @(Dual a) $ case pn @a of
     SP @x -> withObCorep @neg @x $ fromThunkable (cancelPositive @neg @x)
     SN @y -> withObRep @neg @(OP y) $ fromLinear (negateInput @neg @y id)

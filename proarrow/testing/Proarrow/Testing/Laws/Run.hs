@@ -770,16 +770,16 @@ instance
   , Testable k
   , TestOb (M.Unit :: j)
   , TestOb (M.Unit :: k)
-  , Cut.PositiveAction RightTensor p
+  , Cut.PositiveAction p
   )
-  => Cut.PositiveAction RightTensor (TestedP p :: TESTED csj j +-> TESTED csk k)
+  => Cut.PositiveAction (TestedP p :: TESTED csj j +-> TESTED csk k)
   where
   cutWithP @a @x @y @z @w (TestedP df f) (TestedP dg g) =
     untestOb3 @a @x @z $
       untestOb2 @y @w $
         TestedP
           (apps "cutWithP" [df, dg])
-          (Cut.cutWithP @RightTensor @p @(Untest a) @(Untest x) @(Untest y) @(Untest z) @(Untest w) f g)
+          (Cut.cutWithP @p @(Untest a) @(Untest x) @(Untest y) @(Untest z) @(Untest w) f g)
 
 instance
   ( HasWitness M.Monoidal csj
@@ -789,13 +789,13 @@ instance
   , Testable k
   , TestOb (M.Unit :: j)
   , TestOb (M.Unit :: k)
-  , Cut.NegativeAction M.Tensor p
+  , Cut.NegativeAction p
   )
-  => Cut.NegativeAction M.Tensor (TestedP p :: TESTED csj j +-> TESTED csk k)
+  => Cut.NegativeAction (TestedP p :: TESTED csj j +-> TESTED csk k)
   where
   cutWithN @a @x @y @z @w (TestedP df f) (TestedP dg g) =
     untestOb3 @a @y @w $
       untestOb2 @x @z $
         TestedP
           (apps "cutWithN" [df, dg])
-          (Cut.cutWithN @M.Tensor @p @(Untest a) @(Untest x) @(Untest y) @(Untest z) @(Untest w) f g)
+          (Cut.cutWithN @p @(Untest a) @(Untest x) @(Untest y) @(Untest z) @(Untest w) f g)

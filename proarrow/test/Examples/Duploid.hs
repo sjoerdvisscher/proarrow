@@ -387,6 +387,7 @@ test =
         check "transpose on Boolean pairings" Chirality.pairings
         check "moving a single port agrees with linDist" Chirality.ports
         check "converse on finite relations" Chirality.relations
+        check "port movement without either shift" Chirality.unshifted
         check "turn and application preserve the two readers" Chirality.readers
         check "duploid negation and negative abstraction" Chirality.duploid
         check "duploid tensor sequences the left computation first" Chirality.tensorOrder

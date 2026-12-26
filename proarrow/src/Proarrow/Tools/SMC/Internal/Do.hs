@@ -7,20 +7,18 @@ module Proarrow.Tools.SMC.Internal.Do where
 import Data.Kind (Constraint, Type)
 
 import GHC.TypeNats (Nat)
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
-import Proarrow.Category.Monoidal.Dialogue (Pole)
+import Proarrow.Category.Monoidal (Monoidal (..), Tensor, first, second)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.Rev (RightTensor)
-import Proarrow.Category.Monoidal.Strength (Costrong (..), Strong, first', second')
-import Proarrow.Core (CAT, CategoryOf (Ob), Profunctor (..), Promonad (..), type (+->))
-import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted)
+import Proarrow.Category.Monoidal.Strength (Costrong (..), Strong)
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), type (+->))
 import Prelude (type (~))
 import Prelude qualified as P
 
-import Proarrow.Category.Monoidal.Cut (NegativeCut, PositiveCut)
-import Proarrow.Profunctor.Corepresentable (Corepresentable)
-import Proarrow.Profunctor.Instance.Induced (Coinduced, Induced)
-import Proarrow.Profunctor.Representable (Representable)
+import Proarrow.Category.Monoidal.Cut (NegativeAction, PositiveAction)
+import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced, Induced (..), bindN, bindP)
+import Proarrow.Profunctor.Representable (Representable (..))
 import Proarrow.Tools.SMC.Internal.Context
 import Proarrow.Tools.SMC.Internal.Dialogue (mix)
 import Proarrow.Tools.SMC.Internal.Pattern
@@ -31,7 +29,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- Merge the captured inputs of a continuation with the inputs of its argument.
 {-# INLINE mergeInputs #-}
 mergeInputs
-  :: forall {v} {c} {j} {cc} {vv} (p :: Model @c @v cc vv) (r :: Context p) g (q :: j +-> v) b
+  :: forall {v} {c} (p :: Model c v) {j} (r :: Context p) g (q :: j +-> v) b
    . (Monoidal v, Profunctor q, Merge r g)
   => ((Ob (Env r)) => q (Env r ** Env g) b)
   -> q (Env (Union r g)) b
@@ -57,23 +55,23 @@ input :: In p depth h e (Dn b) -> Selected (In p depth h e (Dn b))
 input = Selected
 
 produce
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (a :: SYN p P) {depth} {t} {g :: Context p} {ds} {d}
-   . (Profunctor (Arrow p P N), Monoidal c, KnownObj (Up a), KnownCtx d, Match depth (Up a) t ds d)
+  :: forall {v} {c} {p :: Model c v} (a :: Form p P) {depth} {t} {g :: Context p} {ds} {d}
+   . (Profunctor p, Monoidal c, KnownObj (Up a), KnownCtx d, Match depth (Up a) t ds d)
   => (t -> Sequent p (Next depth t) g ds)
   -> Selected (Out p depth g d (Up a))
 {-# INLINE produce #-}
 produce body = output (mu @(Up a) body)
 
 consume
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} (b :: SYN p N) {depth} {t} {hs} {h} {e :: CoContext p}
-   . (Monoidal v, KnownObj (Dn b), KnownCtx h, Match depth (Dn b) t hs h, Profunctor (Arrow p P N))
+  :: forall {v} {c} {p :: Model c v} (b :: Form p N) {depth} {t} {hs} {h} {e :: CoContext p}
+   . (Monoidal v, KnownObj (Dn b), KnownCtx h, Match depth (Dn b) t hs h, Profunctor p)
   => (t -> Sequent p (Next depth t) hs e)
   -> Selected (In p depth h e (Dn b))
 {-# INLINE consume #-}
 consume body = input (muTilde @(Dn b) body)
 
 instance
-  ( PositiveCut (Restricted p)
+  ( PositiveAction p
   , Wiring p g d h e
   , KnownObj a
   , Match depth a pat hs h
@@ -85,7 +83,7 @@ instance
   Selected f >>= body = cutPositive @p @depth @g @d @h @e f (muTilde @a body)
 
 instance
-  ( NegativeCut (Restricted p)
+  ( NegativeAction p
   , Wiring p g d h e
   , KnownObj b
   , Match depth b pat ds d
@@ -97,7 +95,9 @@ instance
   Selected k >>= body = cutNegative @p @depth @g @d @h @e (mu @b body) k
 
 -- Select the binder from the formula before inferring the continuation.
-type ExprBind p d g a t r h b rest =
+type ExprBind
+  :: forall p -> Nat -> Context p -> Form p P -> Type -> Type -> Context p -> forall {s}. Form p s -> Context p -> Constraint
+type ExprBind p d g (a :: Form p P) t r h b rest =
   ( Match d a t h rest
   , Merge rest g
   , r ~ Expr @p d (Union rest g) b
@@ -107,273 +107,267 @@ type ExprBind p d g a t r h b rest =
 -- to the right as a pattern argument introduces a swap across a cap.
 instance
   {-# OVERLAPPING #-}
-  ( Strong RightTensor vv
-  , Monoidal v
+  ( Monoidal v
   , Merge g h
-  , ToExpr cont d h (b :: SYN (p :: Model @c @v cc vv) s)
+  , ToExpr cont d h (b :: Form (p :: Model c v) s)
   , Profunctor p
   , Profunctor (Arrow p P s)
   , r ~ Expr @p d (Union g h) b
   )
-  => Bind (Expr @p d g (I :: SYN (p :: Model @c @v cc vv) P)) () cont r
+  => Bind (Expr @p d g (I :: Form (p :: Model c v) P)) () cont r
   where
   {-# INLINE (>>=) #-}
   Sequent u >>= body = case assemble @p @P @d (body ()) of
     Judged f ->
-      let inputs = first' @(Env h) u \\ f
+      let inputs = first @(Env h) u \\ f
       in Judged (lmap (merge @p @g @h) (compose (Value (rmap (leftUnitor @v @(Env h)) inputs)) f)) \\ f
 
 -- Substitution acts on the inputs of either kind of body.
 instance
-  ( ExprBind p d g a t r h (b :: SYN (p :: Model @c @v cc vv) s) rest
+  ( ExprBind p d g a t r h (b :: Form (p :: Model c v) s) rest
   , ToExpr cont (Next d t) h b
-  , Strong Tensor vv
   , Monoidal v
   , Profunctor p
   , Profunctor (Arrow p P s)
   )
-  => Bind (Expr @p d g (a :: SYN (p :: Model @c @v cc vv) P)) t cont r
+  => Bind (Expr @p d g (a :: Form (p :: Model c v) P)) t cont r
   where
   (Sequent x) >>= body =
     let k = boundExpr @p @d @rest @a @b @t @h body
-    in Judged (mergeInputs @p @rest @g (compose (Value (second' @(Env rest) x)) k))
+    in Judged (mergeInputs @p @rest @g (compose (Value (second @(Env rest) x)) k))
 
--- The shift belongs to p. Restrict its induced promonad only after
--- forming the computation, so neither endpoint adds another shift.
-induce
-  :: forall p d g a
-   . (Corepresentable p, KnownObj a)
-  => Monadic @p d g a -> Restricted (Induced p) (Env g) (V a)
-induce (Sequent m) = withSynOb @p @a (induceAt @p @(V a) m)
-
-coinduce
-  :: forall p d delta b
-   . (Representable p, KnownObj b)
-  => Coexpr @p d delta (Dn b) -> Restricted (Coinduced p) (C b) (Env delta)
-coinduce (Sequent k) = withSynOb @p @b (coinduceAt @p @(C b) k)
-
--- Carry the captured inputs through the computation. A positive cut
--- supplies this strength by taking the residual output to be the unit.
 instance
-  ( ExprBind p d g a t r h (b :: SYN (p :: Model @c @v cc vv) N) rest
+  ( ExprBind p d g a t r h (b :: Form (p :: Model c v) N) rest
   , ToComputation p P (Next d t) cont result (Expr @p (Next d t) h b)
   , Corepresentable p
-  , Promonad vv
-  , Promonad cc
-  , Strong Tensor (Restricted (Induced p))
+  , Strong Tensor (Induced p)
   , Monoidal v
   , KnownObj a
   )
   => Bind (Monadic @p d g a) t cont r
   where
-  m >>= body =
+  Sequent m >>= body =
     let Command k = boundExpr @p @d @rest @a @b @t @h (toComputation @p @P @(Next d t) . body)
-    in Sequent (mergeInputs @p @rest @g (thenOpen @p @(Env rest) (induce m) k))
+    in Sequent (mergeInputs @p @rest @g (withSynOb @p @a (bindP @p @(V a) @(Env rest) m k)))
 
 -- The body produces the input of the bound stack. Its other outputs
 -- pass on the right, so the stack's outputs precede them in the union.
-type CoexprBind p d delta b t r h a rest =
+type CoexprBind
+  :: forall p
+  ->Nat -> CoContext p -> Form p N -> Type -> Type -> CoContext p -> forall {s}. Form p s -> CoContext p -> Constraint
+type CoexprBind p d delta (b :: Form p N) t r h a rest =
   ( Match d b t h rest
   , Unmerge delta rest
   , r ~ Coexpr @p d (Union delta rest) a
   )
 
 instance
-  ( CoexprBind p d delta b t r h (a :: SYN (p :: Model @c @v cc vv) s) rest
+  ( CoexprBind p d delta b t r h (a :: Form (p :: Model c v) s) rest
   , Assemble p N (Next d t) cont (Coexpr @p (Next d t) h a)
-  , Strong RightTensor cc
   , Monoidal c
   , Profunctor p
   , Profunctor (Arrow p s N)
   )
-  => Bind (Coexpr @p d delta (b :: SYN (p :: Model @c @v cc vv) N)) t cont r
+  => Bind (Coexpr @p d delta (b :: Form (p :: Model c v) N)) t cont r
   where
   Sequent k >>= body =
     withCtxOb @p @rest P.$
       let f = boundCoexpr @p @d @rest @b @a @t @h body
-      in Judged (rmap (unmerge @p @delta @rest) (compose f (Stack (first' @(Env rest) k))))
+      in Judged (rmap (unmerge @p @delta @rest) (compose f (Stack (first @(Env rest) k))))
 
--- Cobinding composes in the coinduced promonad. As for monadic
--- binding, carry the captured ports before composing the commands.
 instance
-  ( CoexprBind p d delta b t r h (a :: SYN (p :: Model @c @v cc vv) P) rest
+  ( CoexprBind p d delta b t r h (a :: Form (p :: Model c v) P) rest
   , ToComputation p N (Next d t) cont result (Coexpr @p (Next d t) h a)
   , Representable p
-  , Promonad vv
-  , Promonad cc
-  , Strong RightTensor (Restricted (Coinduced p))
+  , Strong RightTensor (Coinduced p)
   , Monoidal c
   , KnownObj b
   )
   => Bind (Coexpr @p d delta (Dn b)) t cont r
   where
-  k >>= body =
+  Sequent k >>= body =
     withCtxOb @p @rest P.$
       let Command f = boundCoexpr @p @d @rest @b @a @t @h (toComputation @p @N @(Next d t) . body)
-      in Sequent (rmap (unmerge @p @delta @rest) (beforeOpen @p @(Env rest) f (coinduce k)))
+      in Sequent (rmap (unmerge @p @delta @rest) (withSynOb @p @b (bindN @p @(C b) @(Env rest) f k)))
 
 -- Infer the pattern formula on the opposite side of the shift. Preserve
 -- tensor structure even when the underlying tensor is not injective.
 -- Reindex only when the whole shifted object agrees with the original.
-class (Interp m ~ Interp (Shift a :: SYN p s)) => Returns (m :: SYN p s) (a :: SYN p (Flip s))
-instance (a ~ b) => Returns (Shift b) a
+class (Interp m ~ Interp (shift a)) => Returns (shift :: Form p t -> Form p s) (m :: Form p s) (a :: Form p t)
+instance (a ~ b) => Returns shift (shift b) a
 instance
-  (Interp (m :** n) ~ Interp (Shift a :: SYN p s), a ~ (x :** y), Returns m x, Returns n y)
-  => Returns (m :** n :: SYN p s) a
-instance {-# OVERLAPPABLE #-} (a ~ Atom x, Interp m ~ Interp (Shift a :: SYN p s)) => Returns (m :: SYN p s) a
+  (Interp (m :** n) ~ Interp (shift a), a ~ (x :** y), Returns shift m x, Returns shift n y)
+  => Returns shift (m :** n) a
+instance {-# OVERLAPPABLE #-} (a ~ Atom x, Interp m ~ Interp (shift a)) => Returns shift m a
 
 instance
   {-# OVERLAPPABLE #-}
-  (Returns m a, Bind (Monadic @p d g a) t cont r)
-  => Bind (Expr @p d g (m :: SYN p N)) t cont r
+  (Returns Up m a, Bind (Monadic @p d g a) t cont r)
+  => Bind (Expr @p d g (m :: Form p N)) t cont r
   where
   {-# INLINE (>>=) #-}
   x >>= k = (reindexTerm x :: Monadic @p d g a) >>= k
 
 instance
   {-# OVERLAPPABLE #-}
-  (Returns m b, Bind (Coexpr @p d delta (Dn b)) t cont r)
-  => Bind (Coexpr @p d delta (m :: SYN p P)) t cont r
+  (Returns Dn m b, Bind (Coexpr @p d delta (Dn b)) t cont r)
+  => Bind (Coexpr @p d delta (m :: Form p P)) t cont r
   where
   {-# INLINE (>>=) #-}
   x >>= k = (reindexTerm x :: Coexpr @p d delta (Dn b)) >>= k
 
 -- Only the dialogue pole with IsoMix can close a negative unit as a value.
 instance
-  (IsoMix k, Bind (Expr d g (I :: SYN (Plain (Pole @k)) P)) () cont r)
-  => Bind (Expr @(Plain (Pole @k)) d g Bottom) () cont r
+  (IsoMix k, Bind (Expr d g (I :: DialogueForm k P)) () cont r)
+  => Bind (Expr d g (I :: DialogueForm k N)) () cont r
   where
   {-# INLINE (>>=) #-}
   m >>= k = mix m >>= k
 
+-- Keep the unit statement order and the IsoMix interpretation of the negative unit.
+instance {-# OVERLAPPING #-} (Bind (Expr @p d g (I :: Form p P)) () cont r) => Bind (Expr @p d g (I :: Form p P)) Ignore cont r where
+  m >>= k = m >>= \() -> k Ignore
+
+instance {-# OVERLAPPING #-} (Bind (Expr d g (I :: DialogueForm k N)) () cont r) => Bind (Expr d g (I :: DialogueForm k N)) Ignore cont r where
+  m >>= k = m >>= \() -> k Ignore
+
 infixl 1 >>
 
--- The unit pattern needs no comonoid. It can also close a command
--- or run a computation returning the unit.
-type StatementPattern :: Type -> Type -> Type
-type family StatementPattern m variable where
-  StatementPattern (Expr @(Plain Pole) d g Bottom) _ = ()
-  StatementPattern (Monadic @p d g I) _ = ()
-  StatementPattern (Expr @p d g (I :: SYN (p :: Model @c @v cc vv) P)) _ = ()
-  StatementPattern (Monadic @p d g a) _ = Expr @p d (Local d a) a
-  StatementPattern (Expr @p d g (a :: SYN (p :: Model @c @v cc vv) P)) _ = Expr @p d (Local d a) a
-  StatementPattern _ variable = variable
-
--- | Sequence a statement and consume its result. A command uses the
--- isomix map. Unit terms and computations of the unit use the structural
--- unit map. Other results use their counit.
+-- | Sequence a statement without naming its result. An unused value is
+-- discarded by its counit and an unused stack receives the monoid unit.
+-- Structural units need neither. A dialogue command uses the IsoMix map.
 {-# INLINE (>>) #-}
-(>>)
-  :: forall {k} {c} {cc} {vv} (p :: Model @c @k cc vv) m d g a cont r
-   . (Bind m (StatementPattern m (Expr @p d g (a :: SYN (p :: Model @c @k cc vv) P))) cont r)
-  => m -> cont -> r
-m >> rest = m >>= \(_ :: StatementPattern m (Expr @p d g (a :: SYN (p :: Model @c @k cc vv) P))) -> rest
+(>>) :: (Bind m Ignore cont r) => m -> cont -> r
+m >> rest = m >>= \(_ :: Ignore) -> rest
 
 -- A bare action in a bind is applied to the empty input.
 instance
   {-# OVERLAPPABLE #-}
-  ( a ~ C (Up (I :: SYN (p :: Model @c @v cc vv) P))
-  , b ~ C (Up (F y :: SYN p P))
+  ( hom ~ ((~>) :: CAT c)
+  , a ~ C (Up (I :: Form (p :: Model c v) P))
+  , b ~ C (Up (F y :: Form p P))
   , Monoidal v
-  , Promonad vv
   , Corepresentable p
   , Bind (Monadic @p d '[] (F y)) t cont r
   )
-  => Bind (cc a b) t cont r
+  => Bind (hom a b) t cont r
   where
   {-# INLINE (>>=) #-}
   f >>= k = (f -< () :: Monadic @p d '[] (F y)) >>= k
 
+-- The result also fixes the direction when all components are constants.
 instance
-  {-# INCOHERENT #-}
-  (ToExpr (x, y) d g a, Bind (Expr d g a) t cont r)
+  (AssemblySide side r, Assemble p (side :: SIDE p u) d (x, y) m, Bind m t cont r)
   => Bind (x, y) t cont r
   where
   {-# INLINE (>>=) #-}
-  xy >>= k = (assemble @_ @P xy :: Expr d g a) >>= k
+  xy >>= k = (assemble @p @side @d xy :: m) >>= k
 
-instance {-# INCOHERENT #-} (Bind ((x, y), z) t cont r) => Bind (x, y, z) t cont r where
+instance (Bind ((x, y), z) t cont r) => Bind (x, y, z) t cont r where
   {-# INLINE (>>=) #-}
   (x, y, z) >>= k = ((x, y), z) >>= k
 
-instance {-# INCOHERENT #-} (Bind ((w, x, y), z) t cont r) => Bind (w, x, y, z) t cont r where
+instance (Bind ((w, x, y), z) t cont r) => Bind (w, x, y, z) t cont r where
   {-# INLINE (>>=) #-}
   (w, x, y, z) >>= k = ((w, x, y), z) >>= k
 
-instance {-# INCOHERENT #-} (Bind ((v, w, x, y), z) t cont r) => Bind (v, w, x, y, z) t cont r where
+instance (Bind ((v, w, x, y), z) t cont r) => Bind (v, w, x, y, z) t cont r where
   {-# INLINE (>>=) #-}
   (v, w, x, y, z) >>= k = ((v, w, x, y), z) >>= k
 
-instance {-# INCOHERENT #-} (Bind ((u, v, w, x, y), z) t cont r) => Bind (u, v, w, x, y, z) t cont r where
+instance (Bind ((u, v, w, x, y), z) t cont r) => Bind (u, v, w, x, y, z) t cont r where
   {-# INLINE (>>=) #-}
   (u, v, w, x, y, z) >>= k = ((u, v, w, x, y), z) >>= k
 
 -- | Reserve the recursive variables before elaborating a nested right
 -- hand side. Its local binders must not shadow the feedback variables.
 -- Bind the result itself at the original depth to give it the reserved ids.
+-- Infer the model and side from the statement. Matching them in the Ret
+-- argument would require GHC to know them before selecting the binder.
 instance
   {-# INCOHERENT #-}
   ( Bind (Monadic @p d g a) t cont r'
-  , r ~ Ret tt r'
-  , e ~ NextId d (Vars p tt)
+  , Ret q side ~ Ret p P
+  , r ~ Ret p P tt r'
+  , e ~ NextId d (Vars p P tt)
   )
-  => Bind (Monadic @(p :: Model @j @k cc vv) e g a) t (Ret tt cont) r
+  => Bind (Monadic @(p :: Model c v) e g a) t (Ret q side tt cont) r
   where
   {-# INLINE (>>=) #-}
   x >>= k = Ret ((reindexTerm x :: Monadic @p d g a) >>= \p -> unRet (k p))
 
+instance
+  {-# INCOHERENT #-}
+  ( Bind (Coexpr @p d g (Dn a)) t cont r'
+  , Ret q side ~ Ret p N
+  , r ~ Ret p N tt r'
+  , e ~ NextId d (Vars p N tt)
+  )
+  => Bind (Coexpr @(p :: Model c v) e g (Dn a)) t (Ret q side tt cont) r
+  where
+  {-# INLINE (>>=) #-}
+  x >>= k = Ret ((reindexTerm x :: Coexpr @p d g (Dn a)) >>= \p -> unRet (k p))
+
 -- | The body of a @rec@ block, tagged with the tuple of its variables. GHC's translation passes
 -- that tuple to both 'return' and 'mfix', and this tag is what makes them the same.
-type Ret :: Type -> Type -> Type
-newtype Ret t x = Ret x
+type Ret :: forall p -> SIDE p u -> Type -> Type -> Type
+newtype Ret p s t x = Ret x
 
-unRet :: Ret t x -> x
+unRet :: Ret p s t x -> x
 unRet (Ret x) = x
 
 -- | The variables of a @rec@ block, as GHC tuples them up.
-type RecVars :: forall {k} {j} {cc :: CAT j} {vv :: CAT k}. Model cc vv -> Type -> Constraint
+type RecVars :: forall {u}. forall p -> SIDE p u -> Type -> Constraint
 -- The empty tuple contains no term from which to recover the category.
-class RecVars p t where
-  type Vars p t :: Context p
+class RecVars p side t where
+  type Vars p side t :: Ports p side
   recVars :: t
 
-instance RecVars p () where
-  type Vars p () = '[]
+instance RecVars p side () where
+  type Vars p side () = '[]
   {-# INLINE recVars #-}
   recVars = ()
 
-instance (Promonad vv, Ob (V a)) => RecVars (p :: Model cc vv) (Expr @p d '[ '(n, a)] a) where
+instance (CategoryOf v, Ob (V a)) => RecVars (p :: Model c v) P (Expr @p d '[ '(n, a)] a) where
   {-# INLINE recVars #-}
-  type Vars p (Expr @p d '[ '(n, a)] a) = Local n a
+  type Vars p P (Expr @p d '[ '(n, a)] a) = Local n a
   recVars = Sequent id
 
-instance (RecVars p x, RecVars p y) => RecVars p (x, y) where
+instance (CategoryOf c, Ob (C a)) => RecVars (p :: Model c v) N (Coexpr @p d '[ '(n, a)] a) where
   {-# INLINE recVars #-}
-  type Vars p (x, y) = Union (Vars p x) (Vars p y)
-  recVars = (recVars @p, recVars @p)
+  type Vars p N (Coexpr @p d '[ '(n, a)] a) = Local n a
+  recVars = Sequent id
 
-instance (RecVars p x, RecVars p y, RecVars p z) => RecVars p (x, y, z) where
+instance (RecVars p side x, RecVars p side y) => RecVars p side (x, y) where
   {-# INLINE recVars #-}
-  type Vars p (x, y, z) = Union (Vars p x) (Vars p (y, z))
-  recVars = (recVars @p, recVars @p, recVars @p)
+  type Vars p side (x, y) = Union (Vars p side x) (Vars p side y)
+  recVars = (recVars @p @side, recVars @p @side)
 
-instance (RecVars p x, RecVars p y, RecVars p z, RecVars p w) => RecVars p (x, y, z, w) where
+instance (RecVars p side x, RecVars p side y, RecVars p side z) => RecVars p side (x, y, z) where
   {-# INLINE recVars #-}
-  type Vars p (x, y, z, w) = Union (Vars p x) (Vars p (y, z, w))
-  recVars = (recVars @p, recVars @p, recVars @p, recVars @p)
+  type Vars p side (x, y, z) = Union (Vars p side x) (Vars p side (y, z))
+  recVars = (recVars @p @side, recVars @p @side, recVars @p @side)
 
-instance (RecVars p x, RecVars p y, RecVars p z, RecVars p w, RecVars p v) => RecVars p (x, y, z, w, v) where
+instance (RecVars p side x, RecVars p side y, RecVars p side z, RecVars p side w) => RecVars p side (x, y, z, w) where
   {-# INLINE recVars #-}
-  type Vars p (x, y, z, w, v) = Union (Vars p x) (Vars p (y, z, w, v))
-  recVars = (recVars @p, recVars @p, recVars @p, recVars @p, recVars @p)
+  type Vars p side (x, y, z, w) = Union (Vars p side x) (Vars p side (y, z, w))
+  recVars = (recVars @p @side, recVars @p @side, recVars @p @side, recVars @p @side)
 
 instance
-  (RecVars p x, RecVars p y, RecVars p z, RecVars p w, RecVars p v, RecVars p u)
-  => RecVars p (x, y, z, w, v, u)
+  (RecVars p side x, RecVars p side y, RecVars p side z, RecVars p side w, RecVars p side v)
+  => RecVars p side (x, y, z, w, v)
   where
   {-# INLINE recVars #-}
-  type Vars p (x, y, z, w, v, u) = Union (Vars p x) (Vars p (y, z, w, v, u))
-  recVars = (recVars @p, recVars @p, recVars @p, recVars @p, recVars @p, recVars @p)
+  type Vars p side (x, y, z, w, v) = Union (Vars p side x) (Vars p side (y, z, w, v))
+  recVars = (recVars @p @side, recVars @p @side, recVars @p @side, recVars @p @side, recVars @p @side)
+
+instance
+  (RecVars p side x, RecVars p side y, RecVars p side z, RecVars p side w, RecVars p side v, RecVars p side u)
+  => RecVars p side (x, y, z, w, v, u)
+  where
+  {-# INLINE recVars #-}
+  type Vars p side (x, y, z, w, v, u) = Union (Vars p side x) (Vars p side (y, z, w, v, u))
+  recVars = (recVars @p @side, recVars @p @side, recVars @p @side, recVars @p @side, recVars @p @side, recVars @p @side)
 
 -- | The variables of a @rec@ block again, at a depth of their own: the rest of the block uses them
 -- deeper than the block did. It is asked for both ways, so that what is known about the variables
@@ -383,8 +377,8 @@ class AnyDepth t t'
 
 instance (t' ~ ()) => AnyDepth () t'
 
--- A recursive reference is a pure variable even before its binder is inferred.
-instance {-# INCOHERENT #-} (t ~ Expr @p d g a, t' ~ Expr @p d' g a) => AnyDepth t t'
+-- A recursive reference keeps its formula and context at each binding depth.
+instance (t' ~ Judgement p d' g h) => AnyDepth (Judgement p d (g :: Interface p i) (h :: Interface p s)) t'
 
 instance (AnyDepth x x', AnyDepth y y', t' ~ (x', y')) => AnyDepth (x, y) t'
 
@@ -407,52 +401,38 @@ instance
   )
   => AnyDepth (x, y, z, w, v, u) t'
 
--- | The end of a @rec@ block: all its variables, as the tensor of their context.
-{-# INLINE return #-}
-return
-  :: forall {k} {j} {cc} {vv} (p :: Model @j @k cc vv) t d
-   . (Monoidal k, Corepresentable p, KnownCtx (Vars p t))
-  => t -> Ret t (Monadic @p d (Vars p t) (F (Env (Vars p t))))
-return _ =
-  withCtxOb @p @(Vars p t) P.$
-    Ret (Sequent (returnV @p @(Env (Vars p t))))
+-- The body returns all recursive ports, including those used only by the continuation.
+type RecBody :: forall {u}. forall p -> forall (s :: SIDE p u) -> Nat -> Ports p s -> Ports p s -> Type
+type family RecBody p s d g vars where
+  RecBody p P d g vars = Monadic @p d g (F (Env vars))
+  RecBody p N d g vars = Coexpr @p d g (Dn (G (Env vars)))
 
--- | A @rec@ block before tracing: its body, from its context @g@ to all its variables. Which of them
--- are fed back and which are passed on is only known with the rest of the block, see the 'Bind'
--- instance.
-type Rec :: forall p -> Nat -> Type -> Context p -> Type
-newtype Rec p d t g = Rec (Monadic @p d g (F (Env (Vars p t))))
+type RecEnd :: forall {u}. forall p -> SIDE p u -> Constraint
+class RecEnd p s where
+  return :: forall t d. (KnownCtx (Vars p s t)) => t -> Ret p s t (RecBody p s d (Vars p s t) (Vars p s t))
 
--- | The body of a @rec@ block, to be traced by the bind after it.
+instance (Monoidal v, Corepresentable p) => RecEnd (p :: Model c v) P where
+  return @t _ = withCtxOb @p @(Vars p P t) P.$ Ret (Sequent (corepUniv @p @(Env (Vars p P t))))
+instance (Monoidal c, Representable p) => RecEnd (p :: Model c v) N where
+  return @t _ = withCtxOb @p @(Vars p N t) P.$ Ret (Sequent (repUniv @p @(Env (Vars p N t))))
+
+type Rec :: forall {u}. forall p -> forall (s :: SIDE p u) -> Nat -> Type -> Ports p s -> Type
+newtype Rec p s d t g = Rec (RecBody p s d g (Vars p s t))
+
 {-# INLINE mfix #-}
 mfix
-  :: forall {k} {j} {cc} {vv} (p :: Model @j @k cc vv) t d (g :: Context p)
-   . (RecVars p t)
-  => (t -> Ret t (Monadic @p d g (F (Env (Vars p t))))) -> Rec p d t g
-mfix f = Rec (unRet (f (recVars @p @t)))
+  :: forall p s t d g
+   . (RecVars p s t)
+  => (t -> Ret p s t (RecBody p s d g (Vars p s t))) -> Rec p s d t g
+mfix f = Rec (unRet (f (recVars @p @s @t)))
 
--- | The rest of the @do@ block after a @rec@ block, which traces it. The variables of the block
--- that the block itself uses are fed back, the ones the rest uses are passed on, a variable that
--- both use is copied, and one that neither uses is discarded. The rest gets the variables anew,
--- with the same ids, so that it can use them at its own depth.
-instance
-  ( Corepresentable p
-  , Promonad vv
-  , Promonad cc
-  , Strong Tensor (Restricted (Induced p))
-  , Costrong Tensor (Restricted (Induced p))
-  , SymMonoidal k
-  , AnyDepth t t'
-  , AnyDepth t' t
-  , RecVars p t'
-  , vars ~ Vars p t
-  , ToComputation p P (NextId d vars) cont result (Expr @p (NextId d vars) gc (b :: SYN p N))
-  , feedback ~ Inter g vars
+-- Feed back the ports used inside the block and pass the others to the continuation.
+type RecWiring p (g :: Context p) vars gc feedback inputs outputs captured =
+  ( feedback ~ Inter g vars
   , inputs ~ Minus g vars
   , outputs ~ Inter gc vars
   , captured ~ Minus gc vars
-  , r ~ Expr @p d (Union captured inputs) b
-  , Unmerge feedback inputs
+  , Unmerge @p feedback inputs
   , Union feedback inputs ~ g
   , Thin vars (Union feedback outputs)
   , Merge feedback outputs
@@ -460,32 +440,89 @@ instance
   , Unmerge captured outputs
   , Union captured outputs ~ gc
   )
-  => Bind (Rec (p :: Model @j @k cc vv) d t g) t' cont r
+
+finishRec
+  :: forall {c} {v} (p :: Model c v) (g :: Context p) vars gc feedback inputs outputs captured b
+   . ( Corepresentable p
+     , Strong Tensor (Induced p)
+     , Costrong Tensor (Induced p)
+     , Monoidal v
+     , RecWiring p g vars gc feedback inputs outputs captured
+     )
+  => p (Env g) (p %% Env vars) -> p (Env gc) b -> p (Env (Union captured inputs)) b
+finishRec body rest =
+  withCtxOb @p @feedback P.$
+    withCtxOb @p @inputs P.$
+      withCtxOb @p @outputs P.$
+        withCtxOb @p @vars P.$
+          let block = rmap (thin @p @vars @(Union feedback outputs)) (Induced @(Env vars) body)
+              -- Vanishing at the unit. With no feedback, tracing can
+              -- otherwise force a recursive unit in lazy models.
+              traced :: Induced p (Env inputs) (Env outputs)
+              traced =
+                ctxCase @p @feedback
+                  block
+                  ( coact @Tensor @(Induced p) @(Env feedback) @(Env inputs) @(Env outputs)
+                      (dimap (unmerge @p @feedback @inputs) (merge @p @feedback @outputs) block)
+                  )
+              after = lmap (unmerge @p @captured @outputs) rest
+          in mergeInputs @p @captured @inputs P.$
+               bindP @p @(Env outputs) @(Env captured) (unInduced traced) after
+
+-- | The rest of the @do@ block after a @rec@ block, which traces it. The variables of the block
+-- that the block itself uses are fed back, the ones the rest uses are passed on, a variable that
+-- both use is copied, and one that neither uses is discarded. The rest gets the variables anew,
+-- with the same ids, so that it can use them at its own depth.
+instance
+  ( Corepresentable p
+  , Strong Tensor (Induced p)
+  , Monoidal v
+  , Costrong Tensor (Induced p)
+  , AnyDepth t t'
+  , AnyDepth t' t
+  , RecVars p P t'
+  , vars ~ Vars p P t
+  , ToComputation p P (NextId d vars) cont result (Expr @p (NextId d vars) gc (b :: Form p N))
+  , RecWiring p g vars gc feedback inputs outputs captured
+  , r ~ Expr @p d (Union captured inputs) b
+  )
+  => Bind (Rec (p :: Model c v) P d t g) t' cont r
   where
-  {-# INLINE (>>=) #-}
-  Rec body >>= k =
-    case toComputation @p @P @(NextId d vars)
-      (k (recVars @p @t')) of
+  Rec (Sequent body) >>= k =
+    case toComputation @p @P @(NextId d vars) (k (recVars @p @P @t')) of
+      Sequent rest -> Sequent (finishRec @p @g @vars @gc body rest)
+
+-- Rotate both commands and their free ports. Reversing tensor turns
+-- left feedback into right feedback, without exchanging any wires.
+instance
+  ( Representable p
+  , Strong RightTensor (Coinduced p)
+  , Costrong RightTensor (Coinduced p)
+  , Monoidal c
+  , AnyDepth t t'
+  , AnyDepth t' t
+  , RecVars p N t'
+  , vars ~ Vars p N t
+  , ToComputation p N (NextId d vars) cont result (Coexpr @p (NextId d vars) gc (a :: Form p P))
+  , KnownCtx g
+  , KnownCtx vars
+  , KnownCtx gc
+  , KnownCtx out
+  , out ~ Union (Minus gc vars) (Minus g vars)
+  , RecWiring (OpModel p) (Mirrored g) (Mirrored vars) (Mirrored gc) feedback inputs outputs captured
+  , Mirrored out ~ Union captured inputs
+  , r ~ Coexpr @p d out a
+  )
+  => Bind (Rec (p :: Model c v) N d t g) t' cont r
+  where
+  Rec (Sequent body) >>= k =
+    case toComputation @p @N @(NextId d vars) (k (recVars @p @N @t')) of
       Sequent rest ->
-        withCtxOb @p @feedback P.$
-          withCtxOb @p @inputs P.$
-            withCtxOb @p @outputs P.$
-              withCtxOb @p @vars P.$
-                let block = rmap (thin @p @vars @(Union feedback outputs)) (induce body)
-                    -- Vanishing at the unit. With no feedback, tracing can
-                    -- otherwise force a recursive unit in lazy models.
-                    traced :: Restricted (Induced p) (Env inputs) (Env outputs)
-                    traced =
-                      ctxCase @p @feedback
-                        block
-                        ( coact @Tensor @(Restricted (Induced p)) @(Env feedback) @(Env inputs) @(Env outputs)
-                            (dimap (unmerge @p @feedback @inputs) (merge @p @feedback @outputs) block)
-                        )
-                    after = lmap (unmerge @p @captured @outputs) rest
-                    command =
-                      mergeInputs @p @captured @inputs P.$
-                        thenOpen @p @(Env captured) traced after
-                in Sequent command
+        withMirror @p @g P.$
+          withMirror @p @vars P.$
+            withMirror @p @gc P.$
+              withMirror @p @out P.$
+                Sequent (unrotate (finishRec @(OpModel p) @(Mirrored g) @(Mirrored vars) @(Mirrored gc) (rotate body) (rotate rest)))
 
 -- | GHC's translation of @rec@ refers to @fail@, but pairs of variables always match.
 fail :: a

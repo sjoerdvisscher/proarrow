@@ -13,12 +13,12 @@ import Prelude hiding (elem, repeat)
 
 import Proarrow.Adjunction (Adjunction)
 import Proarrow.Category.Instance.FinRel (Bitstring, FINREL (..), FinRel (..))
-import Proarrow.Category.Instance.Kleisli (KleisliForget, KleisliFree)
+import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
-import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal (..))
 import Proarrow.Category.Monoidal.Cut (NegativeAction, PositiveAction)
 import Proarrow.Category.Monoidal.Dialogue (Pole (..))
-import Proarrow.Category.Monoidal.Rev (REV, RightTensor)
+import Proarrow.Category.Monoidal.Rev (REV)
 import Proarrow.Category.Monoidal.Strength (Freyd, premon)
 import Proarrow.Core (CAT, (\\), type (+->), type (~>))
 import Proarrow.Core qualified as P
@@ -55,6 +55,7 @@ import Proarrow.Testing
   , pattern GenNonEmpty
   )
 import Proarrow.Testing.Laws
+import Proarrow.Tools.Kleisli qualified as KP
 import Proarrow.Tools.SMC qualified as S
 import Proarrow.Tools.SMC.Internal.Sequent (Judgement (..))
 import Props.Hask ()
@@ -159,7 +160,13 @@ instance (SNatI r) => TestableProfunctor (Writer (FR r) :: FINREL +-> FINREL) wh
 
 testCuts
   :: forall {c} (p :: c +-> FINREL)
-   . (PositiveAction RightTensor p, NegativeAction Tensor p, Freyd (Coinduced p), TestableProfunctor p, TestObIsOb c)
+   . ( PositiveAction p
+     , NegativeAction p
+     , Freyd (Induced p)
+     , Freyd (Coinduced p)
+     , TestableProfunctor p
+     , TestObIsOb c
+     )
   => String -> TestTree
 testCuts name =
   testObFromOb @(Unit :: c) $
@@ -173,6 +180,20 @@ testCuts name =
           (\ @a @b -> withTestOb2Def @a @b)
           (\ @a @b -> withTestOb2Def @a @b)
           (\ @b r -> obFromTestOb @_ @b (withObRep @p @b r))
+      , testProperty "open bind agrees with left-to-right premonoidal pairing" $
+          withObRep @(Induced p) @(FR Nat2) do
+            f <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "f"
+            g <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "g"
+            let operation :: Induced p Unit (FR Nat2) -> S.Expr @p d '[] (S.Up (S.F (FR Nat2)))
+                operation m = S.operation (unInduced m)
+                program :: S.Expr @p 0 '[] (S.Up (S.F (FR Nat2) S.:** S.F (FR Nat2)))
+                program = S.do
+                  x <- operation f
+                  y <- operation g
+                  (x, y)
+                expected = P.lmap (leftUnitorInv @FINREL @Unit) (premon f g)
+            case program of
+              Sequent m -> expect "pair" True =<< eqP expected (Induced m)
       , testGroup "Coinduced" [testPromonad @(Coinduced p), testMonStrong_ @(Coinduced p), testFreyd_ @(Coinduced p)]
       ]
 
@@ -223,20 +244,17 @@ testInduced name =
     , testMonStrong_ @(Induced p)
     , testFreyd_ @(Induced p)
     , testRepresentable_ @(Induced p)
-    , testProperty "open bind agrees with left-to-right premonoidal pairing" $
+    , testProperty "proc agrees with left-to-right premonoidal pairing" $
         withObRep @(Induced p) @(FR Nat2) do
           f <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "f"
           g <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "g"
-          let operation :: Induced p Unit (FR Nat2) -> S.Expr @(S.Plain p) d '[] (S.Up (S.F (FR Nat2)))
-              operation m = S.operation (S.plain (unInduced m))
-              program :: S.Expr @(S.Plain p) 0 '[] (S.Up (S.F (FR Nat2) S.:** S.F (FR Nat2)))
-              program = S.do
-                x <- operation f
-                y <- operation g
+          let program :: Induced p Unit (FR Nat2 ** FR Nat2)
+              program = KP.proc @S.I @(S.F (FR Nat2) S.:** S.F (FR Nat2)) \() -> S.do
+                x <- Kleisli f
+                y <- Kleisli g
                 (x, y)
               expected = P.lmap (leftUnitorInv @FINREL @Unit) (premon f g)
-          case program of
-            Sequent m -> expect "pair" True =<< eqP expected (Induced (S.unPlain m))
+          expect "pair" True =<< eqP expected program
     , testProperty "co-Yoneda round trip" do
         SomeP f <- genProfunctorElt @(Induced p) "f"
         expect "co-Yoneda" True =<< eqP (fromAdjMonad (toAdjMonad f)) f

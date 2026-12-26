@@ -10,11 +10,26 @@ import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Core (Profunctor (..), type (+->))
 import Proarrow.Profunctor.Instance.Coproduct ((:+:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..), DayUnit (..))
-import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
 import Proarrow.Profunctor.Instance.Terminal (TerminalProfunctor (..))
 import Proarrow.Testing (expect)
-import Proarrow.Tools.SMC (SYN (..), absorb, caseOf, exl, exr, inl, inr, liftExpr, runExpr, unitV, with, (**), type F)
+import Proarrow.Tools.SMC
+  ( SYN (..)
+  , Top
+  , absorb
+  , caseOf
+  , exl
+  , exr
+  , inl
+  , inr
+  , liftExpr
+  , runExpr
+  , unitV
+  , with
+  , (**)
+  , type F
+  , type (:&&)
+  )
 import Proarrow.Tools.SMC qualified as SMC
 import Test.Tasty (TestTree)
 import Test.Tasty.Falsify (testProperty)
@@ -37,7 +52,7 @@ type Layer = Top :|| (I :&& N)
 -- both heads and eliminates their tensor units. The second selects
 -- both tails. Defer the recursive call until a Day input arrives.
 min :: Prof (Day Fin Fin) Fin
-min = unId $ runExpr @(ModelAt Type) @(N :** N) @N \(m, n) ->
+min = runExpr @(ModelAt Type) @(N :** N) @N \(m, n) ->
   caseOf
     (unroll m)
     (\zm -> zero (zm ** n))

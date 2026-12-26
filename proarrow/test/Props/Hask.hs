@@ -58,6 +58,7 @@ test =
     , testCopyDiscard @Type (\r -> r)
     , testBinaryCoproducts @Type (\r -> r)
     , testDistributive @Type (\r -> r) (\r -> r)
+    , testGroup "Double opposite" [testDistributive @(OPPOSITE (OPPOSITE Type)) (\r -> r) (\r -> r)]
     , testClosed @Type (\r -> r) (\r -> r)
     , testFrobenius @() (\r -> r)
     , testProperty "list monoid is not Frobenius: copy-comonoid breaks speciality" $

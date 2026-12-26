@@ -11,7 +11,6 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
 import Proarrow.Category.Monoidal.Dialogue (Dual, Pole, dual)
 import Proarrow.Colimit.NaturalNumbers (HasParamNNO (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..))
-import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Testing (expect)
 import Proarrow.Tools.SMC (Up, give, liftCoexpr, liftExpr, mu, runClosed, (<|), type F, type G)
 import Test.Tasty (TestTree)
@@ -43,7 +42,7 @@ type Number = F (C Nat :: CPS Nat)
 
 -- Bind the result continuation and send the request to the producer.
 demo :: Unit ~> Dual (Dual (C Nat :: CPS Nat))
-demo = runClosed @(Plain Pole) @(Up Number) $ mu \j ->
+demo = runClosed @Pole @(Up Number) $ mu \j ->
   later (later (now j)) <| from three
   where
     now = liftCoexpr @(G _) nowS

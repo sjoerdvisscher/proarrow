@@ -22,7 +22,6 @@ import Proarrow.Category.Monoidal.Hypergraph (cap)
 import Proarrow.Core (CategoryOf (..), Promonad ((.)), obj)
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Profunctor.Instance.Identity (Id)
-import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Testing (check, expect)
 import Proarrow.Tools.HypergraphRewrite qualified as R
 import Proarrow.Tools.SMC
@@ -228,7 +227,7 @@ composeRouting = toNet @(FunctionSyntax :** FunctionSyntax) @FunctionSyntax \(f,
   lam (\x -> f ! (g ! x))
 
 type ClosureSyntax = FunctionSyntax :-> F Value
-type Closure = V @(Plain Id) ClosureSyntax
+type Closure = V @Id ClosureSyntax
 
 -- The root principal is the package wire. The three leaves carry the
 -- callback's argument, the closure's result, and the callback's reply.

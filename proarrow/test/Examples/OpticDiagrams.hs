@@ -43,7 +43,7 @@ import Proarrow.Category.Instance.OpenHypergraph
   )
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt)
-import Proarrow.Category.Monoidal.Strength (Strong)
+import Proarrow.Category.Monoidal.Strength (Freyd)
 import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), obj)
 import Proarrow.Functor qualified as Functor
@@ -56,6 +56,7 @@ import Proarrow.Profunctor.Instance.Star (Star, unStar, pattern Star)
 import Proarrow.Profunctor.Representable (Rep (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
+import Proarrow.Tools.Kleisli qualified as KP
 import Proarrow.Tools.Optic (OPTICS, optic, opticLegs, runOptics)
 import Proarrow.Tools.SMC (Receiver, SYN ((:**)), annihilate, create, lift, liftExpr, toSMC1, (**), (-$), (-<), type F)
 import Proarrow.Tools.SMC qualified as SMC
@@ -153,14 +154,14 @@ scheduled =
 -- This program runs in the symbolic graph and in the writer used to count numerical evaluations.
 composePasses
   :: forall {k} (p :: CAT k) (a :: k) (b :: k) (c :: k) (da :: k) (db :: k) (dc :: k) (m :: k) (n :: k)
-   . (SymMonoidal k, Promonad p, Strong Tensor p, Ob c, Ob dc, Ob m, Ob n)
+   . (SymMonoidal k, Freyd p, Ob c, Ob dc, Ob m, Ob n)
   => p a (b ** m) -> p b (c ** n) -> p (m ** db) da -> p (n ** dc) db -> p (a ** dc) (c ** da)
 composePasses forward1@Objs forward2@Objs backward1@Objs backward2@Objs =
-  SMC.proc @(F a :** F dc) @(F c :** F da) \(a, dc) -> SMC.do
-    (b, m) <- lift @(F b :** F m) forward1 a
-    (c, n) <- lift @(F c :** F n) forward2 b
-    db <- backward2 -< (n, dc)
-    da <- backward1 -< (m, db)
+  KP.proc @(F a :** F dc) @(F c :** F da) \(a, dc) -> SMC.do
+    (b, m) <- lift @(F b :** F m) (Kleisli forward1) a
+    (c, n) <- lift @(F c :** F n) (Kleisli forward2) b
+    db <- Kleisli backward2 -< (n, dc)
+    da <- Kleisli backward1 -< (m, db)
     (c, da)
 
 -- | The source function of the derivative example: @x ↦ sin (x²)@.

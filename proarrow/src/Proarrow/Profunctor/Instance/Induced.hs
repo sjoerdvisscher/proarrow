@@ -1,15 +1,17 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | The promonads induced on either side of a profunctor.
--- 'Induced' acts on the source and 'Coinduced' on the target.
---
 -- For 'Induced', writing F for its left adjoint, arrows are exactly @F a ~> F b@.
 -- Strength carries an input under F on both sides. It must preserve
 -- identity and composition in addition to the laws of 'Strong'.
 module Proarrow.Profunctor.Instance.Induced
   ( Induced (..)
+  , bindP
+  , bindN
   , fromAdjMonad
   , toAdjMonad
+  , carryV
+  , carryC
   , rightFromCutP
   , rightFromCutN
   , actFromCutP
@@ -24,25 +26,30 @@ import Data.Kind (Type)
 import Proarrow.Adjunction (AdjComonad, AdjMonad, Adjunction)
 import Proarrow.Category.Instance.Kleisli (KLEISLI (KL), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), Tensor)
-import Proarrow.Category.Monoidal.Action (Act, MonoidalAction (..))
+import Proarrow.Category.Monoidal.Action (Act)
+import Proarrow.Category.Monoidal.Chirality (Chirality (..), moveOutput, restoreOutput)
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed)
 import Proarrow.Category.Monoidal.Cut
-  ( DnAt
-  , NegativeAction (..)
-  , NegativeCut (..)
+  ( NegativeAction (..)
   , PositiveAction (..)
-  , PositiveCut (..)
-  , UpAt
   )
 import Proarrow.Category.Monoidal.Dialogue (Dialogue, Pole)
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
-import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd, PremonoidalProfunctor (..), Strong (..), firstViaSwap)
-import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), type (+->), type (:~>))
+import Proarrow.Category.Monoidal.Strength
+  ( Costrong (..)
+  , Freyd
+  , PremonoidalProfunctor (..)
+  , Strong (..)
+  , first'
+  , firstViaSwap
+  , second'
+  )
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), lmap, rmap, type (+->), type (:~>))
 import Proarrow.Object (pattern Objs)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepObj, withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar)
-import Proarrow.Profunctor.Instance.Identity (Id)
+import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Pairing (PairingP)
 import Proarrow.Profunctor.Instance.Restricted
   ( Plain (..)
@@ -135,19 +142,6 @@ instance (Monoidal k, Promonad p, Strong RightTensor p) => Strong RightTensor (C
 -- Form the induced promonad before restricting its endpoints. This
 -- keeps the focus of the original cut. Only structural maps use the base.
 
--- A model can supply strength directly even without a cut with residual
--- ports. For abstract models use the cut instance below. Where both
--- apply the strengths must agree.
-instance {-# INCOHERENT #-} (Corepresentable p, Strong Tensor (Induced p)) => Strong Tensor (Restricted (Induced (Plain p))) where
-  act @z @_ @b (Restricted (Induced (Plain f))) =
-    case act @Tensor @(Induced p) @z (Induced @b f) of
-      Induced g -> Restricted (Induced @(KL (z ** b)) (Plain g))
-
-instance {-# INCOHERENT #-} (Representable p, Strong RightTensor (Coinduced p)) => Strong RightTensor (Restricted (Coinduced (Plain p))) where
-  act @(R y) @a (Restricted (Coinduced (Plain g))) =
-    case act @RightTensor @(Coinduced p) @(R y) (Coinduced @a g) of
-      Coinduced f -> Restricted (Coinduced @(KL (a ** y)) (Plain f))
-
 instance (Corepresentable p, Costrong t (Induced p)) => Costrong t (Restricted (Induced (Plain p))) where
   coact @u @x @y (Restricted (Induced (Plain f))) =
     case coact @t @(Induced p) @u @x @y (Induced @(Act t u y) f) of
@@ -158,14 +152,6 @@ instance (Representable p, Costrong t (Coinduced p)) => Costrong t (Restricted (
     case coact @t @(Coinduced p) @u @x @y (Coinduced @(Act t u x) f) of
       Coinduced g -> Restricted (Coinduced @(KL x) (Plain g))
 
-instance {-# INCOHERENT #-} (Promonad p, Strong Tensor p) => Strong Tensor (Restricted (Induced (ViaForget p))) where
-  act @z @_ @b (Restricted (Induced (MkViaForget f))) =
-    let g = act @Tensor @p @z f in Restricted (Induced @(KL (z ** b)) (MkViaForget g)) \\ g
-
-instance {-# INCOHERENT #-} (Promonad p, Strong RightTensor p) => Strong RightTensor (Restricted (Coinduced (ViaFree p))) where
-  act @(R y) @a (Restricted (Coinduced (MkViaFree f))) =
-    let g = act @RightTensor @p @(R y) f in Restricted (Coinduced @(KL (a ** y)) (MkViaFree g)) \\ g
-
 instance (Promonad p, Costrong t p) => Costrong t (Restricted (Induced (ViaForget p))) where
   coact @u @x @y (Restricted (Induced (MkViaForget f))) =
     Restricted (Induced @(KL y) (MkViaForget (coact @t @p @u @x @y f)))
@@ -174,89 +160,98 @@ instance (Promonad p, Costrong t p) => Costrong t (Restricted (Coinduced (ViaFre
   coact @u @x @y (Restricted (Coinduced (MkViaFree f))) =
     Restricted (Coinduced @(KL x) (MkViaFree (coact @t @p @u @x @y f)))
 
-instance
-  {-# OVERLAPPABLE #-}
-  (PositiveCut (Restricted p), Promonad v, Promonad c, Corepresentable p)
-  => Strong Tensor (Restricted (Induced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
-  where
-  act @z @a @b (Restricted (Induced f@Objs)) =
-    withOb2 @j @z @b $
-      withObCorep @p @(KL b) $
-        withObCorep @p @(KL (z ** b)) $
-          let g =
-                cutP @(Restricted p) @b @a @Unit @z @(UpAt p (z ** b))
-                  (rmap (rightUnitorInv @k @(UpAt p b)) (Restricted f))
-                  (var @(Restricted p) @(z ** b))
-              out = unRestricted (rmap (rightUnitor @k @(UpAt p (z ** b))) g)
-          in Restricted (Induced @(KL (z ** b)) out)
+instance (Corepresentable p, Strong t (Induced p)) => Strong t (Restricted (Induced (Plain p))) where
+  act @u @x @y (Restricted (Induced (Plain f))) =
+    case act @t @(Induced p) @u @x @y (Induced @y f) of
+      Induced g -> Restricted (Induced @(KL (Act t u y)) (Plain g))
 
-instance
-  (PositiveCut (Restricted p), Promonad v, Promonad c, Corepresentable p, SymMonoidal j)
-  => Strong RightTensor (Restricted (Induced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
-  where
-  act @(R z) = firstViaSwap @z
+instance (Representable p, Strong t (Coinduced p)) => Strong t (Restricted (Coinduced (Plain p))) where
+  act @u @x @y (Restricted (Coinduced (Plain f))) =
+    case act @t @(Coinduced p) @u @x @y (Coinduced @x f) of
+      Coinduced g -> Restricted (Coinduced @(KL (Act t u x)) (Plain g))
 
-instance
-  {-# OVERLAPPABLE #-}
-  (NegativeCut (Restricted p), Promonad v, Promonad c, Representable p)
-  => Strong RightTensor (Restricted (Coinduced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
-  where
-  act @(R y) @a @b (Restricted (Coinduced g@Objs)) =
-    withOb2 @k @a @y $
-      withObRep @p @(KL a) $
-        withObRep @p @(KL (a ** y)) $
-          let f =
-                cutN @(Restricted p) @a @(DnAt p (a ** y)) @y @Unit @b
-                  (covar @(Restricted p) @(a ** y))
-                  (lmap (leftUnitor @j @(DnAt p a)) (Restricted g))
-          in Restricted (Coinduced @(KL (a ** y)) (unRestricted (lmap (leftUnitorInv @j @(DnAt p (a ** y))) f)))
+instance (Promonad p, Strong t p) => Strong t (Restricted (Induced (ViaForget p))) where
+  act @u @x @y (Restricted (Induced (MkViaForget f))) =
+    let g = act @t @p @u @x @y f in Restricted (Induced @(KL (Act t u y)) (MkViaForget g)) \\ g
 
-instance
-  (NegativeCut (Restricted p), Promonad v, Promonad c, Representable p, SymMonoidal k)
-  => Strong Tensor (Restricted (Coinduced (p :: KLEISLI (c :: CAT k) +-> KLEISLI (v :: CAT j))))
-  where
-  act @z @a @b f = dimap (swap @k @z @a) (swap @k @b @z) (act @RightTensor @_ @(R z) f) \\ f
+instance (Promonad p, Strong t p) => Strong t (Restricted (Coinduced (ViaFree p))) where
+  act @u @x @y (Restricted (Coinduced (MkViaFree f))) =
+    let g = act @t @p @u @x @y f in Restricted (Coinduced @(KL (Act t u x)) (MkViaFree g)) \\ g
+
+-- | Carry a computation port on the left. Restore the port as an input
+-- to the universal arrow, compose, then move it back to the output.
+carryC
+  :: forall {c} {v} (p :: c +-> v) z a b
+   . (Chirality p, Representable p, Ob z) => Coinduced p a b -> Coinduced p (z ** a) (z ** b)
+carryC (Coinduced f@Objs) =
+  withOb2 @c @z @a $
+    withObRep @p @(z ** a) $
+      let unpack = moveOutput @p @(p % (z ** a)) @z @a (repUniv @p @(z ** a))
+      in Coinduced (restoreOutput @p @(p % (z ** a)) @z @b (lmap (index unpack) f))
+
+-- | Carry a value port on the right. Move the port into the output
+-- of the universal arrow, compose, then restore it to the input.
+carryV
+  :: forall {c} {v} (p :: c +-> v) z a b
+   . (Chirality p, Corepresentable p, Ob z) => Induced p a b -> Induced p (a ** z) (b ** z)
+carryV (Induced f@Objs) =
+  withOb2 @v @b @z $
+    withObCorep @p @(b ** z) $
+      let pack = move @p @b @z @(p %% (b ** z)) (corepUniv @p @(b ** z))
+      in Induced (restore @p @a @z @(p %% (b ** z)) (rmap (coindex pack) f))
+
+-- | Sequence a command with a consumer that captures extra inputs.
+bindP
+  :: forall p a z x w
+   . (Corepresentable p, Strong Tensor (Induced p), Ob a, Ob z)
+  => p x (p %% a) -> p (z ** a) w -> p (z ** x) w
+bindP f g = rmap (coindex g) (unInduced (second' @z (Induced @a f)))
+
+-- | Sequence a producer with extra outputs and a consumer.
+bindN
+  :: forall p b y x w
+   . (Representable p, Strong RightTensor (Coinduced p), Ob b, Ob y)
+  => p x (b ** y) -> p (p % b) w -> p x (w ** y)
+bindN f g = lmap (index f) (unCoinduced (first' @y (Coinduced @b g)))
 
 -- | Carry an input on the left through a positive cut.
 actFromCutP
-  :: forall {c} {v} (p :: c +-> v) z a b {t}. (PositiveAction t p, Ob z) => Induced p a b -> Induced p (z ** a) (z ** b)
+  :: forall {c} {v} (p :: c +-> v) z a b. (PositiveAction p, Ob z) => Induced p a b -> Induced p (z ** a) (z ** b)
 actFromCutP (Induced f@Objs) =
   withOb2 @v @z @b $
     withObCorep @p @(z ** b) $
-      let g = cutWithP @t @p @b @a @Unit @z @(p %% (z ** b)) (rmap (unitorInv @t @(p %% b)) f) (corepUniv @p @(z ** b))
-      in Induced @(z ** b) (rmap (unitor @t @(p %% (z ** b))) g)
+      Induced @(z ** b) (rmap rightUnitor (cutWithP @p @b @a @Unit @z @(p %% (z ** b)) (rmap rightUnitorInv f) corepUniv))
 
-instance {-# OVERLAPPABLE #-} (PositiveAction t p) => Strong Tensor (Induced p) where
+instance {-# OVERLAPPABLE #-} (PositiveAction p) => Strong Tensor (Induced p) where
   act @z = actFromCutP @p @z
 
 -- | Carry an input on the right by exchanging it before and after the cut.
 rightFromCutP
-  :: forall {c} {v} (p :: c +-> v) z a b {t}
-   . (SymMonoidal v, PositiveAction t p, Ob z) => Induced p a b -> Induced p (a ** z) (b ** z)
+  :: forall {c} {v} (p :: c +-> v) z a b
+   . (SymMonoidal v, PositiveAction p, Ob z) => Induced p a b -> Induced p (a ** z) (b ** z)
 rightFromCutP f = dimap (swap @v @a @z) (swap @v @z @b) (actFromCutP @p @z f) \\ f
 
-instance {-# OVERLAPPABLE #-} (SymMonoidal v, PositiveAction t (p :: c +-> v)) => Strong RightTensor (Induced p) where
+instance {-# OVERLAPPABLE #-} (SymMonoidal v, PositiveAction (p :: c +-> v)) => Strong RightTensor (Induced p) where
   act @(R z) = rightFromCutP @p @z
 
 -- | Carry an output on the right through a negative cut.
 rightFromCutN
-  :: forall {c} {v} (p :: c +-> v) y a b {t}. (NegativeAction t p, Ob y) => Coinduced p a b -> Coinduced p (a ** y) (b ** y)
+  :: forall {c} {v} (p :: c +-> v) y a b. (NegativeAction p, Ob y) => Coinduced p a b -> Coinduced p (a ** y) (b ** y)
 rightFromCutN (Coinduced g@Objs) =
   withOb2 @c @a @y $
     withObRep @p @(a ** y) $
-      let f = cutWithN @t @p @a @(p % (a ** y)) @y @Unit @b (repUniv @p @(a ** y)) (lmap (unitor @t @(p % a)) g)
-      in Coinduced @(a ** y) (lmap (unitorInv @t @(p % (a ** y))) f)
+      Coinduced @(a ** y) (lmap leftUnitorInv (cutWithN @p @a @(p % (a ** y)) @y @Unit @b repUniv (lmap leftUnitor g)))
 
-instance {-# OVERLAPPABLE #-} (NegativeAction t p) => Strong RightTensor (Coinduced p) where
+instance {-# OVERLAPPABLE #-} (NegativeAction p) => Strong RightTensor (Coinduced p) where
   act @(R y) = rightFromCutN @p @y
 
 -- | Carry an output on the left by exchanging it before and after the cut.
 actFromCutN
-  :: forall {c} {v} (p :: c +-> v) y a b {t}
-   . (SymMonoidal c, NegativeAction t p, Ob y) => Coinduced p a b -> Coinduced p (y ** a) (y ** b)
+  :: forall {c} {v} (p :: c +-> v) y a b
+   . (SymMonoidal c, NegativeAction p, Ob y) => Coinduced p a b -> Coinduced p (y ** a) (y ** b)
 actFromCutN f = dimap (swap @c @y @a) (swap @c @b @y) (rightFromCutN @p @y f) \\ f
 
-instance {-# OVERLAPPABLE #-} (SymMonoidal c, NegativeAction t (p :: c +-> v)) => Strong Tensor (Coinduced p) where
+instance {-# OVERLAPPABLE #-} (SymMonoidal c, NegativeAction (p :: c +-> v)) => Strong Tensor (Coinduced p) where
   act @y = actFromCutN @p @y
 
 -- | Every adjunction out of Hask admits this strength.
@@ -279,6 +274,11 @@ instance (Representable p, Strong RightTensor (Coinduced p)) => Strong RightTens
   act @(R x) (Coinduced @b f) = case act @RightTensor @(Coinduced p) @(R x) (Coinduced @b (unPlain f)) of
     Coinduced g -> Coinduced (plain g)
 instance (Representable p, Freyd (Coinduced p)) => Freyd (Coinduced (Restricted (Plain p)))
+
+instance (Costrong t Id) => Costrong t (Induced Id) where
+  coact @u @x @y (Induced f) = Induced (coact @t @Id @u @x @y f)
+instance (Costrong t Id) => Costrong t (Coinduced Id) where
+  coact @u @x @y (Coinduced f) = Coinduced (coact @t @Id @u @x @y f)
 
 instance (Costrong t (->)) => Costrong t (Induced (->)) where
   coact @u @x @y (Induced f) = Induced (coact @t @(->) @u @x @y f)

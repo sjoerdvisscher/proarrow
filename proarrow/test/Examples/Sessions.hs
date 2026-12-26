@@ -18,9 +18,8 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, (*), (**), (.))
 
-import Proarrow.Category.Instance.Kleisli (KleisliForget (..))
 import Proarrow.Category.Instance.Linear (LINEAR (..), Linear (..), Ur (..), counitUr, unLinear)
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole, dualityCounitSA)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
@@ -29,12 +28,11 @@ import Proarrow.Core (CategoryOf (..), Profunctor (lmap), Promonad (..), obj, ty
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Induced (Induced)
-import Proarrow.Profunctor.Instance.Restricted (Plain, plain, unPlain)
 import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Testing (check)
 import Proarrow.Tools.SMC
-  ( Expr
-  , Neg
+  ( Consumer
+  , Expr
   , Receiver
   , SYN (I, (:**), (:||))
   , Thunk
@@ -57,7 +55,6 @@ import Proarrow.Tools.SMC
   , (-$)
   , type F
   , type G
-  , type (:##)
   )
 import Proarrow.Tools.SMC qualified as SMC ((>>=))
 
@@ -101,33 +98,33 @@ type Result = F Receipt
 
 -- The seller takes the order details and returns a receipt. A buyer
 -- supplies the details and the continuation for that receipt.
-type Sell = Neg Details :## Up Result
+type Sell = Consumer Details :** Up Result
 type Buy = Details :** Receiver Result
 
-seller :: Expr @(Plain Pole) d '[] Sell
+seller :: Expr @Pole d '[] Sell
 seller = lamC @Details \details -> give (computeByHand -$ details)
 
 deal :: Unit ~> Dual (Dual Receipt)
-deal = runClosed @(Plain Pole) @(Up Result) (applyC seller (tea, card))
+deal = runClosed @Pole @(Up Result) (applyC seller (tea, card))
 
 -- Supplying the return address explicitly turns the same seller into
 -- a consumer of a complete order.
-acceptOrder :: Expr @(Plain Pole) d '[] (Neg Buy)
-acceptOrder = operation (runExpr @(Plain Pole) @I @Sell \() -> seller)
+acceptOrder :: Expr @Pole d '[] (Consumer Buy)
+acceptOrder = operation (runExpr @Pole @I @Sell \() -> seller)
 
 -- * Asking the price
 
 type Shop = F Name :** Receiver (F Price)
-type Quote = Neg (F Name) :## Up (F Price)
+type Quote = Consumer (F Name) :** Up (F Price)
 
-quoter :: Expr @(Plain Pole) d '[] Quote
+quoter :: Expr @Pole d '[] Quote
 quoter = lamC @(F Name) \name -> give (lookupPrice -$ name)
 
 ask :: Unit ~> Dual (Dual Price)
-ask = runClosed @(Plain Pole) @(Up (F Price)) (applyC quoter tea)
+ask = runClosed @Pole @(Up (F Price)) (applyC quoter tea)
 
-acceptQuery :: Expr @(Plain Pole) d '[] (Neg Shop)
-acceptQuery = operation (runExpr @(Plain Pole) @I @Quote \() -> quoter)
+acceptQuery :: Expr @Pole d '[] (Consumer Shop)
+acceptQuery = operation (runExpr @Pole @I @Quote \() -> quoter)
 
 -- * Choosing
 
@@ -135,16 +132,16 @@ acceptQuery = operation (runExpr @(Plain Pole) @I @Quote \() -> quoter)
 -- therefore end in a command, even though their replies differ.
 type Select = Buy :|| Shop
 
-choice :: Expr @(Plain Pole) 0 '[] (Neg Select)
+choice :: Expr @Pole 0 '[] (Consumer Select)
 choice = cont @Select \x ->
   caseOf x (cut acceptOrder) (cut acceptQuery)
 
 selectBuy :: Unit ~> Dual (Dual Receipt)
-selectBuy = runClosed @(Plain Pole) @(Neg (Receiver Result)) $ cont \r ->
+selectBuy = runClosed @Pole @(Consumer (Receiver Result)) $ cont \r ->
   cut choice (inl (assemble (tea, card, r)))
 
 selectShop :: Unit ~> Dual (Dual Price)
-selectShop = runClosed @(Plain Pole) @(Neg (Receiver (F Price))) $ cont \r ->
+selectShop = runClosed @Pole @(Consumer (Receiver (F Price))) $ cont \r ->
   cut choice (inr (assemble (tea, r)))
 
 -- * A broker
@@ -154,14 +151,14 @@ selectShop = runClosed @(Plain Pole) @(Neg (Receiver (F Price))) $ cont \r ->
 -- address so the receipt gets annotated on the way back.
 type Ports = Thunk Buy :** Receiver Buy
 
-broker :: Expr @(Plain Pole) 0 '[] (Neg Ports)
+broker :: Expr @Pole 0 '[] (Consumer Ports)
 broker = cont \(fromBuyer, toSeller) -> SMC.do
   (name, credit, toBuyer) <- force fromBuyer
   forward <- thunk (cont \receipt -> cut (force toBuyer) (annotate -$ receipt))
   cut (force toSeller) (name, credit, forward)
 
 brokeredDeal :: Unit ~> Dual (Dual Receipt)
-brokeredDeal = runClosed @(Plain Pole) @(Neg (Receiver Result)) $ cont \reply ->
+brokeredDeal = runClosed @Pole @(Consumer (Receiver Result)) $ cont \reply ->
   cut broker (thunk (give (tea, card, reply)), thunk acceptOrder)
 
 -- * Buying through the broker in direct style
@@ -171,13 +168,13 @@ brokeredDeal = runClosed @(Plain Pole) @(Neg (Receiver Result)) $ cont \reply ->
 -- the process, so the order carries no return address.
 brokerDirect
   :: forall {c} (p :: c +-> LINEAR) b
-   . (Corepresentable p, Strong Tensor (Induced p))
+   . (Corepresentable p, Strong M.Tensor (Induced p))
   => p (Name ** Credit) (p %% Receipt)
   -> p Receipt b
   -> p (Name ** Credit) b
-brokerDirect sell reply = unPlain $ runExpr @(Plain p) @(F Name :** F Credit) @(G b) \(name, credit) -> SMC.do
-  receipt <- liftExpr @(Up Result) (plain sell) (name, credit)
-  liftExpr @(G b) (plain (lmap annotate reply)) receipt
+brokerDirect sell reply = runExpr @p @(F Name :** F Credit) @(G b) \(name, credit) -> SMC.do
+  receipt <- liftExpr @(Up Result) sell (name, credit)
+  liftExpr @(G b) (lmap annotate reply) receipt
 
 order :: Unit ~> Name ** Credit
 order = (tea M.** card) . leftUnitorInv
@@ -186,8 +183,8 @@ directDeal :: Unit ~> Dual (Dual Receipt)
 directDeal = index (brokerDirect @Pole (lmap computeByHand corepUniv) (corepUniv @Pole @Receipt)) . order
 
 plainDeal :: String
-plainDeal = case brokerDirect @(KleisliForget Id) (KleisliForget (Id computeByHand)) (KleisliForget (Id (obj @Receipt))) of
-  KleisliForget (Id f) -> counitUr (unLinear (f . order) ())
+plainDeal = case brokerDirect @Id (Id computeByHand) (Id (obj @Receipt)) of
+  Id f -> counitUr (unLinear (f . order) ())
 
 -- * Buying without a broker using categorical combinators
 

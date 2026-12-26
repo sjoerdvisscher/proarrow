@@ -7,6 +7,7 @@ import Data.Kind (Type)
 import Data.Typeable (type (:~:) (..))
 import Data.Void (Void)
 import GHC.Generics (Generic)
+import Test.Falsify (Property)
 import Test.Falsify.Generator (Function (..))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
@@ -31,12 +32,11 @@ import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Action (MonoidalAction (..), actHom)
 import Proarrow.Category.Monoidal.Coclosed ()
-import Proarrow.Category.Monoidal.Cut (cutWithN, cutWithP, orderedCut, unitCutN, unitCutP)
-import Proarrow.Category.Monoidal.Cut qualified as Cut
+import Proarrow.Category.Monoidal.Cut (orderedCut)
 import Proarrow.Category.Monoidal.EndoProf (ENDO (..), Endo (..))
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor (..), Strong (..), first', second')
-import Proarrow.Core (CAT, CategoryOf (..), Profunctor, Promonad (..), UN, lmap, rmap, type (+->))
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor (dimap), Promonad (..), UN, lmap, rmap, type (+->))
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Limit.BinaryProduct (PROD)
 import Proarrow.Monoid qualified as M
@@ -44,7 +44,12 @@ import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
-import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), actFromCutN, actFromCutP, rightFromCutP)
+import Proarrow.Profunctor.Instance.Induced
+  ( Coinduced (..)
+  , Induced (..)
+  , bindN
+  , bindP
+  )
 import Proarrow.Profunctor.Instance.Restricted
   ( Extend
   , Restricted (..)
@@ -81,25 +86,9 @@ import Proarrow.Tools.SMC.Internal.Context
   , merge
   , unmerge
   )
-import Proarrow.Tools.SMC.Internal.Pattern (mu, muTilde)
-import Proarrow.Tools.SMC.Internal.Sequent
-  ( Expr
-  , In
-  , Interface (..)
-  , Judgement (..)
-  , Out
-  , Sequent
-  , Single
-  , covar
-  , cutNegative
-  , cutPositive
-  , plug
-  , var
-  )
-import Proarrow.Tools.SMC.Internal.Sequent qualified as S
-import Proarrow.Tools.SMC.Internal.Syntax (Dn, SIDE (..), SYN ((:**)), Up, type F, type G)
-import Proarrow.Tools.SMC.Internal.Term (force, operation, thunk)
-import Proarrow.Tools.SMC.Internal.Term qualified as S
+import Proarrow.Tools.SMC.Internal.Sequent (Interface (..), Judgement (..), Single, plug)
+import Proarrow.Tools.SMC.Internal.Syntax (Form, N, P, type F, type G)
+import Proarrow.Tools.SMC.Internal.Term (force, thunk)
 import Props.Hask ()
 
 -- Keep p abstract so these laws can only use its monad structure.
@@ -112,15 +101,45 @@ newtype Log a b = Log (Writer [String] a b)
 instance PremonoidalProfunctor Log
 instance Freyd Log
 
--- Same commands, with no change of category at the focus.
-type instance Cut.CutUp Log a = a
-type instance Cut.CutDn Log b = b
-instance Cut.PositiveCut Log where
-  var = id
-  cutP = orderedCut
-instance Cut.NegativeCut Log where
-  covar = id
-  cutN = orderedCut
+-- Both Kleisli presentations recover Log, including the order of effects.
+kleisliPresentations :: TestTree
+kleisliPresentations = testProperty "Kleisli presentations recover composition, dimap and strength" do
+  f <- genNamed @(Bool -> Bool) "f"
+  g <- genNamed @(Bool -> Bool) "g"
+  h <- genNamed @(Bool -> Bool) "h"
+  let mark label fun = Log (Writer (\x -> ([label], fun x)))
+      run (Log (Writer k)) = k
+      a = mark "a" f
+      b = mark "b" g
+      c = mark "c" h
+      check
+        :: forall q. (Promonad q) => (Log Bool Bool -> q Bool Bool) -> (q Bool Bool -> Log Bool Bool) -> Bool -> Property ()
+      check wrap unwrap x = do
+        let actual m = run (unwrap m) x
+            expected = run (c . b . a) x
+        expect "left unit" (run a x) (actual (id @q . wrap a))
+        expect "right unit" (run a x) (actual (wrap a . id @q))
+        expect "dimap" (run (dimap g h a) x) (actual (dimap g h (wrap a)))
+        expect "left association" expected (actual ((wrap c . wrap b) . wrap a))
+        expect "right association" expected (actual (wrap c . (wrap b . wrap a)))
+  let positiveLog :: Log a b -> Induced (KleisliForget Log) a b
+      positiveLog m = Induced (KleisliForget m)
+      unPositive :: Induced (KleisliForget Log) a b -> Log a b
+      unPositive (Induced (KleisliForget m)) = m
+      negativeLog :: Log a b -> Coinduced (KleisliFree Log) a b
+      negativeLog m = Coinduced (KleisliFree m)
+      unNegative :: Coinduced (KleisliFree Log) a b -> Log a b
+      unNegative (Coinduced (KleisliFree m)) = m
+  mapM_ (check positiveLog unPositive) [False, True]
+  mapM_ (check negativeLog unNegative) [False, True]
+  let pos = second' @Bool (positiveLog b) . second' @Bool (positiveLog a)
+      neg = first' @Bool (negativeLog b) . first' @Bool (negativeLog a)
+  mapM_
+    ( \x -> do
+        expect "positive strength" (run (second' @Bool (b . a)) x) (run (unPositive pos) x)
+        expect "negative strength" (run (first' @Bool (b . a)) x) (run (unNegative neg) x)
+    )
+    [(False, True), (True, False)]
 
 type Logged a b = Kleisli (KL a :: KLEISLI Log) (KL b)
 
@@ -139,61 +158,6 @@ homPairs f g =
 
 type WritePort = E (Writer [String] :: CAT Type)
 type ReadPort = E (Reader (OP Bool) :: CAT Type)
-
-type LoggedValues = SMC.ViaFree (Writer [String])
-
-tensorOrder :: TestTree
-tensorOrder = testProperty "application and scalar multiplication preserve tensor order" do
-  let f :: Expr @LoggedValues 0 '[] (F Bool SMC.:-> F Bool)
-      f = Sequent (Writer (const (["function"], \b -> (["body"], not b))))
-      pureF :: Expr @LoggedValues 0 '[] (F (Bool -> Bool))
-      pureF = Sequent (Writer (const (["function"], not)))
-      delayed :: Expr @LoggedValues 0 '[] (F Bool SMC.:-> F Bool)
-      delayed = SMC.lam @(F Bool) body
-      body :: Expr @LoggedValues 1 (Local 0 (F Bool)) (F Bool) -> Expr @LoggedValues 1 (Local 0 (F Bool)) (F Bool)
-      body (Sequent arg) = Sequent (Writer (\b -> (["body"], not b)) . arg)
-      x :: Expr @LoggedValues 0 '[] (F Bool)
-      x = Sequent (Writer (const (["argument"], True)))
-      s :: Expr @LoggedValues 0 '[] (F ())
-      s = Sequent (Writer (const (["scalar"], ())))
-      run :: Expr @LoggedValues 0 '[] (F Bool) -> ([String], Bool)
-      run (Sequent (Writer g)) = g ()
-  expect "application" (["function", "argument", "body"], False) (run (f SMC.! x))
-  expect "embedded pure function" (["function", "argument"], False) (run (pureF SMC.! x))
-  case unSequent delayed of
-    Writer make -> expect "abstraction is pure" [] (fst (make ()))
-  expect "body runs on application" (["argument", "body"], False) (run (delayed SMC.! x))
-  expect "left scalar" (["scalar", "argument"], True) (run (s SMC.*^ x))
-  expect "right scalar" (["argument", "scalar"], True) (run (x SMC.^* s))
-
-additives :: TestTree
-additives =
-  testGroup
-    "Additives with non-identity value arrows"
-    [ testProperty "caseOf sequences the scrutinee before the selected value branch" do
-        let choice :: Expr @LoggedValues 0 '[] (F Bool SMC.:|| F Bool)
-            choice = SMC.inl (Sequent (Writer (\() -> (["scrutinee"], True))))
-            branch :: String -> Expr @LoggedValues 1 (Local 0 (F Bool)) (F Bool) -> Expr @LoggedValues 1 (Local 0 (F Bool)) (F Bool)
-            branch label (Sequent f) = Sequent (Writer (\x -> ([label], not x)) . f)
-            Sequent (Writer runChoice) = SMC.caseOf choice (branch "left") (branch "right")
-            Sequent (Writer discard) = SMC.absorb choice
-        expect "choice" (["scrutinee", "left"], False) (runChoice ())
-        expect "discard" (["scrutinee"], ()) (discard ())
-    , testProperty "caseOf sequences the scrutinee before the selected command" do
-        let choice :: Expr @LoggedValues 0 '[] (F Bool SMC.:|| F Bool)
-            choice = SMC.inr (Sequent (Writer (\() -> (["scrutinee"], True))))
-            branch :: String -> Expr @LoggedValues 1 (Local 0 (F Bool)) (F Bool) -> Expr @LoggedValues 1 (Local 0 (F Bool)) (G Bool)
-            branch label (Sequent f) = Sequent (SMC.ViaFree (Writer (\x -> ([label], not x)) . f))
-            Sequent (SMC.ViaFree (Writer runChoice)) = SMC.caseOf choice (branch "left") (branch "right")
-        expect "choice" (["scrutinee", "right"], False) (runChoice ())
-    , testProperty "with shares the Reader environment between projections" do
-        let flag :: (Bool -> Bool) -> Expr @(SMC.ViaFree (Reader (OP Bool))) 0 '[] (F Bool)
-            flag f = Sequent (Reader (f . fst))
-            both = SMC.with (flag id) (flag not)
-            Sequent (Reader l) = SMC.exl both
-            Sequent (Reader r) = SMC.exr both
-        expect "projections" (True, False) (l (True, ()), r (True, ()))
-    ]
 
 actions :: TestTree
 actions =
@@ -289,45 +253,11 @@ actions =
            expect "right" (["f"], (False, (True, 3))) (runLogged right (True, (False, 2)))
        ]
 
--- Only the residual ports are named. The two foci meet at the cut.
-type Ports i a j b = '[ '(j, b), '(i, a)]
-type Return a = Up (F a)
-type Suspended a = Dn (G a)
-
-positive
-  :: forall x y a z w
-   . Log x (a, y)
-  -> Log (z, a) w
-  -> Sequent PositiveLog 3 (Ports 0 (F z) 2 (F x)) (Ports 0 (Return y) 2 (Return w))
-positive f g = cutPositive producer consumer
-  where
-    producer :: Out PositiveLog 3 (Local 2 (F x)) (Local 0 (Return y)) (Return a)
-    producer = Sequent (ViaForget f)
-    consumer :: In PositiveLog 3 (Local 0 (F z)) (Local 2 (Return w)) (F a)
-    consumer = Sequent (ViaForget g)
-
-negative
-  :: forall x y a z w
-   . Log x (a, y)
-  -> Log (z, a) w
-  -> Sequent NegativeLog 3 (Ports 0 (Suspended z) 2 (Suspended x)) (Ports 0 (G y) 2 (G w))
-negative f g = cutNegative producer consumer
-  where
-    producer :: Out NegativeLog 3 (Local 2 (Suspended x)) (Local 0 (G y)) (G a)
-    producer = Sequent (ViaFree f)
-    consumer :: In NegativeLog 3 (Local 0 (Suspended z)) (Local 2 (G w)) (Suspended a)
-    consumer = Sequent (ViaFree g)
-
--- Both endpoints are already Kleisli categories here. The Log side
--- deliberately lacks MonoidalProfunctor.
+-- The residual action acts on base objects even for an effectful endpoint.
 type PositiveLog = ViaForget Log
 type NegativeLog = ViaFree Log
-type VBit = F Bool :: SYN PositiveLog P
-type CBit = G Bool :: SYN NegativeLog N
-
--- Wire in the base, then lift the whole permutation once.
-type Input n = Local n (F Bool :: SYN NegativeLog P)
-type Output n = Local n (G Bool :: SYN PositiveLog N)
+type Input n = Local n (F Bool :: Form (->) P)
+type Output n = Local n (G Bool :: Form (->) N)
 
 -- Both presentations have the same ordered cut. Only the outermost map
 -- on the Kleisli side may itself log an effect.
@@ -359,90 +289,51 @@ cuts = testProperty "Kleisli cuts carry pure residuals across ordered effects" d
       liftedN = Restricted (Coinduced @(KL Bool) (unRestricted (ViaFree right)))
       pairP = premon (KleisliForget left) (KleisliForget right)
       pairN = premon (KleisliFree left) (KleisliFree right)
-      viaP = unitCutP @(KleisliForget Log) @Bool (K.arr ((),)) (KleisliForget left) (KleisliForget right)
-      viaN = unitCutN @(KleisliFree Log) @Bool (K.arr fst) (KleisliFree left) (KleisliFree right)
-      pos = positive producer consumer
-      ViaForget p0 = unSequent pos
-      p = KleisliForget p0
-      -- Exchange the residual names and connect the other components.
+      paired = orderedCut @Log @() @Bool @Bool (rmap ((),) left) (lmap fst right)
+      connect = orderedCut @Log @Bool @Bool @Bool
+      p = KleisliForget (connect producer consumer)
+      n = KleisliFree (connect producer consumer)
       swap (x, y) = (y, x)
-      reversedP =
-        cutPositive
-          ( Sequent (ViaForget (rmap swap producer))
-              :: Out PositiveLog 3 (Local 0 VBit) (Local 2 (Up VBit)) (Up VBit)
-          )
-          ( Sequent (ViaForget (lmap swap consumer))
-              :: In PositiveLog 3 (Local 2 VBit) (Local 0 (Up VBit)) VBit
-          )
-      reversedN =
-        cutNegative
-          ( Sequent (ViaFree (rmap swap producer))
-              :: Out NegativeLog 3 (Local 0 (Dn CBit)) (Local 2 CBit) CBit
-          )
-          ( Sequent (ViaFree (lmap swap consumer))
-              :: In NegativeLog 3 (Local 2 (Dn CBit)) (Local 0 CBit) (Dn CBit)
-          )
-      posIn = S.reindexTerm pos :: In PositiveLog 3 (Local 0 VBit) (Ports 0 (Up VBit) 2 (Up VBit)) VBit
-      posOut = S.reindexTerm pos :: Out PositiveLog 3 (Ports 0 VBit 2 VBit) (Local 0 (Up VBit)) (Up VBit)
-      negIn = S.reindexTerm neg :: In NegativeLog 3 (Local 0 (Dn CBit)) (Ports 0 CBit 2 CBit) (Dn CBit)
-      negOut = S.reindexTerm neg :: Out NegativeLog 3 (Ports 0 (Dn CBit) 2 (Dn CBit)) (Local 0 CBit) CBit
-      returnBit = S.reindexTerm (var @2 @VBit) :: S.Coexpr @PositiveLog 3 (Local 2 (Up VBit)) VBit
-      resumeBit = S.reindexTerm (covar @2 @CBit) :: Expr @NegativeLog 3 (Local 2 (Dn CBit)) CBit
-      returned :: Expr @PositiveLog 0 '[] (Return Bool)
-      returned = operation (ViaForget (mark "f" (const True)))
-      body :: S.Coexpr @PositiveLog 0 '[] VBit
-      body = Sequent (ViaForget (mark "g" (const ())))
-      produced :: Expr @NegativeLog 0 '[] CBit
-      produced = Sequent (ViaFree (mark "f" (const True)))
-      consumerN :: S.Coexpr @NegativeLog 0 '[] (Suspended Bool)
-      consumerN = Sequent (ViaFree (mark "g" (const ())))
-      emptyP = cutPositive returned body
-      emptyN = cutNegative produced consumerN
-      -- The stack and the suspended value each retain their own effect.
-      stack :: S.Coexpr @PositiveLog 0 '[] (Return Bool)
-      stack = Sequent (unKleisli (coindex (unRestricted (unSequent body))))
-      neg = negative producer consumer
-      ViaFree n0 = unSequent neg
-      n = KleisliFree n0
-      swappedP = rmap (K.arr (unmerge @PositiveLog @(Output 0) @(Output 1))) p
-      restoredP = rmap (K.arr (merge @PositiveLog @(Output 0) @(Output 1))) swappedP
-      swappedN = lmap (K.arr (merge @NegativeLog @(Input 1) @(Input 0))) n
-      restoredN = lmap (K.arr (unmerge @NegativeLog @(Input 1) @(Input 0))) swappedN
-      sharedN = lmap (K.arr (merge @NegativeLog @(Input 0) @(Input 0))) n
+      reversedCut = connect (rmap swap producer) (lmap swap consumer)
+      reversedP = dimap swap (K.arr swap) (KleisliForget reversedCut)
+      reversedN = dimap (K.arr swap) swap (KleisliFree reversedCut)
+      swappedP = rmap (K.arr (unmerge @(->) @(Output 0) @(Output 1))) p
+      restoredP = rmap (K.arr (merge @(->) @(Output 0) @(Output 1))) swappedP
+      swappedN = lmap (K.arr (merge @(->) @(Input 1) @(Input 0))) n
+      restoredN = lmap (K.arr (unmerge @(->) @(Input 1) @(Input 0))) swappedN
+      sharedN = lmap (K.arr (merge @(->) @(Input 0) @(Input 0))) n
       l = actHom @(FreydRight Log) (Rev j) step
       r = actHom @(FreydLeft Log) k step
-      p' = cutWithP (rmap (actHom @(FreydRight Log) (Rev j) id) (KleisliForget producer)) (rmap step (KleisliForget consumer))
-      n' = cutWithN (lmap step (KleisliFree producer)) (lmap (actHom @(FreydLeft Log) k id) (KleisliFree consumer))
-  expect "no residuals positive" (["f", "g"], ()) (observeP (unSequent emptyP) ())
-  expect "no residuals negative" (["f", "g"], ()) (observeN (unSequent emptyN) ())
-  expect "plug stack" (observeP (unSequent emptyP) ()) (observeP (unSequent (plug returned stack)) ())
-  expect "plug thunk" (observeN (unSequent emptyN) ()) (observeN (unSequent (plug (thunk produced) consumerN)) ())
+      p' = KleisliForget (connect (rmap (M.second @Bool j) producer) (unKleisli step . consumer))
+      n' = KleisliFree (connect (producer . unKleisli step) (lmap (M.first @Bool k) consumer))
+  let start = mark "f" (const True) :: Log () Bool
+      finish = mark "g" (const ()) :: Log Bool ()
+      closedP = bindP @(KleisliForget Log) @Bool @() (KleisliForget start) (KleisliForget (lmap snd finish))
+      closedN = bindN @(KleisliFree Log) @Bool @() (KleisliFree (rmap (,()) start)) (KleisliFree finish)
+  expect "positive bind" (["f", "g"], ()) (runP closedP ((), ()))
+  expect "negative bind" (["f", "g"], ((), ())) (runN closedN ())
   mapM_
     ( \input@(x, z) -> do
         let (a, y) = f x
             (a', y') = f (not x)
             expected = (["f", "g"], (g (z, a), y))
             reversed = (["f", "g"], (a, g (y, z)))
-        let Log (Writer directP) = Cut.cutP producer consumer
-            Log (Writer directN) = Cut.cutN producer consumer
-            Log (Writer unitP) = Cut.var @Log @Bool
-            Log (Writer unitN) = Cut.covar @Log @Bool
-        expect "direct positive" expected (directP (z, x))
-        expect "direct negative" expected (directN (z, x))
+        let KleisliForget (Log (Writer unitP)) = corepUniv @(KleisliForget Log) @Bool
+            KleisliFree (Log (Writer unitN)) = repUniv @(KleisliFree Log) @Bool
         expect "positive identity" ([], x) (unitP x)
         expect "negative identity" ([], x) (unitN x)
         expect "pair" (["left", "right"], (j x, k z)) (runP pairP input)
         expect
           "positive strength"
-          (runP (unInduced (actFromCutP @_ @Bool induced)) input)
+          (["right"], (x, k z))
           (runP (unInduced (act @Tensor @_ @Bool induced)) input)
         expect
           "negative strength"
-          (runN (unCoinduced (actFromCutN @_ @Bool coinduced)) input)
+          (["right"], (x, k z))
           (runN (unCoinduced (act @Tensor @_ @Bool coinduced)) input)
         expect
-          "positive cut carries on the right"
-          (runP (unInduced (rightFromCutP @_ @Bool induced)) input)
+          "positive right strength"
+          (["right"], (k x, z))
           (runP (unInduced (act @RightTensor @_ @(R Bool) induced)) input)
         case act @RightTensor @_ @(R Bool) liftedP of
           Restricted (Induced h) -> expect "restricted right strength" (["right"], (k x, z)) (observeP (Restricted h) input)
@@ -450,16 +341,11 @@ cuts = testProperty "Kleisli cuts carry pure residuals across ordered effects" d
           Restricted (Induced h) -> expect "restricted positive strength" (["right"], (x, k z)) (observeP (Restricted h) input)
         case act @Tensor @_ @Bool liftedN of
           Restricted (Coinduced h) -> expect "restricted negative strength" (["right"], (x, k z)) (observeN (Restricted h) input)
-        expect "positive unit cut" (fmap swap (runP viaP (z, x))) (runP pairP input)
-        expect "negative unit cut" (fmap swap (runN viaN (z, x))) (runN pairN input)
+        expect "pair via ordered cut" (fmap swap (runLogged (Kleisli paired) (z, x))) (runP pairP input)
         expect "both polarities" (runP pairP input) (runN pairN input)
-        expect "reorder positive" reversed (observeP (unSequent reversedP) input)
-        expect "reorder negative" reversed (observeN (unSequent reversedN) input)
+        expect "reorder positive" reversed (runP reversedP input)
+        expect "reorder negative" reversed (runN reversedN input)
         expect "positive" expected (runP p (z, x))
-        expect "var as producer" expected (observeP (unSequent (cutPositive (var @2) posIn)) (z, x))
-        expect "var as consumer" expected (observeP (unSequent (cutPositive posOut returnBit)) (z, x))
-        expect "covar as producer" expected (observeN (unSequent (cutNegative resumeBit negIn)) (z, x))
-        expect "covar as consumer" expected (observeN (unSequent (cutNegative negOut (covar @2))) (z, x))
         expect "negative" expected (runN n (z, x))
         expect "swap outputs" (["f", "g"], (y, g (z, a))) (runP swappedP (z, x))
         expect "restore outputs" expected (runP restoredP (z, x))
@@ -473,46 +359,6 @@ cuts = testProperty "Kleisli cuts carry pure residuals across ordered effects" d
     )
     [(x, z) | x <- [False, True], z <- [False, True]]
 
-before :: Judgement NegativeLog 0 (Single (F Bool :** F [Bool])) (Single (F Bool))
-before = muTilde \(x, _) -> plug x step
-  where
-    step :: Judgement NegativeLog 2 (Single (F Bool)) (Single (F Bool))
-    step = Sequent (Log (Writer (\x -> (["value"], not x))))
-
-after :: Judgement PositiveLog 0 (Single (G Bool)) (Single (G Bool :** G [Bool]))
-after = mu \(k, _) -> plug step k
-  where
-    step :: Judgement PositiveLog 2 (Single (G Bool)) (Single (G Bool))
-    step = Sequent (Log (Writer (\x -> (["stack"], not x))))
-
-binders :: TestTree
-binders = testProperty "structural maps on effectful sides" do
-  let Sequent (Log (Writer f)) = before
-      Sequent (Log (Writer g)) = after
-  expect "discard" (["value"], False) (f (True, [False]))
-  expect "unit" (["stack"], (True, [])) (g False)
-  let input :: forall n. String -> S.Expr @NegativeLog 2 (Local n (F Bool)) (F Bool)
-      input label = Sequent (Log (Writer (\x -> ([label], not x))))
-      output :: forall n. String -> S.Coexpr @PositiveLog 2 (Local n (G Bool)) (G Bool)
-      output label = Sequent (Log (Writer (\x -> ([label], not x))))
-      step = Log (Writer (\x -> (["step"], not x)))
-      lifted :: S.Expr @NegativeLog 2 (Local 0 (F Bool)) (F Bool)
-      lifted = S.liftExpr step (input @0 "value")
-      precomposed :: S.Coexpr @PositiveLog 2 (Local 0 (G Bool)) (G Bool)
-      precomposed = S.liftCoexpr step (output @0 "stack")
-      Sequent (Log (Writer values)) = input @0 "left" S.** input @1 "right"
-      Sequent (Log (Writer stacks)) = output @1 "left" S.** output @0 "right"
-      -- Port 1 is the rightmost input and leftmost output. Exchanging
-      -- the ids leaves the effects in their original order.
-      Sequent (Log (Writer swappedInputs)) = input @1 "left" S.** input @0 "right"
-      Sequent (Log (Writer swappedOutputs)) = output @0 "left" S.** output @1 "right"
-  expect "postcompose value" (["value", "step"], True) (runLogged (Kleisli (unSequent lifted)) True)
-  expect "precompose stack" (["step", "stack"], True) (runLogged (Kleisli (unSequent precomposed)) True)
-  expect "value order" (["left", "right"], (False, True)) (values (True, False))
-  expect "stack order" (["left", "right"], (False, True)) (stacks (True, False))
-  expect "exchange inputs" (["left", "right"], (True, False)) (swappedInputs (True, False))
-  expect "exchange outputs" (["left", "right"], (True, False)) (swappedOutputs (True, False))
-
 -- Restricting the identity on the Kleisli category recovers the promonad.
 type LoggedCommand = Restricted (Id :: CAT (KLEISLI (Writer [String])))
 
@@ -521,12 +367,12 @@ restricted =
   testGroup
     "Restricted"
     [ testProperty "the collage uses pure values and stacks" do
-        let value :: Sequent (Id :: CAT (KLEISLI (Writer [String]))) 3 (Local 0 (F Bool)) (Local 1 (F Int))
-            value = Sequent (Writer (\x -> ([], if x then 1 else 0)))
-            command :: Sequent (Id :: CAT (KLEISLI (Writer [String]))) 3 (Local 1 (F Int)) (Local 2 (G Int))
+        let value :: Judgement LoggedCommand 3 (Open (Local 0 (F Bool))) (Single (F Int))
+            value = Sequent (\x -> if x then 1 else 0)
+            command :: Judgement LoggedCommand 3 (Single (F Int)) (Open (Local 2 (G Int)))
             command = Sequent (Restricted (Id (Kleisli (Writer (\x -> (["command"], x + 1))))))
-            stack :: Judgement (Id :: CAT (KLEISLI (Writer [String]))) 3 (Open (Local 2 (G Int))) (Single (G Bool))
-            stack = Sequent (Writer (\x -> ([], x == 2)))
+            stack :: Judgement LoggedCommand 3 (Open (Local 2 (G Int))) (Single (G Bool))
+            stack = Sequent (== 2)
             program = plug (plug value command) stack
             result = unSequent program
         mapM_
@@ -579,10 +425,15 @@ test =
         expect "free" (False, 3) (r (True, 2))
     , restricted
     , actions
-    , tensorOrder
-    , additives
     , cuts
-    , binders
+    , kleisliPresentations
+    , testProperty "with shares the Reader environment between projections" do
+        let flag :: (Bool -> Bool) -> SMC.Expr @(KleisliFree (Reader (OP Bool))) 0 '[] (F (KL Bool))
+            flag f = Sequent (Kleisli (Reader (f . fst)))
+            both = SMC.with (flag id) (flag not)
+            Sequent (Kleisli (Reader l)) = SMC.exl both
+            Sequent (Kleisli (Reader r)) = SMC.exr both
+        expect "projections" (True, False) (l (True, ()), r (True, ()))
     , testProperty "Kleisli monoid operations introduce no effects" do
         let start = M.mempty @(KL [Bool] :: KLEISLI (Writer [String]))
             append = M.mappend @(KL [Bool] :: KLEISLI (Writer [String]))

@@ -4,7 +4,7 @@
 > [SMC guide](../../SMC.md) uses one `Expr` representation. The old `WireP`
 > cases are now positive `Expr @(Plain Id)` terms, `TermP p` actions and
 > `Expr @p` terms at an embedded `G` result.
-> The formula kind `SYN p s` determines the interpretation of `Expr d g a`.
+> The formula kind `Form p s` determines the interpretation of `Expr d g a`.
 > Here `p :: Model c v` fixes both promonads and their object kinds.
 > The earlier examples below use the notation of their respective experiments.
 > Dialogue examples use `toPole` for values and `runExpr @(Plain Pole)` for commands.
@@ -687,9 +687,9 @@ does not by itself supply linDist.
 ### Polarised syntax at the SMC boundary
 
 [SMC syntax](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs) now
-separates the two sorts before interpretation. Given A of kind `SYN p P`,
-both `Neg A` and `Up A` have kind `SYN p N`. Given B of kind
-`SYN p N`, both `CoNeg B` and `Dn B` have kind `SYN p P`.
+separates the two sorts before interpretation. Given A of kind `Form p P`,
+both `Consumer A` and `Up A` have kind `Form p N`. Given B of kind
+`Form p N`, both `Covalue B` and `Dn B` have kind `Form p P`.
 The kinds rule out `Up (Up A)`. Even `CoNeg (Neg A)`
 remains a distinct syntax tree until interpretation.
 
@@ -705,7 +705,7 @@ term level. [Cbpv.hs](Cbpv.hs) tests the evaluation order.
 
 Pass positive values directly. To store a negative computation at B,
 use `thunk`. Its formula becomes `Dn B`.
-Use `Receiver A` for a stored consumer and `CoNeg (Up A)` for the
+Use `Receiver A` for a stored consumer and `Covalue (Up A)` for the
 covalue of a computation returning A. Both denote the tensorial dual
 of A at the pole.
 
@@ -714,7 +714,7 @@ of A at the pole.
 SMC uses
 [one grammar](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs).
 `POS k` and `NEG k` use `Plain Id` at positive and negative polarity.
-`DialogueForm k s` is `SYN (Plain (Pole @k)) s`.
+`DialogueForm k s` is `Form (Plain (Pole @k)) s`.
 `Interp` selects `V` or `C` according to the polarity of the formula.
 Both categories stay fixed as a shift changes the
 side. This avoids forming the opposite of the opposite. The side
@@ -732,19 +732,19 @@ index is essential even when v and c coincide, as in the state example.
 | Free command adjunction | `Thunk (Return a)` | The formal unit at a |
 | Dialogue pole | `Dual (Dual a)` | Double negation introduction |
 
-Logical negation needs a way to turn an object around. In this experiment
-`Neg` and `CoNeg` are available when c is `OPPOSITE v`. They wrap and
-unwrap `OP`. In particular the Boolean state adjunction supplies both
-shifts without supplying this negation.
+Logical negation uses an equivalence between v and the opposite of c.
+At the dialogue pole, `Neg` adds two `OP` wrappers and `CoNeg` removes both.
+The port aliases `Consumer` and `Covalue` add and remove one respectively.
+The Boolean state adjunction supplies both shifts without supplying this negation.
 
 The structural connectives have the same meaning on either side.
 `I` and `:**` use the monoidal structure, `Zero` and `:||` use coproducts,
 `Top` and `:&&` use products, and `:->` uses the internal hom.
-`Bottom` and `:##` specialise `I` and `:**` to the negative side.
+In a dialogue model, negative `:**` is par and negative `I` is its unit.
 
 For the dialogue pole, a negative product is a coproduct in v and
 a negative coproduct is a product in v. In particular,
-`CoNeg (Neg a :|| Neg b)` and `a :&& b` have the same interpretation.
+`Covalue (Consumer a :|| Consumer b)` and `a :&& b` have the same interpretation.
 For Boolean state, negative products are ordinary pairs and negative
 coproducts are ordinary sums. The syntax can name these connectives even if an interpretation
 lacks the corresponding structure. The object equations alone do not
@@ -762,9 +762,9 @@ represents expressions, coexpressions and open commands with one newtype.
     type Coexpr @p d delta a = Judgement p d (Single a) (Open delta)
 
 The polarities of the two interfaces select the arrow. For a model
-`p :: Model cc vv`, a positive expression stores a value arrow of `vv`
-and a negative coexpression stores a stack arrow of `cc`. Both a negative
-expression and a positive coexpression store a command of `Restricted p`.
+`p :: Model c v`, a positive expression stores a value arrow of `v`
+and a negative coexpression stores a stack arrow of `c`. Both a negative
+expression and a positive coexpression store a command of `p`.
 
 The [SMC examples](../../src/Proarrow/Tools/SMC/Examples.hs) use
 [Internal.Term](../../src/Proarrow/Tools/SMC/Internal/Term.hs) to assemble
@@ -774,7 +774,7 @@ and a coexpression at the same formula before calling `plug` in
 
 ### What determines a context?
 
-    type Context p = [(Nat, SYN p P)]
+    type Context p = [(Nat, Form p P)]
     type Term d g (a :: POS k) = Expr d g a
     type TermP p d g a = Expr @(ViaForget p) d g (Up a)
 
@@ -859,13 +859,13 @@ once and using its result twice produces just one log entry.
 In [Transform.hs](Duploid/Transform.hs), `swapped` stays in the
 cross-category interpretation `SearchLog` throughout.
 
-Ordinary `lift` accepts a positive term at its interpreted object.
+`liftExpr` applies a pure arrow in the current model.
 For example, `invert` uses an ordinary SMC arrow on a bound bit
 while retaining its context and binding depth.
 
     invert = S.do
       x <- flipBit
-      S.value (S.liftWire @Bit @Bit not x)
+      S.liftExpr @(F _) not x
 
 Keeping a as an index lets GHC infer a formula before
 interpreting it. For instance, under the identity adjunction, A and
@@ -1127,7 +1127,7 @@ a new lookup function by running the observer at each possible focus.
 ### Ports for explicit sequents
 
 In [Sessions.hs](Sessions.hs), `C @Pole` interprets the seller's
-formula `Neg Details :## Up Result`. Its two components are
+formula `Neg Details :** Up Result`. Its two components are
 `OP (V Details)` and `OP (Dual (V Result))`.
 
 For the open cuts in the retired sequent prototype, let A denote a
@@ -1266,25 +1266,25 @@ construction. This works when building a program from binders. It
 does not give a procedure for merging independently numbered open
 sequents.
 
-All judgements use `CBPV`. The result formula determines the role.
+The result formula determines the role of an expression.
 
 | Judgement | Positive formula a | Negative formula b |
 | --- | --- | --- |
-| Value or covalue | `a` | `CoNeg b` |
+| Value or covalue | `a` | `Covalue b` |
 | Term | `Up a` | `b` |
-| Coterm | `Neg a` | `Up (CoNeg b)` |
+| Coterm | `Consumer a` | `Up (Covalue b)` |
 
 `give` introduces a computation returning a value. A consumer has type
-`Expr d g (Neg a)`. The binder `cont` abstracts its input.
+`Expr d g (Consumer a)`. The binder `cont` abstracts its input.
 Supply that input with `cut k x`. For a negative formula
 `b`, `mu` binds a stack and `k <| m` connects it to a computation.
 The relay captures the continuation inside a consumer, so it needs the
-continuation as a value of formula `CoNeg b`. It binds this value with
+continuation as a value of formula `Covalue b`. It binds this value with
 `doubleNegC (cont body)` and supplies it with `cutN`. Both `cut` and
-`cutN` yield a command at `Bottom`. The relay checks every Boolean
+`cutN` yield a command at negative `I`. The relay checks every Boolean
 continuation.
 
-Ordinary `(**)` and pair patterns handle tensors. For `a :## b`, the operator
+Ordinary `(**)` and pair patterns handle tensors. For negative `a :** b`, the operator
 `(##)` pairs the two covalues and a pair pattern separates them.
 Pairing the underlying wires does not run either computation.
 A caller can sequence computations explicitly with binds.
@@ -1301,7 +1301,7 @@ constructor for requests.
 
 Use `thunk` to store a consumer as a value at `Receiver a` and
 `force` to resume it. At `Pole` this value has the same interpretation
-as `CoNeg (Up a)`, the covalue of `Up a`. The formulas remain distinct.
+as `Covalue (Up a)`, the covalue of `Up a`. The formulas remain distinct.
 
 ### Jermaine and finite stream observations
 
@@ -2294,7 +2294,7 @@ has an underlying pairing
 Precompose with the inverse associator. The same pairing now accepts
 X ⊗ (A ⊗ Y), so its type is Pole X (Neg A ⅋ B). Indexing this change
 gives linDist. In particular the computation function from a value A
-to a computation B can be written as `Neg a :## b`. Its argument is
+to a computation B can be written as `Consumer a :** b`. Its argument is
 the first component of the output covalue. This works without Closed.
 
 In SMC, `lamC` uses `boundExpr` to isolate the argument while retaining
@@ -2305,10 +2305,10 @@ laws. Supplying an arbitrary value precomposes the body with that value.
 For example, with p taking two bits and returning a bit, these terms
 abstract and reapply the second argument.
 
-    fun = cbpv @Pole @A @(Neg A :## Up A) \x ->
+    fun = cbpv @Pole @A @(Consumer A :** Up A) \x ->
       lamC @A @(Up A) \a -> liftExpr @(Up A) p (x,a)
     app = cbpv @Pole @(A :** A) @(Up A) \(x,a) ->
-      applyC (liftExpr @(Neg A :## Up A) fun x) a
+      applyC (liftExpr @(Consumer A :** Up A) fun x) a
 
 The negative result already represents the residual outputs as a par.
 This handles a distinguished port at the boundary. Selecting an arbitrary

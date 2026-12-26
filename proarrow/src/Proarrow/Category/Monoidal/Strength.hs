@@ -23,10 +23,11 @@ import Proarrow.Category.Instance.Free
   , freeObjectPair
   , withLowerOb
   )
+import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor, type (**!))
 import Proarrow.Category.Monoidal.Action (Act, CoprodAction, MonoidalAction, ProdAction, actHom)
-import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), swapCoprod)
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Kind, Profunctor (..), Promonad (..), obj, ($), type (+->))
 import Proarrow.Object (SomeOf (..))
@@ -122,6 +123,16 @@ instance Strong RightTensor (->) where
 instance Freyd (->)
 
 instance (Monoidal k) => Freyd (Id :: CAT k)
+
+-- Reversing composition and tensor together preserves effect order.
+instance (Freyd p) => Strong Tensor (Rev (Op p)) where
+  act @(R (OP x)) (Rev (Op f)) = Rev (Op (first' @x f))
+instance (Freyd p) => Strong RightTensor (Rev (Op p)) where
+  act @(R (R (OP x))) (Rev (Op f)) = Rev (Op (second' @x f))
+instance (Freyd p) => PremonoidalProfunctor (Rev (Op p)) where
+  preone = Rev (Op preone)
+  premon (Rev (Op f)) (Rev (Op g)) = Rev (Op (premon g f))
+instance (Freyd p) => Freyd (Rev (Op p))
 
 instance ProLaws Freyd where
   proLaws =

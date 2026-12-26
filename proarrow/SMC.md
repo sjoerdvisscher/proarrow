@@ -32,7 +32,7 @@ The [same program](src/Proarrow/Tools/SMC/Examples.hs) has three
 | --- | --- |
 | Compose ordinary morphisms | `Term` and `toSMC` |
 | Return a value from a dialogue program | `toPole` |
-| Return a dialogue command | `runExpr @(Plain Pole)` |
+| Return a dialogue command | `runExpr @Pole` |
 | Use `rec` or `loop` in a traced category | `procId` |
 | Specify the positive result of a computation | `lift @(F b)` |
 | Apply a pure morphism to values | `liftExpr @(F _)` |
@@ -46,76 +46,105 @@ free variables. The formula `a` describes the result.
 
 ```haskell
 type Monadic d g a = Expr d g (Up a)
-type TermP p d g a = Monadic @(ViaForget p) d g a
+type TermP p d g a = Monadic @(KleisliForget p) d g a
 type Term d g (a :: POS k) = Expr d g a
 ```
 
-The kind `SYN p s` records the interpretation `p` and polarity `s`. Both the
+The kind `Form p s` records the interpretation `p` and polarity `s`. Both the
 context and the result formula determine `p`. In particular,
 
 ```haskell
-v :: CAT j
-c :: CAT k
-p :: Model c v    -- KLEISLI c +-> KLEISLI v
+p :: Model c v    -- c +-> v
+P :: SIDE p v     -- L, the left collage injection
+N :: SIDE p c     -- R, the right collage injection
 ```
 
-The two promonads determine the object kinds. When the surrounding formula
-fixes the polarity, write `Atom a`. To choose the polarity explicitly, use
-the positive alias `F a` for `a :: j` or the negative alias `G b` for `b :: k`.
+For `s :: SIDE p u`, `u` is the category on that side. For example,
+`a :-> b` denotes `Interp a ~~> Interp b` at either polarity.
+`Mirror s` follows the original category into the rotated model as `REV (OPPOSITE u)`.
+
+A port uses `Form p s`, an alias for `SYN Direct p s`. Inside a formula,
+`ToOp` moves to `SYN Opposite p s`, where the category is `OPPOSITE u`.
+`FromOp` brings the result back. The model and polarity stay fixed.
+For example, the product of two values is a coproduct in the opposite
+of the value category. It works even when the computation category
+has no coproducts.
+
+```haskell
+type Top :: Form p s
+type Top @p @s = FromOp Zero
+type a :&& b = FromOp (ToOp a :|| ToOp b)
+type a :<- b = FromOp (ToOp b :-> ToOp a)
+type a :<<- b = FromOp (ToOp b :->> ToOp a)
+```
+
+The opposite category preserves tensor order. Its right internal hom
+therefore gives right coclosure. Rotating a whole sequent with `OpModel`
+reverses tensor order too, so right closure becomes left coclosure.
+Import the derived connectives separately from `SYN (..)`.
+
+When a signature abstracts over both the model and the polarity, name
+the polarity on the formula. For example, GHC can infer the endpoint
+in `Expr @p d g (a :: Form p s)` even when it cannot generalise
+`Expr @p d g a`. One annotation suffices for repeated uses of `a`.
+
+When the polarity is known, write `Atom a`. Otherwise use `F a` for `a :: v` or `G b` for `b :: c`.
 The same plain objects appear in `V`, `C` and `Env`.
 Both contexts list ports by descending id. The newest input is on the right
 of the tensor, the newest output on the left. Input patterns allocate ids
 from left to right and output patterns from right to left, so both preserve
 the order of the tuple. This lets `muTilde` and `mu` expose the newest
 port without exchanging it with the captured ports.
-A pattern can therefore rearrange ports even when an effectful category
-has no monoidal tensor on arrows.
 
-Two constructors change polarity. GHC can infer the direction from either side.
+Polarity and variance are independent. Shifts preserve variance. Logical
+negation follows the equivalence between the value category and the
+opposite computation category.
 
-| Constructor | From `P` to `N` | From `N` to `P` |
-| --- | --- | --- |
-| `Shift` | `Up` | `Dn` |
-| `Negate` | `Neg` | `CoNeg` |
+```haskell
+Up     :: SYN dir p P      -> SYN dir p N
+Dn     :: SYN dir p N      -> SYN dir p P
+Neg    :: SYN Direct p P   -> SYN Opposite p N
+CoNeg  :: SYN Opposite p N -> SYN Direct p P
+ToOp   :: SYN Direct p s   -> SYN Opposite p s
+FromOp :: SYN Opposite p s -> SYN Direct p s
+```
 
-For a positive `a`, `Shift (Shift a)` is `Dn (Up a)`, also called
-`Thunk a`. For a negative `b`, `Shift (Shift b)` is `Up (Dn b)`.
-GHC reduces `Flip (Flip s)` to `s` when the polarity is known.
-If `s` is abstract, specialise to `P` or `N` before nesting shifts.
-Adding `Flip (Flip s) ~ s` to the same signature doesn't help GHC
-kind-check the nested formula.
+Sequent ports use direct variance. The two port aliases make the conversion explicit.
+
+```haskell
+type Consumer a = FromOp (Neg a)
+type Covalue b  = CoNeg (ToOp b)
+```
+
+For a positive `a`, shifting twice gives `Dn (Up a)`, also called
+`Thunk a`. For a negative `b`, it gives `Up (Dn b)`. All four
+constructors can be passed unapplied. For example, binding uses
+`Returns Up` for expressions and `Returns Dn` for coexpressions internally.
+
+Both sides use `I` and `:**`. In dialogue models the negative tensor
+is par. A formula like `Consumer a :** Up b` already fixes the side. When
+the unit appears alone, use `I :: Form p N` to specify the negative unit.
 
 Connectives that stay on one side work even when the side is abstract.
 For example, `Interp (a :** b)` reduces to `Interp a ** Interp b`
-for any `a` and `b` of kind `SYN p s`. This lets the same pairing code
+for any `a` and `b` of kind `Form p s`. This lets the same pairing code
 handle both polarities. Use `V` and `C` when you want to specify the
 positive or negative side explicitly.
 
 | Interpretation | Value arrows | Stack arrows |
 | --- | --- | --- |
-| `Plain q` | Ordinary morphisms | Ordinary morphisms |
-| `ViaForget q` | Ordinary morphisms | Arrows of `q` |
-| `ViaFree q` | Arrows of `q` | Ordinary morphisms |
-
-Each model stores one command `f :: q a b`. Use `plain` and `unPlain` for
-`Plain q`, or the patterns `ViaForget f` and `ViaFree f` for the two
-Kleisli models.
-
-`Kleisli q` is the hom of a single category. Its arrows compose using
-the promonad `q`. In `Plain q`, the value and stack categories can
-be different. The command profunctor `q` only needs its two actions
-to compose a command with an input or output arrow.
-
-Ordinary arrows at these endpoints are wrapped in `Id` from
-`Proarrow.Profunctor.Instance.Identity`. For a positive result at `Plain q`
-or `ViaForget q`, use `unId` to extract the base arrow from `runExpr` or `runExpr1`.
-Use `toSMC` and `toSMC1` at `Plain Id`, or `toPole` and `toPole1` at `Plain Pole`.
+| `q` | Ordinary morphisms | Ordinary morphisms |
+| `KleisliForget q` | Ordinary morphisms | Arrows of `q` |
+| `KleisliFree q` | Arrows of `q` | Ordinary morphisms |
 
 A positive term stores a value arrow. A negative term at `G b` stores
-`Restricted p (Env g) b`, which wraps one `p (KL (Env g)) (KL b)`.
-For an ordinary profunctor `q`, choose `Plain q`. Use `plain f` to embed
-a command of `q` and `unPlain` to extract it. For example, you can use
-`liftExpr @(G _) (plain f) x` without either shift.
+`p (Env g) b`. Apply a command directly using `liftExpr @(G _) f x`.
+Neither shift is required. The runners return ordinary arrows or commands.
+
+Import `proc` and `TermP` from `Proarrow.Tools.Kleisli`. For a promonad `q`,
+`KleisliForget q` puts the Kleisli category on the stack side and
+`KleisliFree q` puts it on the value side. Write `Kleisli f` for the
+morphism corresponding to `f :: q a b` between `KL a` and `KL b`.
 
 In [Jermaine](test/Examples/Duploid/Jermaine.hs), `liftExpr @(G _) fromS (give seed)`
 maps a returned seed to a stream. The destructor `nowS` goes from a
@@ -156,12 +185,12 @@ In the Kleisli interpretation, the same negative result can finish `proc`
 or supply a value to `<-`. Every Kleisli object wraps a value object.
 The formula determines how much structure is available for pattern matching.
 
-| Output in `ViaForget` | Bound value | Input in `ViaFree` | Bound stack |
+| Output in `KleisliForget` | Bound value | Input in `KleisliFree` | Bound stack |
 | --- | --- | --- | --- |
 | `Up a` | `a` | `Dn b` | `b` |
-| `G Bool` | `F Bool` | `F Bool` | `G Bool` |
-| `G Bool :** Up a` | `F Bool :** a` | `F Bool :** Dn b` | `G Bool :** b` |
-| Other negative formula denoting `x` | `F x` | Other positive formula denoting `x` | `G x` |
+| `G (KL Bool)` | `F Bool` | `F (KL Bool)` | `G Bool` |
+| `G (KL Bool) :** Up a` | `F Bool :** a` | `F (KL Bool) :** Dn b` | `G Bool :** b` |
+| Other negative formula denoting `KL x` | `F x` | Other positive formula denoting `KL x` | `G x` |
 
 Both directions preserve nested tensor patterns. For a general model
 the inferred pattern is valid only when shifting it back gives the same
@@ -187,7 +216,7 @@ in `delta (liftExpr f i) j`. The cartesian interface in
 
 The continuation may produce any negative formula. For example,
 [`alternatives`](src/Proarrow/Tools/SMC/Examples.hs) binds a
-`Monadic @(Plain p) 0 '[] Bit` and offers two results with `:&&`. Each branch
+`Monadic @p 0 '[] Bit` and offers two results with `:&&`. Each branch
 returns a value. The whole body has a negative product as its result,
 so its type uses the more general `Expr`.
 
@@ -197,13 +226,13 @@ arrow from the interpretation of `a` to that of `b`. For example, a swap
 on stacks names the destinations and supplies them in reverse order.
 
 ```haskell
-swapStacks = unId $ runCoexpr @(Plain (->)) @(G Bool :## G Bool) @(G Bool :## G Bool)
+swapStacks = runCoexpr @(->) @(G Bool :** G Bool) @(G Bool :** G Bool)
   \(k, l) -> (l, k)
 ```
 
-When `Restricted p` is representable, use `SMC.runClosed @p @b m` to interpret a closed
+When `p` is representable, use `SMC.runClosed @p @b m` to interpret a closed
 computation `m` at `b`. This gives a base arrow from the tensor unit to
-`Restricted p % C b`. At an ordinary value endpoint this is `V (Dn b)`.
+`p % C b`. At an ordinary value endpoint this is `V (Dn b)`.
 In Hask, supply `()` to get the result. For example,
 `SMC.runClosed flipBit () False` returns `(True, False)`.
 
@@ -227,7 +256,7 @@ import Proarrow.Category.Instance.Cps qualified as K
 type A = F (K.C Int :: K.CPS Int)
 type B = F (K.C Bool :: K.CPS Int)
 
-swapAfterTick = runExpr @(Plain Pole) @(Thunk (A :** B) :** Thunk I) @(Up (B :** A)) \(pair, tick) -> SMC.do
+swapAfterTick = runExpr @Pole @(Thunk (A :** B) :** Thunk I) @(Up (B :** A)) \(pair, tick) -> SMC.do
   (x, y) <- force pair
   () <- force tick
   give (y, x)
@@ -269,34 +298,47 @@ If `p` has an effectful stack category, those effects now live on the
 value side. The [state example](test/Props/SMC/Dual.hs) checks that the
 two cuts exchange roles and still run the state updates in the same order.
 
-Each port keeps its id. `Mirrored` applies `OpSyn` to its formula. For example,
-a stack accepting a coproduct becomes a value offering a product. The
-rotated formula exposes the product directly, so `exl` can select its first
-branch. Tensor reverses its arguments while the additive branches stay in order.
+Each port keeps its id. Rotation reverses the variance of a formula and
+the order of its tensor factors. Additive branches keep their order.
 
 ```haskell
-OpSyn (a :|| b) = OpSyn a :&& OpSyn b
+OpSyn :: SYN dir p s -> SYN (Flip dir) (OpModel p) (Mirror s)
+OpSyn (Up a)     = Dn (OpSyn a)
+OpSyn (Dn b)     = Up (OpSyn b)
+OpSyn (Neg a)    = CoNeg (OpSyn a)
+OpSyn (CoNeg b)  = Neg (OpSyn b)
+OpSyn (ToOp a)   = FromOp (OpSyn a)
+OpSyn (FromOp b) = ToOp (OpSyn b)
+OpSyn Zero      = Zero
+OpSyn (a :|| b) = OpSyn a :|| OpSyn b
 OpSyn (a :** b) = OpSyn b :** OpSyn a
-OpSyn (a :-> b) = OpSyn b :<<- OpSyn a
-OpSyn (a :->> b) = OpSyn b :<- OpSyn a
-OpSyn (a :<- b) = OpSyn b :->> OpSyn a
-OpSyn (a :<<- b) = OpSyn b :-> OpSyn a
-OpSyn (Up a)    = Dn (OpSyn a)
-OpSyn (Neg a)   = CoNeg (OpSyn a)
+OpSyn (a :-> b) = OpSyn a :->> OpSyn b
+OpSyn (a :->> b) = OpSyn a :-> OpSyn b
 ```
+
+A port needs a direct formula. `Mirrored` views each formula in its local
+opposite before rotating it. This keeps the port direct because `OpSyn`
+flips variance.
+
+```haskell
+OpSyn (ToOp a)          = FromOp (OpSyn a)
+OpSyn (ToOp Zero)       = Top
+OpSyn (ToOp (Up a))     = FromOp (Dn (OpSyn a))
+OpSyn (ToOp (a :|| b))  = FromOp (OpSyn a :|| OpSyn b)
+```
+
+The syntax records the variance conversion. A binder like `mu` can use
+the rotated formula directly. An operation that matches a particular
+constructor may need the internal `reindexTerm` helper to expose it. The
+[duality tests](test/Props/SMC/Dual.hs) do this for `Dn` before `force`
+and for `:&&` before `exl`. In each case GHC checks that the stored
+arrow type stays the same.
 
 Rotation changes the model. Logical negation operates within a model.
 
 ## When does a function run its effects?
 
-`lam` captures the inputs in scope. Applying the resulting function with
-`(!)` runs the body. For example, with `ViaFree (Writer [String])`, a
-positive `F Bool :-> F Bool` denotes `Bool -> ([String], Bool)`. Creating
-the function writes nothing. Calling it can write to the log. An ordinary
-Haskell function can still be embedded as `F (Bool -> Bool)`.
-
-The choice of endpoint matters. In `ViaForget q` the value endpoint is
-`Id`, so a positive `F Bool :-> F Bool` denotes `Bool -> Bool`.
+`lam` captures its context in the value category. Applying the resulting function with `(!)` evaluates its body. In the reader model the value category is Hask.
 To abstract over a computation there, use `lam` with `thunk` in the body
 and `force` on the application. The resulting function has formula
 `F Bool :-> Thunk (F Bool)`.
@@ -315,7 +357,7 @@ retains a fixed set of steps. Proarrow splits the work of `Arrow` between
 uses `second` for that strength.
 
 SMC also lets us choose separate categories for values and computations.
-For the ordinary interpretation `Plain p` with `p :: c +-> v`, a computation with inputs `x` and result `b` denotes
+For the ordinary interpretation `p` with `p :: c +-> v`, a computation with inputs `x` and result `b` denotes
 `p x b`. The two categories can differ. The two ways to express this
 arrow inside one of them give different programming operations.
 
@@ -332,11 +374,11 @@ The examples below share these imports and use the project’s language extensio
 ```haskell
 {-# LANGUAGE QualifiedDo #-}
 import Proarrow.Tools.SMC qualified as S
-import Proarrow.Tools.SMC (SYN (..), type F, type G, Dn, Up, Neg, CoNeg)
+import Proarrow.Tools.SMC (SYN (..), type F, type G)
 import Proarrow.Category.Monoidal (Tensor)
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor, Strong (..), firstViaSwap)
 import Proarrow.Core (Profunctor (..), Promonad (..))
-import Proarrow.Profunctor.Instance.Identity (unId)
 import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Prelude hiding ((.), id)
 ```
@@ -351,9 +393,9 @@ all the offers, including the case where one supplier has none.
 type Offers = G Int
 
 prices :: (String -> [Int]) -> (String -> [Int]) -> String -> Maybe Int
-prices a b = unId $ S.runExpr @(S.Plain (Star [])) @(F String) @(F (Maybe Int)) \sku -> S.do
-  xs <- S.thunk (S.liftExpr @Offers (S.plain (Star a)) sku)
-  ys <- S.thunk (S.liftExpr @Offers (S.plain (Star b)) sku)
+prices a b = S.runExpr @((Star [])) @(F String) @(F (Maybe Int)) \sku -> S.do
+  xs <- S.thunk (S.liftExpr @Offers ((Star a)) sku)
+  ys <- S.thunk (S.liftExpr @Offers ((Star b)) sku)
   S.liftExpr @(F (Maybe Int)) cheapest (xs, ys)
   where
     cheapest (xs, ys) = case xs ++ ys of
@@ -372,8 +414,8 @@ variable `x` of formula `Dn (G a)`, we can write
 
 ```haskell
 SMC.do
-  y <- thunk (liftExpr @(G b) (plain f) x)
-  liftExpr @(G c) (plain g) y
+  y <- thunk (liftExpr @(G b) f x)
+  liftExpr @(G c) g y
 ```
 
 Here `thunk` turns `f` into `index f`, and the positive bind substitutes
@@ -387,9 +429,9 @@ read the same Boolean environment. We can build their composition from
 the final output `k` using cobinding.
 
 ```haskell
-runCoexpr @(ViaFree (Reader (OP Bool))) @(Dn (G Int)) @(G Int) \k -> SMC.do
-  j <- k >- scale
-  j >- bump
+runCoexpr @(KleisliFree (Reader (OP Bool))) @(Dn (G Int)) @(G Int) \k -> SMC.do
+  j <- k >- Kleisli scale
+  j >- Kleisli bump
 ```
 
 The first line builds a stack `j` that scales its input and sends the
@@ -424,6 +466,12 @@ instance Promonad Plan where
 instance Strong Tensor Plan where
   act (Plan ns f) = Plan ns (\(x, a) -> (x, f a))
 
+instance Strong RightTensor Plan where
+  act @(R x) = firstViaSwap @x
+
+instance PremonoidalProfunctor Plan
+instance Freyd Plan
+
 invoice :: Plan Int (Int, Int)
 invoice = S.proc @(F Int) @(F Int :** F Int) \amount -> S.do
   net <- Plan ["discount"] (\x -> x - 10) S.-< amount
@@ -447,7 +495,7 @@ computation. In SMC we can ask more specific questions.
   computations left to right using strength. Other CBPV interpretations
   use the tensor supplied by `MonoidalProfunctor`.
 * Can a continuation keep other inputs in scope? The open computation
-  bind uses `Strong Tensor (Restricted (Induced p))` alongside corepresentability.
+  bind uses `Strong Tensor (Induced p)` to carry them.
   In `invoice`, this keeps `net` available after computing `tax`.
 * Can we choose the next arrow at run time? The steps of `invoice` are
   fixed even though the second step consumes the first result.
@@ -458,7 +506,7 @@ computation. In SMC we can ask more specific questions.
 
 Logical negation is a further choice. For a model `p`, the
 [chirality interface](src/Proarrow/Category/Monoidal/Chirality.hs) acts on
-`Restricted p`, the commands between plain objects. The shifts `Up` and
+`p`, the commands between plain objects. The shifts `Up` and
 `Dn` still use the original model. This lets `CoNeg (Neg a)` cancel even
 when `Dn (Up a)` carries effects.
 
@@ -471,7 +519,7 @@ environment before the command runs.
 ## How do `toSMC` and `proc` choose an interpretation?
 
 `toSMC @a @b` checks the body against the positive formula `b` and produces
-a base arrow `V a ~> V b`. It uses `Plain Id`, so both sides live in `k` and
+a base arrow `V a ~> V b`. It uses `Id`, so both sides live in `k` and
 both shifts act as identities. Swapping two wires needs symmetry.
 
 ```haskell
@@ -489,10 +537,10 @@ More generally, `runExpr1 @p` abbreviates
 a wire with `(-$)` preserves its interpretation. For a closed wire write `f -$ unit`.
 With `f -$ ()`, the result must determine the model.
 
-`proc @a @b` runs `runExpr @(ViaForget p)` and unwraps the resulting
+`proc @a @b` runs `runExpr @(KleisliForget p)` and unwraps the resulting
 arrow of `p`. Both endpoints are positive. The body can return a value,
 which gets an implicit `give`, or any computation whose result object
-is `V b`. In the reader example above the output
+is `KL (V b)`. In the reader example above the output
 is the object of a dialogue computation. Writing `Up` in the Kleisli
 interpretation would instead describe a reader action.
 
@@ -503,14 +551,12 @@ Choose the operator by the result you want.
 | Pure | `f -$ x` produces `F b` | `k $- f` expects `G a` |
 | Shifted | `f -< x` produces `Up (F b)` | `k >- f` expects `Dn (G a)` |
 
-Inside `proc`, `f -< x` accepts either an arrow of the chosen promonad or
-a base arrow. In the latter case SMC embeds it with `arr`. For example,
-`(+ 1) -$ x` is a value and `(+ 1) -< x` is an action that returns that value.
-The distinction holds even in `procId`, which runs `proc` at `Id` and unwraps
-the resulting base arrow. This lets `rec` and `loop` use the base category's trace.
+Inside `proc`, use `Kleisli f -< x` to apply a promonad arrow.
+In `procId` the corresponding arrow is an ordinary morphism. For example,
+`(+ 1) -$ x` is a value and `(+ 1) -< x` is a computation returning that value.
 
 A helper on embedded inputs can be polymorphic in the interpretation
-by taking an `Expr @(p :: Model cc Id) d g (F a)`. Both `proc` and `runExpr @(Plain Pole)` can use it.
+by taking an `Expr @(p :: Model c v) d g (F a)`.
 For example, the same suspended reader can be run in either interface.
 
 ```haskell
@@ -524,14 +570,14 @@ The two common forms of suspended computation are
 
 ```haskell
 type Thunk a    = Dn (Up a)
-type Receiver a = Dn (Neg a)
+type Receiver a = Dn (Consumer a)
 ```
 
 Forcing a `Thunk a` gives a computation that produces an `a`. Forcing
 a `Receiver a` gives a consumer that accepts an `a`. The [broker](test/Examples/Sessions.hs)
 binds both in one pattern at `Thunk Buy :** Receiver Buy`.
 
-With `Chirality (Restricted p)`, a consumer binds a value and runs a command. For
+With `Chirality p`, a consumer binds a value and runs a command. For
 example, this consumer takes a pair containing a value and a stored
 consumer, then sends the value to it.
 
@@ -539,18 +585,18 @@ consumer, then sends the value to it.
 cont @(a :** Receiver a) \(x, k) -> cut (force k) x
 ```
 
-The body is a command of type `Expr d g Bottom`. It carries the same arrow
-as a sequent with no outputs. A consumer `k` has type `Expr d g (Neg a)`.
+The body is a command of type `Expr d g (I :: Form p N)`. It carries the same arrow
+as a sequent with no outputs. A consumer `k` has type `Expr d g (Consumer a)`.
 Chirality lets us expose its argument as a focused input in
 `In p d g '[] a`, keeping the captured inputs `g`.
 Write `cut k x` to supply that argument. To pass the consumer in a pair, store it with
 `thunk` first. The resulting value has formula `Receiver a`.
 
-A continuation can also be a value at `CoNeg b`. This lets an inner
-consumer capture it. Write `doubleNegC (cont @(CoNeg b) body)` to bind
+A continuation can also be a value at `Covalue b`. This lets an inner
+consumer capture it. Write `doubleNegC (cont @(Covalue b) body)` to bind
 that value and `cutN m k` to supply it to a computation. See the
 [relay example](test/Examples/Duploid/Dialogue.hs).
-At `Pole`, `CoNeg (Up a)` and
+At `Pole`, `Covalue (Up a)` and
 `Receiver a` denote the same object. Their formulas record how to use them.
 
 For a stack `k`, write `f -< x |> k` or `k <| f -< x`. Arrow application
@@ -561,55 +607,38 @@ same arrows in the same order. For a stored dialogue consumer, use
 ## What changes with the interpretation?
 
 A wire has type `Expr d g (a :: POS k)`. The kind `POS k` fixes the
-interpretation to `Plain Id`. For a dialogue formula `b :: DialogueForm k N`, use
-`Expr @(Plain Pole) d g b` for the computation. Store it explicitly with
+interpretation to `Id`. For a dialogue formula `b :: DialogueForm k N`, use
+`Expr @Pole d g b` for the computation. Store it explicitly with
 `thunk` at `Dn b`. To apply a pure arrow to the stored computation,
 write `liftExpr @result f (thunk t)`. Use `force` to resume it.
 
 A generic `Expr @p` helper can leave the interpretation open. For instance, `Thunk (F Bool)` denotes `Bool`
 under the identity interpretation and `Bool -> (Bool, Bool)` under Boolean
-state. Use `value` to move a wire at `F` to another interpretation when
-the interpreted contexts agree.
+state. To reuse a pure helper across models, keep its argument polymorphic
+in `p`, for example `Expr @p d g (F Bool)`.
 
 Ordinary bind takes a computation that returns `a` and a continuation
-that uses `a` alongside some captured inputs `z`. Write `R = Restricted p`.
+that uses `a` alongside some captured inputs `z`.
 With the contexts already in order, the types are
 
 ```haskell
-m      :: R x (CutUp R a)
-k      :: R (z ** a) w
-result :: R (z ** x) w
+m      :: p x (p %% a)
+k      :: p (z ** a) w
+result :: p (z ** x) w
 ```
 
-This is the shape of `cutP` with no residual output. Insert the right
-unit next to the returned value and remove it from the result.
-
-```haskell
-rmap rightUnitor (cutP @(Restricted p) @a @x @Unit @z @w (rmap rightUnitorInv m) k)
-```
-
-Bind needs only the ability to carry `z`. It views `m` as an arrow of
-`Restricted (Induced p)`, uses `second' @z` to carry the captured inputs
-on the left, then sequences the underlying commands with `thenClosed`.
-This is `thenOpen`. Inducing first keeps the shift at `p`. Restricting
-first would also shift through an endpoint.
-
-Cobind carries captured outputs on the right using `first'` on
-`Restricted (Coinduced p)`. Its sequencing step is the same `thenClosed`
-in `Op p`, where `coindex` uses the original `index`. The two strengths
-already put the ports in the required order, so no swap is needed.
-
-A positive cut supplies this strength by using the identity continuation
-at `z ** a` in the formula above. At `Plain q`, the strength of
-`Induced q` also works directly. When both are available they must agree.
-This matters for `proc`, where `Strong Tensor p` suffices to sequence
-actions even when the promonad has no right strength or tensor of actions.
-The [duality tests](test/Props/SMC/Dual.hs) compare the two routes.
+An ordinary bind carries inputs using `Strong Tensor (Induced q)`.
+A cobind carries outputs using `Strong RightTensor (Coinduced q)`.
+For `KleisliForget p` and `KleisliFree p` these strengths come from `p`.
+An open cut carries ports on both sides and requires
+`PositiveAction q` or `NegativeAction q`.
+If the computation endpoint itself lacks a structural tensor,
+`proc` can still sequence arrows of `Induced q` when it is Freyd.
 
 For example, [`wireTrace`](test/Examples/Cbpv.hs) uses `Induced BitState`.
 
 ```haskell
-wireTrace = SMC.proc @Bit @(Bit :** Bit :** Bit :** Bit) \input -> SMC.do
+wireTrace = proc @Bit @(Bit :** Bit :** Bit :** Bit) \input -> SMC.do
   old <- inducedBit flipBit
   new <- inducedBit readBit
   (input, old, old, new)
@@ -618,6 +647,26 @@ wireTrace = SMC.proc @Bit @(Bit :** Bit :** Bit :** Bit) \input -> SMC.do
 The flip runs once. The read observes the updated bit and the input
 survives both binds. The test compares this with the direct state
 adjunction and its Kleisli interpretation for every input and state.
+
+### Binding a tuple of stacks
+
+The same tuple syntax works on either side of a bind. Given two stacks
+`left` and `right`, these blocks bind the same tensor and exchange its inputs.
+
+```haskell
+SMC.do
+  (x, y) <- (left, right)
+  (y, x)
+
+SMC.do
+  (x, y) <- left ** right
+  (y, x)
+```
+
+An expression in the tuple selects value constants of type `Unit ~> a`.
+A coexpression selects stack constants of type `a ~> Unit`. If every
+component is a constant, an expected `Expr` or `Coexpr` result supplies
+the direction.
 
 ### Two computations or one computation returning a pair?
 
@@ -634,15 +683,15 @@ The tensor of `BitState` supplies the same initial state to both flips.
 Each returns its own final state and the old bit. With binds, the second
 flip receives the first flip's final state.
 
-For `ViaForget p`, both formulas denote the same object
+For `KleisliForget p`, both formulas denote the same object
 because `C (Up a)` reduces to `V a`. A Kleisli bind can therefore
 unpack a tensor of `Up` terms as one returned tuple. SMC uses `premon`
 to run the left computation first. In the [Writer example](test/Examples/Duploid/Transform.hs)
 the log is `["left", "right"]` even after swapping the results.
 
 ```haskell
-pairAction :: Expr @(ViaForget (Writer [String])) d '[] (Up Bit :** Up I :** Up Bit)
-pairAction = assemble (tick "left" False -< (), give (), tick "right" True -< ())
+pairAction :: Expr @(KleisliForget (Writer [String])) d '[] (Up Bit :** Up I :** Up Bit)
+pairAction = assemble (Kleisli (tick "left" False) -< (), give (), Kleisli (tick "right" True) -< ())
 
 swapAction :: Writer [String] () (Bool, Bool)
 swapAction = proc @I @(F (Bool, Bool)) \() -> SMC.do
@@ -651,15 +700,15 @@ swapAction = proc @I @(F (Bool, Bool)) \() -> SMC.do
 ```
 
 [The reader example](test/Examples/Duploid/Contexts.hs)
-expresses the same operation with `proc` and with `Expr @(ViaForget p)`.
-With `S.runExpr @(S.ViaForget ReadBit)`, the result formula determines the arrow.
+expresses the same operation with `proc` and with `Expr @(KleisliForget p)`.
+With `S.runExpr @(KleisliForget ReadBit)`, the result formula determines the arrow.
 
 ```haskell
 swapBits :: (Bool, Bool) -> (Bool, Bool)
-swapBits = unId $ S.runExpr @(S.ViaForget ReadBit) @(Bit :** Bit) \(x, y) -> (y, x)
+swapBits = S.runExpr @(KleisliForget ReadBit) @(Bit :** Bit) \(x, y) -> (y, x)
 
-resume :: S.Restricted (S.ViaForget ReadBit) (Bool -> Bool) Bool
-resume = S.runExpr @(S.ViaForget ReadBit) @(S.Thunk Bit) S.force
+resume :: KleisliForget ReadBit (Bool -> Bool) (KL Bool)
+resume = S.runExpr @(KleisliForget ReadBit) @(S.Thunk Bit) S.force
 ```
 
 A tuple of values builds a tensor. Returning `(y, x)` swaps the values and
@@ -671,18 +720,17 @@ computation category. The second input goes to `f` and contributes no
 output port. The first input still goes to `k`.
 
 A bare bind `x <- f` abbreviates `x <- f -< ()` when `f` is already an
-arrow of the computation endpoint `cc`. Its input is the shifted unit
-`C (Up I)`. In `proc` this is the ordinary unit. In `Plain BitState`
+arrow of the computation endpoint `c`. Its input is the shifted unit
+`C (Up I)`. In `proc` this is `KL Unit`. In `BitState`
 it is `(Bool, ())`, so the action can read and update the bit.
-For a base arrow, use `x <- f -< ()` to insert `arr` or `x <- f -$ unit`
+Use `x <- Kleisli f` for a promonad action in `proc` or `x <- f -$ unit`
 for a pure constant in `toSMC`.
 
 Application and binding have different requirements. For example, in
-`ViaFree (Reader (OP Bool))`, an arrow `(Bool, ()) -> (Bool, Bool)` can
+`KleisliFree (Reader (OP Bool))`, an arrow `(Bool, ()) -> (Bool, Bool)` can
 produce a computation with `f -< ()`. The ordinary computation bind
-requires left strength on the restricted induced promonad. This model
-provides the dual, right strength on the restricted coinduced promonad,
-so `x <- f -< ()` is unavailable here.
+needs strength on the induced promonad. This model provides
+strength on the coinduced promonad for cobinding, so `x <- f -< ()` is unavailable here.
 
 A tuple cannot mix values and computations. Bind a computation before
 pairing its result with a value. For example, the [audio echo](tools/smc-audio/SmcAudio.hs)
@@ -694,15 +742,67 @@ rec output <- SMC.do
       mix -< (input, wet)
 ```
 
-Feedback works in `runExpr` too. The feedback wire lives in the value
-category. `loop` closes the right wire with `Costrong RightTensor (Restricted (Induced p))`.
-A `rec` block groups feedback on the left, so it uses `Costrong Tensor`
-and the corresponding strength to pass the remaining outputs
-to the continuation alongside any captured inputs. For `ViaForget p`,
-both operations come from `p`. For `Plain (->)`, they give ordinary lazy
+The model's two shifts give these arrows, omitting object evidence.
+
+```haskell
+Induced p x y     -- p x (p %% y)
+Coinduced p x y   -- p (p % x) y
+```
+
+With both residuals empty, positive cut agrees with composition in
+`Induced p` and negative cut with composition in `Coinduced p`.
+Their identities are `corepUniv` and `repUniv`. Leaving one residual
+open gives strength on the left for `Induced p` and on the right for
+`Coinduced p`. Feedback additionally needs costrength.
+
+To see why the laws hold, write `f ; g` for composition in execution
+order and omit structural isomorphisms. For a positive arrow `f`
+returning `a`, define `carry z f` by cutting it against the variable
+at `z ** a`. For any positive continuation `k` with that input,
+
+```haskell
+carry z f ; k = bindP @p @a @z f k
+```
+
+Reassociate the two cuts and the intermediate variable disappears by
+the unit law. With the residual input empty, this gives ordinary
+composition, whose units and associativity are precisely those of cut.
+Taking `k` to carry another wire gives the tensor law for strength.
+Taking it to carry a second computation gives preservation of composition.
+Naturality of cut in the residual input lets a map on the carried wire
+slide from one end to the other. The negative argument exchanges inputs
+with outputs and carries the residual on the right.
+
+The feedback wire of `loop` lives in the value
+category. It closes the right wire with `Costrong RightTensor (Induced p)`.
+A value `rec` block groups feedback on the left, so it uses `Costrong Tensor`
+and the same strength as ordinary binding to pass the remaining outputs
+to the continuation alongside any captured inputs. For `KleisliForget p`,
+both operations come from `p`. For `(->)`, they give ordinary lazy
 feedback, as in the [feedback tests](test/Props/SMC.hs).
 
-Dually, `coLoop @u @a` binds a feedback output of formula `u` and
+In a coexpression, `rec` binds destinations. The block below names
+the input of a circuit and connects its second output back to its second
+input. The external destination `k` receives the first output.
+
+```haskell
+step :: (Bool, Int) -> (Int, Int)
+step (flag, u) = (2 * u, if flag then 6 else 3)
+
+route = SMC.runCoexpr @(KleisliFree (->)) @(Dn (G Bool)) @(G Int) \k -> SMC.do
+  rec (input, j) <- (k, j) SMC.>- Kleisli step
+  input
+```
+
+With `True`, the circuit sends 6 to `j` and 12 to `k`. Rotation through
+`OpModel` reuses the value implementation and puts feedback on the
+right. This requires `Strong RightTensor (Coinduced p)` and
+`Costrong RightTensor (Coinduced p)` along with representability and
+a monoidal computation category. If both the block and its continuation
+use a destination, its commutative monoid combines the contributions.
+See the [shared payment example](test/Examples/Duploid/Direct.hs).
+
+For explicit feedback on the left, `coLoop @u @a` binds a feedback output of formula `u` and
 leaves an input of formula `Dn a`. The body expects the feedback wire
 first and the external input second. Other outputs remain in scope.
 
@@ -710,25 +810,24 @@ first and the external input second. Other outputs remain in scope.
 step :: (Int, Bool) -> (Int, Int)
 step (u, flag) = (if flag then 6 else 3, 2 * u)
 
-feedback = runCoexpr @(ViaFree (->)) @(Dn (G Bool)) @(G Int) \k ->
-  coLoop @(G Int) @(G Bool) \j -> (j, k) >- step
+feedback = runCoexpr @(KleisliFree (->)) @(Dn (G Bool)) @(G Int) \k ->
+  coLoop @(G Int) @(G Bool) \j -> (j, k) >- Kleisli step
 ```
 
 The first output of `step` goes to `j`, which feeds it back as `u`.
 The second goes to `k`, giving 12 for `True` and 6 for `False`.
-`coLoop` closes the left wire with `Costrong Tensor (Restricted (Coinduced p))`.
+`coLoop` closes the left wire with `Costrong Tensor (Coinduced p)`.
 Neither explicit loop requires symmetry. The body can still require it if it permutes ports.
 A stack body gets an implicit `receive`, as in the [feedback examples](test/Examples/Cbpv.hs).
 
 For a pure arrow, `f -$ x` abbreviates `liftExpr @(F _) f x`. For an action, `f -< x`
-abbreviates `lift @(F _) f x`. For a command in `Plain p`, use `plain`
-and give `liftExpr` the result formula. For example, the
+abbreviates `lift @(F _) f x`. For a command, give `liftExpr` the result formula. For example, the
 [broker](test/Examples/Sessions.hs) receives a command
 `sell :: p (Name ** Credit) (p %% Receipt)`. With `Result = F Receipt`,
 the broker binds the receipt with
 
 ```haskell
-receipt <- liftExpr @(Up Result) (plain sell) (name, credit)
+receipt <- liftExpr @(Up Result) sell (name, credit)
 ```
 
 The input and result of `lift` or `liftExpr` share a model. When the input consists
@@ -756,7 +855,7 @@ liftDn @Bit (Id (flip choose)) k
 ```
 
 The first expression produces an answer. The second builds a coexpression
-that sends the answer to `k`. In `ViaFree p`, write `k >- f` to precompose
+that sends the answer to `k`. In `KleisliFree p`, write `k >- Kleisli f` to precompose
 a stack with an arrow of `p`. This abbreviates `liftDn @(Dn (G _)) f k`.
 
 Because `(**)` need not determine its factors, [traceT](src/Proarrow/Tools/SMC/Examples.hs)

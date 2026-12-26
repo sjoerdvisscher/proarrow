@@ -65,7 +65,6 @@ import Proarrow.Monoid (Monoid (..))
 import Proarrow.Object (KnownListOf)
 import Proarrow.Optic.Lens (Lens', lens, withLens)
 import Proarrow.Profunctor.Instance.Identity (Id)
-import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
@@ -98,18 +97,18 @@ type Para x = Reader (OP x)
 plus
   :: forall n d g1 g2
    . (KnownNat n, SMC.Merge g1 g2)
-  => Expr @(Plain Id) d g1 (F (DF '[n])) -> Expr d g2 (F (DF '[n])) -> Expr d (SMC.Union g1 g2) (F (DF '[n]))
+  => Expr @Id d g1 (F (DF '[n])) -> Expr d g2 (F (DF '[n])) -> Expr d (SMC.Union g1 g2) (F (DF '[n]))
 plus a b = mappend -$ (a, b)
 
 -- | The dot product of two terms.
 dot
   :: forall n d g1 g2
    . (KnownNat n, SMC.Merge g1 g2)
-  => Expr @(Plain Id) d g1 (F (DF '[n])) -> Expr d g2 (F (DF '[n])) -> Expr d (SMC.Union g1 g2) (F R1)
+  => Expr @Id d g1 (F (DF '[n])) -> Expr d g2 (F (DF '[n])) -> Expr d (SMC.Union g1 g2) (F R1)
 dot a b = Diff.dot @n -$ (a, b)
 
 -- | @tanh@ on each coordinate of a term.
-tanhT :: (KnownNat n) => Expr @(Plain Id) d g (F (DF '[n])) -> Expr d g (F (DF '[n]))
+tanhT :: (KnownNat n) => Expr @Id d g (F (DF '[n])) -> Expr d g (F (DF '[n]))
 tanhT x = (pointwise tanh \y -> 1 - tanh y * tanh y) -$ x
 
 -- * Training
@@ -118,7 +117,7 @@ tanhT x = (pointwise tanh \y -> 1 - tanh y * tanh y) -$ x
 layer
   :: forall m n b d g1 g2
    . (KnownNat m, KnownNat n, KnownNat b, KnownNat (n * m), KnownNat (b * n), KnownNat (b * m), SMC.Merge g1 g2)
-  => Expr @(Plain Id) d g1 (F (Batch n b)) -> Expr d g2 (F (DF '[n * m])) -> Expr d (SMC.Union g1 g2) (F (Batch m b))
+  => Expr @Id d g1 (F (Batch n b)) -> Expr d g2 (F (DF '[n * m])) -> Expr d (SMC.Union g1 g2) (F (Batch m b))
 layer x w = matMat @b @n @m -$ (x, w)
 
 -- | An affine layer on a batch of vectors: weights from @n@ inputs to @m@ outputs applied to each vector, plus
@@ -134,7 +133,7 @@ affineLayer
      , SMC.Merge g1 g2
      , SMC.Merge (SMC.Union g1 g2) g3
      )
-  => Expr @(Plain Id) d g1 (F (Batch n b))
+  => Expr @Id d g1 (F (Batch n b))
   -> Expr d g2 (F (DF '[n * m]))
   -> Expr d g3 (F (DF '[m]))
   -> Expr d (SMC.Union (SMC.Union g1 g2) g3) (F (Batch m b))

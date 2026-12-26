@@ -14,7 +14,6 @@ import Proarrow.Category.Monoidal.Cut (cutWithN, cutWithP)
 import Proarrow.Category.Monoidal.Dialogue (Pole (..))
 import Proarrow.Core (CAT, CategoryOf (..), UN)
 import Proarrow.Profunctor.Instance.Pairing (Pairing, PairingP (..))
-import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted (..), plain, pattern Plain)
 import Proarrow.Testing
   ( SomeProfunctorElt (..)
   , Testable (..)
@@ -30,18 +29,18 @@ import Proarrow.Testing
 import Proarrow.Testing.Laws
 import Proarrow.Tools.SMC.Internal.Context (Local, merge, unmerge)
 import Proarrow.Tools.SMC.Internal.Sequent (In, Judgement (..), Out, Sequent, cutNegative, cutPositive, reindexTerm)
-import Proarrow.Tools.SMC.Internal.Syntax (Dn, SIDE (N, P), SYN, Up, type F, type G)
+import Proarrow.Tools.SMC.Internal.Syntax (Dn, Form, N, P, Up, type F, type G)
 import Props.Hask ()
 
 type Answer = Pole @(CPS Bool)
-type Session = Plain Answer
-type A = F (C Bool) :: SYN Session P
-type B = G (OP (C Bool)) :: SYN Session N
+type Session = Answer
+type A = F (C Bool) :: Form Session P
+type B = G (OP (C Bool)) :: Form Session N
 type Arg n = Local n A
 type Reply n = Local n B
-type PlainReply n = Local n (G (OP (C Bool)) :: SYN Session N)
+type PlainReply n = Local n (G (OP (C Bool)) :: Form Session N)
 type AllReplies = '(2, G (OP (C Bool))) ': Earlier
-type Earlier = '[ '(1, G (OP (C Char))), '(0, G (OP (C Int)))] :: [(Nat, SYN Session N)]
+type Earlier = '[ '(1, G (OP (C Char))), '(0, G (OP (C Int)))] :: [(Nat, Form Session N)]
 
 -- The same two-sided context interpretation works directly at the pole.
 type TwoByTwo =
@@ -77,31 +76,31 @@ test =
             f <- genNamed @((Bool, (Bool -> Bool, Bool)) -> Bool) "f"
             g <- genNamed @(((Bool, Bool), Bool) -> Bool) "g"
             let expected ((z, x), (w, y)) = f (x, (\a -> g ((z, a), w), y))
-            case cutWithP @_ @(Pairing Bool) @Bool @Bool @(OP Bool) @Bool (Pairing f) (Pairing g) of
+            case cutWithP @(Pairing Bool) @Bool @Bool @(OP Bool) @Bool (Pairing f) (Pairing g) of
               Pairing h -> testEq "positive" "expected" expected "Pairing" h
             let producer = Sequent (command f) :: Out Session 3 (Arg 2) (Reply 0) (Up A)
                 consumer = Sequent (command g) :: In Session 3 (Arg 0) (Reply 2) A
             case cutPositive producer consumer :: TwoByTwo of
-              Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "positive" "expected" expected "Pole" (`h` ())
+              Sequent (((Pole (Cps h)))) -> testEq "positive" "expected" expected "Pole" (`h` ())
             let shared (x, y) = f (x, (\a -> g ((a, x), y), y))
                 reuse = Sequent (command (\((x, a), y) -> g ((a, x), y))) :: In Session 3 (Arg 2) (Reply 0) A
             case cutPositive producer reuse of
-              Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "shared positive" "expected" shared "Pole" (`h` ())
+              Sequent (((Pole (Cps h)))) -> testEq "shared positive" "expected" shared "Pole" (`h` ())
         , testProperty "negative cut supplies the producer as a continuation" do
             f <- genNamed @((Bool, (Bool, Bool)) -> Bool) "f"
             g <- genNamed @(((Bool, Bool -> Bool), Bool) -> Bool) "g"
             let expected ((z, x), (w, y)) = g ((z, \b -> f (x, (b, y))), w)
-            case cutWithN @_ @(Pairing Bool) @(OP Bool) @Bool @(OP Bool) @Bool (Pairing f) (Pairing g) of
+            case cutWithN @(Pairing Bool) @(OP Bool) @Bool @(OP Bool) @Bool (Pairing f) (Pairing g) of
               Pairing h -> testEq "negative" "expected" expected "Pairing" h
             let producer = Sequent (command f) :: Out Session 3 (Arg 2) (Reply 0) B
                 consumer = Sequent (command g) :: In Session 3 (Arg 0) (Reply 2) (Dn B)
             case cutNegative producer consumer :: TwoByTwo of
-              Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "negative" "expected" expected "Pole" (`h` ())
+              Sequent (((Pole (Cps h)))) -> testEq "negative" "expected" expected "Pole" (`h` ())
             consume <- genNamed @(((Bool, Bool -> Bool), Bool) -> Bool) "consume"
             let shared (x, y) = consume ((x, \b -> f (x, (b, y))), y)
                 reuse = Sequent (command consume) :: In Session 3 (Arg 2) (Reply 0) (Dn B)
             case cutNegative producer reuse of
-              Sequent (Restricted (Plain (Pole (Cps h)))) -> testEq "shared negative" "expected" shared "Pole" (`h` ())
+              Sequent (((Pole (Cps h)))) -> testEq "shared negative" "expected" shared "Pole" (`h` ())
         , testProperty "negative then positive cut associates with residual ports" do
             f <- genNamed @((Bool, (Bool, Bool)) -> Bool) "f"
             g <- genNamed @(((Bool, Bool -> Bool), (Bool -> Bool, Bool)) -> Bool) "g"
@@ -119,7 +118,7 @@ test =
                 right = cutNegative first afterP
                 expected (((t, z), x), (u, (w, y))) = g ((z, \b -> f (x, (b, y))), (\a -> h ((t, a), u), w))
             case (left, right) of
-              (Sequent (Restricted (Plain (Pole (Cps l)))), Sequent (Restricted (Plain (Pole (Cps r))))) -> do
+              (Sequent (((Pole (Cps l)))), Sequent (((Pole (Cps r))))) -> do
                 testEq "left" "expected" expected "Pole" (`l` ())
                 testEq "right" "expected" expected "Pole" (`r` ())
         ]
@@ -127,8 +126,8 @@ test =
       testGroup "answer ()" [testIsoMix @(CPS ()) (\r -> r) (\r -> r)]
     ]
 
-command :: ((a, b) -> Bool) -> Restricted Session (C a) (OP (C b))
-command f = plain (Pole (Cps (\args () -> f args)))
+command :: ((a, b) -> Bool) -> Session (C a) (OP (C b))
+command f = Pole (Cps (\args () -> f args))
 
 instance (TestOb a, TestOb b) => TestableType (Cps (C a :: CPS (r :: Type)) (C b)) where
   gen = invmap Cps unCps (gen @(a -> b))

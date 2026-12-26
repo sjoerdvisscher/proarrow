@@ -343,8 +343,8 @@ finish :: (x -> s) -> Game (G x s) (G () ())
 finish f = Game (fromLens (lens (const ()) (\(x, ()) -> f x)))
 
 observe
-  :: forall {cc} {vv} {p :: Model cc (vv :: CAT BAYESIAN)} x s d g d'
-   . (Profunctor p, Promonad vv)
+  :: forall {c} {p :: Model c BAYESIAN} x s d g d'
+   . (Profunctor p)
   => Expr @p d g (F (G x s))
   -> Expr d' g (F (G x s) :** F (G x ()))
 observe value =

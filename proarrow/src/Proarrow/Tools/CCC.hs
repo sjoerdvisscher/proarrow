@@ -18,7 +18,9 @@
 module Proarrow.Tools.CCC
   ( -- * Types
     POS
-  , SYN (I, (:**), (:->), (:||), Zero, (:&&), Top)
+  , SYN (I, (:**), (:->), (:||), Zero)
+  , type (:&&)
+  , Top
   , type F
   , Interp
   , KnownObj

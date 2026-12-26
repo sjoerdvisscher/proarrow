@@ -38,7 +38,6 @@ import Proarrow.Colimit.BinaryCoproduct (HasBiproducts (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)
 import Proarrow.Monoid (Comonoid (..))
 import Proarrow.Profunctor.Instance.Identity (Id)
-import Proarrow.Profunctor.Instance.Restricted (Plain)
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
 import Proarrow.Tools.SMC (Expr, Merge, SYN (..), Union, toSMC, (-$), type F)
@@ -65,7 +64,7 @@ toffoliWith (Gates h t t' controlledNot) = toSMC @(F q :** F q :** F q) @(F q :*
   (b4, a4) <- cnot (t -$ b3) (t' -$ a3)
   (a4, b4, h -$ t -$ x4)
   where
-    cnot :: (Merge g1 g2) => Expr @(Plain Id) d g1 (F q) -> Expr d g2 (F q) -> Expr d (Union g1 g2) (F (q ** q))
+    cnot :: (Merge g1 g2) => Expr @Id d g1 (F q) -> Expr d g2 (F q) -> Expr d (Union g1 g2) (F (q ** q))
     cnot c x = controlledNot -$ (c, x)
 
 -- | The same circuit written directly with the monoidal structure, for comparison. The wires are

@@ -1,57 +1,43 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Dialogue chirality (Mangel, Melliès and Munch-Maccagnoni, Definition 1.2).
--- Each instance chooses the negation equivalence for its shift adjunction.
-module Proarrow.Category.Monoidal.Chirality (Chirality (..), carryV, carryC, moveOutput, restoreOutput, turn, cancelPositive, negateInput, DoubleOp (..)) where
+-- | The port movement part of dialogue chirality (Mangel, Melliès and
+-- Munch-Maccagnoni, Definition 1.2), generalised to a command profunctor.
+module Proarrow.Category.Monoidal.Chirality (Chirality (..), moveOutput, restoreOutput, turn, cancelPositive, negateInput, DoubleOp (..)) where
 
 import Data.Kind (Constraint)
-import Proarrow.Adjunction (AdjointEquivalence, Adjunction, AmbidextrousEqCorep, AmbidextrousEqRep, counitRep)
+import Proarrow.Adjunction (AdjointEquivalence, AmbidextrousEqCorep, AmbidextrousEqRep, counitRep)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
   ( Monoidal (..)
   , MonoidalProfunctor (..)
-  , StrongMonoidalCorep
-  , StrongMonoidalRep
   , SymMonoidal (swap)
   )
-import Proarrow.Category.Monoidal.Dialogue (Dialogue, Pole (..))
-import Proarrow.Category.Monoidal.Strength (Freyd)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue, Pole)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), UN, lmap, obj, rmap, type (+->))
-import Proarrow.Object (pattern Objs)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
-import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..))
+import Proarrow.Profunctor.Instance.Pairing (PairingP (..), fromPole, toPole)
 import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted, plain, unPlain)
 import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..), withObRep)
 import Prelude (($), type (~))
 
--- | The two strong monoidal structures must respect symmetry and the
--- equivalence. Moving ports must be natural, invertible and coherent
--- with moving a tensor of ports one factor at a time. Both strengths
--- must agree with moving a port out and back through the adjunction.
--- The right strength of 'Induced' must equal 'carryV' and the left
--- strength of 'Coinduced' must equal 'carryC'. The other two strengths
--- are determined by symmetry.
+-- | Moving ports must be natural and invertible. When negation is
+-- strong monoidal, moving a tensor must agree with moving its factors.
+-- When the shifts exist, their strengths must agree with @carryV@ and
+-- @carryC@ in "Proarrow.Profunctor.Instance.Induced" respectively.
+-- In symmetric models these determine the other two strengths by symmetry.
 type Chirality :: forall {c} {v}. (c +-> v) -> Constraint
 class
-  ( Freyd (Induced adj)
-  , Freyd (Coinduced adj)
-  , SymMonoidal c
-  , SymMonoidal v
-  , Adjunction adj
-  , AdjointEquivalence (Negation adj)
-  , StrongMonoidalRep (Negation adj)
-  , StrongMonoidalCorep (Negation adj)
-  ) =>
-  Chirality (adj :: c +-> v)
+  (Profunctor p, Monoidal c, Monoidal v, AdjointEquivalence (Negation p)) =>
+  Chirality (p :: c +-> v)
   where
   -- | Logical negation relates the value category to the opposite of the computation category.
-  type Negation adj :: OPPOSITE c +-> v
+  type Negation p :: OPPOSITE c +-> v
 
   -- | Move one input into the output par.
-  move :: (Ob x, Ob a, Ob b) => adj (x ** a) b -> adj x (UN OP (Negation adj %% a) ** b)
+  move :: (Ob x, Ob a, Ob b) => p (x ** a) b -> p x (UN OP (Negation p %% a) ** b)
 
   -- | Inverse of 'move'.
-  restore :: (Ob x, Ob a, Ob b) => adj x (UN OP (Negation adj %% a) ** b) -> adj (x ** a) b
+  restore :: (Ob x, Ob a, Ob b) => p x (UN OP (Negation p %% a) ** b) -> p (x ** a) b
 
 -- | Move the first output to the last input using the inverse negation.
 moveOutput
@@ -73,33 +59,11 @@ restoreOutput f =
     withObCorep @n @(n % OP a) $
       rmap (negateInput @n @a @(n % OP a) (obj @(n % OP a)) ** obj @b) (move @p @x @(n % OP a) @b f)
 
--- | Carry a computation port on the left. Restore the port as an input
--- to the universal arrow, compose, then move it back to the output.
-carryC
-  :: forall {c} {v} (p :: c +-> v) z a b
-   . (Chirality p, Ob z) => Coinduced p a b -> Coinduced p (z ** a) (z ** b)
-carryC (Coinduced f@Objs) =
-  withOb2 @c @z @a $
-    withObRep @p @(z ** a) $
-      let unpack = moveOutput @p @(p % (z ** a)) @z @a (repUniv @p @(z ** a))
-      in Coinduced (restoreOutput @p @(p % (z ** a)) @z @b (lmap (index unpack) f))
-
--- | Carry a value port on the right. Move the port into the output
--- of the universal arrow, compose, then restore it to the input.
-carryV
-  :: forall {c} {v} (p :: c +-> v) z a b
-   . (Chirality p, Ob z) => Induced p a b -> Induced p (a ** z) (b ** z)
-carryV (Induced f@Objs) =
-  withOb2 @v @b @z $
-    withObCorep @p @(b ** z) $
-      let pack = move @p @b @z @(p %% (b ** z)) (corepUniv @p @(b ** z))
-      in Induced (restore @p @a @z @(p %% (b ** z)) (rmap (coindex pack) f))
-
 -- | Move the input out, exchange the two outputs, then move the old
 -- output in using 'moveOutput'.
 turn
   :: forall {v} {c} (adj :: c +-> v) a b {neg}
-   . (Chirality adj, neg ~ Negation adj, Ob a, Ob b)
+   . (Chirality adj, SymMonoidal c, neg ~ Negation adj, Ob a, Ob b)
   => adj a b -> adj (neg % OP b) (UN OP (neg %% a))
 turn f =
   withObCorep @neg @a $
@@ -173,7 +137,14 @@ instance {-# OVERLAPPING #-} (Monoidal v) => MonoidalProfunctor (CorepStar (Doub
   one = CorepStar one
   CorepStar f ** CorepStar g = let h = f ** g in CorepStar h \\ h
 
+-- Port movement just reassociates the inputs to the command. Neither
+-- closure nor a representation of p is needed.
+instance (Monoidal k, Profunctor p) => Chirality (PairingP (p :: j +-> k) r) where
+  type Negation (PairingP (p :: j +-> k) r) = DoubleOp @k
+  move @x @a @(OP b) (Pairing f) = withOb2 @k @a @b (Pairing (lmap (associatorInv @k @x @a @b) f))
+  restore @x @a @(OP b) (Pairing f) = withOb2 @k @x @a (Pairing (lmap (associator @k @x @a @b) f))
+
 instance (Dialogue v) => Chirality (Pole @v) where
   type Negation (Pole @v) = DoubleOp @v
-  move @x @a @(OP b) (Pole f) = withOb2 @v @a @b (Pole (f . associatorInv @v @x @a @b))
-  restore @x @a @(OP b) (Pole f) = withOb2 @v @x @a (Pole (f . associator @v @x @a @b))
+  move @x @a @b f = toPole (move @_ @x @a @b (fromPole f))
+  restore @x @a @b f = toPole (restore @_ @x @a @b (fromPole f))

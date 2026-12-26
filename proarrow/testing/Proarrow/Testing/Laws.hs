@@ -48,7 +48,6 @@ import Proarrow.Category.Monoidal.Dialogue qualified as SA
 import Proarrow.Category.Monoidal.Distributive qualified as Distributive
 import Proarrow.Category.Monoidal.Hypergraph qualified as Hypergraph
 import Proarrow.Category.Monoidal.IsoMix qualified as IsoMix
-import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous qualified as SA
 import Proarrow.Category.Monoidal.Strength qualified as Strength
 import Proarrow.Category.Sheaf qualified as Sheaf
@@ -1688,11 +1687,11 @@ testPlusFixes =
 -- | Check both identities, closed composition, external naturality and associativity of 'Cut.cutWithP'.
 testPositiveCut
   :: forall {c} {v} (p :: c +-> v)
-   . (Cut.PositiveAction RightTensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+   . (Cut.PositiveAction p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
   => WithTestOb2 c -> WithTestOb2 v -> WithTestObCorep v p -> TestTree
 testPositiveCut tensorC tensorV shift =
   testProLaws @'[CategoryOf, M.Monoidal, CorepresentedBy '[CategoryOf, M.Monoidal] p] @'[CategoryOf, M.Monoidal]
-    @(Cut.PositiveAction RightTensor)
+    @Cut.PositiveAction
     @p
     defaultTestOptions
     genSome
@@ -1706,11 +1705,11 @@ testPositiveCut tensorC tensorV shift =
 -- | Check both identities, closed composition, external naturality and associativity of 'Cut.cutWithN'.
 testNegativeCut
   :: forall {c} {v} (p :: c +-> v)
-   . (Cut.NegativeAction M.Tensor p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+   . (Cut.NegativeAction p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
   => WithTestOb2 c -> WithTestOb2 v -> WithTestObRep c p -> TestTree
 testNegativeCut tensorC tensorV shift =
   testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal, RepresentedBy '[CategoryOf, M.Monoidal] p]
-    @(Cut.NegativeAction M.Tensor)
+    @Cut.NegativeAction
     @p
     defaultTestOptions
     genSome

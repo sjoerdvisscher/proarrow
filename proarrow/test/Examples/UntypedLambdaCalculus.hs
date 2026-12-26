@@ -1,5 +1,3 @@
-{-# LANGUAGE IncoherentInstances #-}
-
 module Examples.UntypedLambdaCalculus where
 
 import Data.Kind (Type)
@@ -150,7 +148,7 @@ class b >= a where
   var :: (Ob a) => SingCon a -> Tm (S b)
 instance a >= a where
   var _ = Vz
-instance (b >= a, Ob b) => S b >= a where
+instance {-# INCOHERENT #-} (b >= a, Ob b) => S b >= a where
   var _ = lmap Wk (var @b @a sing)
 
 lam :: (Ob a) => (SingCon a -> Tm (S a)) -> Tm a

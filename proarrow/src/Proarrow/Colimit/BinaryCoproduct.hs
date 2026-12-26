@@ -1,5 +1,4 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE IncoherentInstances #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
 -- | Binary coproducts: 'HasBinaryCoproducts' provides @a '||' b@ with injections 'lft'\/'rgt' and
@@ -253,7 +252,10 @@ instance (CategoryOf k) => CategoryOf (COPROD k) where
   type (~>) = Coprod (~>)
   type Ob a = WrappedOb COPR a
 
-instance (HasCoproducts k, cat ~ Hom k) => MonoidalProfunctor (Coprod cat :: COPROD k +-> COPROD k) where
+-- An abstract Hom k may still unify with Id or a composition. Use the
+-- coproduct maps in that case, leaving concrete carriers (even those
+-- with two different base categories) to their own instances.
+instance {-# INCOHERENT #-} (HasCoproducts k, cat ~ Hom k) => MonoidalProfunctor (Coprod cat :: COPROD k +-> COPROD k) where
   one = Coprod id
   Coprod f ** Coprod g = Coprod (f +++ g)
 

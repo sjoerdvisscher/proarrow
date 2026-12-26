@@ -4,14 +4,15 @@
 -- public module keeps hidden.
 module Proarrow.Tools.SMC.Internal.Additive where
 
-import Data.Kind (Constraint)
+import Data.Kind (Constraint, Type)
+import GHC.TypeNats (Nat)
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
-import Proarrow.Category.Monoidal.Strength (PremonoidalProfunctor (..), Strong, second')
+import Proarrow.Category.Monoidal.Strength (PremonoidalProfunctor (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (Profunctor (..), Promonad (..), obj)
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), pairP)
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), fst', pairP, snd')
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Representable (Representable (..))
@@ -28,9 +29,9 @@ import Proarrow.Tools.SMC.Internal.Term
 -- in the category selected by their polarity.
 {-# INLINE with #-}
 with
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p) h
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) b d (g :: Context p) h
    . ( Corepresentable (Arrow p P s)
-     , HasBinaryProducts (Target v c s)
+     , HasBinaryProducts (Base s)
      , Thin (Union g h) g
      , Thin (Union g h) h
      )
@@ -44,9 +45,9 @@ with = zipJudgement \x y ->
 -- branch need a monoid. The selected branch supplies the shared outputs.
 {-# INLINE copair #-}
 copair
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: CoContext p) h
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) b d (g :: CoContext p) h
    . ( Representable (Arrow p s N)
-     , HasBinaryCoproducts (Target v c s)
+     , HasBinaryCoproducts (Base s)
      , Thin (Union g h) g
      , Thin (Union g h) h
      )
@@ -59,53 +60,60 @@ copair = zipJudgement \x y ->
 -- | First projection in the selected category.
 {-# INLINE exl #-}
 exl
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
-   . (Profunctor (Arrow p P s), HasBinaryProducts (Target v c s), KnownObj a, KnownObj b)
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryProducts (Base s), KnownObj a, KnownObj b)
   => Expr d g (a :&& b) -> Expr d g a
-exl = withSynOb @p @a $ withSynOb @p @b $ mapJudgement (rmap (fst @_ @(Interp a) @(Interp b)))
+exl = mapJudgement (rmap (fst' (synOb @p @a) (synOb @p @b)))
 
 -- | Second projection in the selected category.
 {-# INLINE exr #-}
 exr
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
-   . (Profunctor (Arrow p P s), HasBinaryProducts (Target v c s), KnownObj a, KnownObj b)
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryProducts (Base s), KnownObj a, KnownObj b)
   => Expr d g (a :&& b) -> Expr d g b
-exr = withSynOb @p @a $ withSynOb @p @b $ mapJudgement (rmap (snd @_ @(Interp a) @(Interp b)))
+exr = mapJudgement (rmap (snd' (synOb @p @a) (synOb @p @b)))
 
 -- | Map a result to the terminal object.
 {-# INLINE absorb #-}
 absorb
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) d (g :: Context p)
-   . (Profunctor (Arrow p P s), HasTerminalObject (Target v c s), KnownObj a)
-  => Expr d g a -> Expr d g (Top :: SYN p s)
-absorb = withSynOb @p @a $ mapJudgement (rmap (terminate @_ @(Interp a)))
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasTerminalObject (Base s))
+  => Expr d g a -> Expr d g (Top :: Form p s)
+absorb = mapJudgement \x -> rmap terminate x \\ x
 
 -- | Left injection in the selected category.
 {-# INLINE inl #-}
 inl
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
-   . (Profunctor (Arrow p P s), HasBinaryCoproducts (Target v c s), KnownObj a, KnownObj b)
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryCoproducts (Base s), KnownObj b)
   => Expr d g a -> Expr d g (a :|| b)
-inl = withSynOb @p @a $ withSynOb @p @b $ mapJudgement (rmap (lft @_ @(Interp a) @(Interp b)))
+inl = withSynOb @p @b $ mapJudgement \x -> rmap (lft @_ @_ @(Interp b)) x \\ x
 
 -- | Right injection in the selected category.
 {-# INLINE inr #-}
 inr
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) b d (g :: Context p)
-   . (Profunctor (Arrow p P s), HasBinaryCoproducts (Target v c s), KnownObj a, KnownObj b)
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) b d (g :: Context p)
+   . (Profunctor (Arrow p P s), HasBinaryCoproducts (Base s), KnownObj a)
   => Expr d g b -> Expr d g (a :|| b)
-inr = withSynOb @p @a $ withSynOb @p @b $ mapJudgement (rmap (rgt @_ @(Interp a) @(Interp b)))
+inr = withSynOb @p @a $ mapJudgement \x -> rmap (rgt @_ @(Interp a)) x \\ x
 
 -- | A sum written as syntax or embedded by 'F'.
-type Sum :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv}. SYN p P -> SYN p P -> SYN p P -> Constraint
+type Sum :: forall {v} {c} {p :: Model c v}. Form p P -> Form p P -> Form p P -> Constraint
 class Sum s a b
 
-instance {-# INCOHERENT #-} (s ~ (a :|| b)) => Sum s a b
+instance (a ~ x, b ~ y) => Sum (x :|| y) a b
 instance (z ~ (x || y), a ~ F x, b ~ F y) => Sum (F z) a b
 
-type Case (p :: Model @c @v cc vv) d g z a b (out :: SYN p s) r l t f u h i j =
+type Case
+  :: forall p
+  ->Nat
+  -> Context p
+  -> Form p P
+  -> Form p P
+  -> Form p P
+  -> forall {s}. Form p s -> Context p -> Context p -> Type -> Type -> Type -> Type -> Context p -> Context p -> Constraint
+type Case (p :: Model c v) d g z a b (out :: Form p s) r l t f u h i j =
   ( Distributive v
-  , Strong M.Tensor vv
   , Profunctor p
   , Representable (Arrow p P s)
   , Sum z a b
@@ -125,7 +133,7 @@ type Case (p :: Model @c @v cc vv) d g z a b (out :: SYN p s) r l t f u h i j =
 -- Run the scrutinee once before the chosen branch.
 {-# INLINE caseOf #-}
 caseOf
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p P) b (out :: SYN p s) d g r l t f u h i j z
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p P) b (out :: Form p s) d g r l t f u h i j z
    . (Case p d g z a b out r l t f u h i j)
   => Expr d g z -> (t -> f) -> (u -> h) -> Expr d (Union (Union r l) g) out
 caseOf (Sequent x) f h =
@@ -136,12 +144,12 @@ caseOf (Sequent x) f h =
             right = lmap (thin @p @(Union r l) @l M.** obj @(V b)) (boundExpr @p @d @l @b @out @u @j h)
             branches = copairP left right
             select = lmap (distL @v @(Env (Union r l)) @(V a) @(V b)) branches
-        in Judged (mergeInputs @p @(Union r l) @g (compose (Value (second' @(Env (Union r l)) x)) select))
+        in Judged (mergeInputs @p @(Union r l) @g (compose (Value (M.second @(Env (Union r l)) x)) select))
 
 -- | 'caseOf' with @RebindableSyntax@.
 {-# INLINE ifThenElse #-}
 ifThenElse
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p P) b (out :: SYN p s) d g r l t f u h i j z
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p P) b (out :: Form p s) d g r l t f u h i j z
    . (Case p d g z a b out r l t f u h i j)
   => Expr d g z -> (t -> f) -> (u -> h) -> Expr d (Union (Union r l) g) out
 ifThenElse = caseOf @a @b @out @d @g @r @l @t @f @u @h @i @j @z
@@ -149,10 +157,8 @@ ifThenElse = caseOf @a @b @out @d @g @r @l @t @f @u @h @i @j @z
 -- | Eliminate the initial object alongside the remaining inputs.
 {-# INLINE absurd #-}
 absurd
-  :: forall {v} {c} {cc} {vv} {p :: Model @c @v cc vv} {s} (a :: SYN p s) (b :: SYN p s) d (g :: Context p) h
-   . (M.Monoidal v, PremonoidalProfunctor (Arrow p P s), Distributive (Target v c s), KnownObj a, KnownObj b, Merge g h)
-  => Expr d g a -> Expr d h (Zero :: SYN p s) -> Expr d (Union g h) b
-absurd =
-  withSynOb @p @a $
-    withSynOb @p @b $
-      zipJudgement \x z -> rmap (initiate @_ @(Interp b) . absorbL @_ @(Interp a)) (mergeInputs @p @g @h (premon x z))
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) (b :: Form p s) d (g :: Context p) h
+   . (M.Monoidal v, PremonoidalProfunctor (Arrow p P s), Distributive (Base s), KnownObj b, Merge g h)
+  => Expr d g a -> Expr d h (Zero :: Form p s) -> Expr d (Union g h) b
+absurd = withSynOb @p @b $ zipJudgement \x z ->
+  rmap (initiate @_ @(Interp b) . absorbL @_ @(Interp a)) (mergeInputs @p @g @h (premon x z)) \\ x

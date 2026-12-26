@@ -62,6 +62,7 @@ import Proarrow.Profunctor.Instance.Induced (Induced)
 import Proarrow.Profunctor.Representable (Rep (..))
 import Prelude qualified as P
 
+import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Tools.SMC
 import Proarrow.Tools.SMC qualified as SMC
 
@@ -123,8 +124,7 @@ loopT h = procId @(F a) @(F b) \a -> loop @(F u) @(F b) \u -> h -< (a, u)
 -- [1,1,1]
 coLoopT
   :: forall {k} (a :: k) b u. (Monoidal k, Costrong Tensor (Hom k), Ob a, Ob b, Ob u) => (u ** a ~> u ** b) -> a ~> b
-coLoopT h = case runCoexpr @(ViaFree (Hom k)) @(Dn (G a)) @(G b) (\b -> coLoop @(G u) @(G a) \u -> (u, b) >- h) of
-  ViaFree f -> f
+coLoopT h = unId P.$ runCoexpr @Id @(Dn (G a)) @(G b) (\b -> coLoop @(G u) @(G a) \u -> (u, b) >- h)
 
 -- | A trace from the duality alone, so for any compact closed category: feed @u@ in along one
 -- end of a new pair and join its new value with the other end.
@@ -211,13 +211,13 @@ type Outputs a b = Receiver (Receiver a :** Receiver b)
 send
   :: forall {k} (a :: DialogueForm k P) d g h t e d'
    . (Dialogue k, Merge g h, KnownObj a, ToExpr t e h a)
-  => Expr d g (Receiver a) -> t -> Expr d' (Union g h) Bottom
+  => Expr d g (Receiver a) -> t -> Expr d' (Union g h) (I :: DialogueForm k N)
 send k x = cut @a @d @g @h @t @e (force k) x
 
 -- | Par is symmetric: bind both outputs and hand them to the input the other way round. This is
 -- 'Proarrow.Category.Monoidal.Dialogue.parSwap'.
 parSwapT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => Par a b ~> Par b a
-parSwapT = toPole @(Dn (Up (F a) :## Up (F b))) @(Dn (Up (F b) :## Up (F a))) \p ->
+parSwapT = toPole @(Dn (Up (F a) :** Up (F b))) @(Dn (Up (F b) :** Up (F a))) \p ->
   thunk (mu \(kb, ka) -> (ka, kb) <| force p)
 
 -- | Linear (weak) distributivity, @a ⊗ (b ⅋ c) ⊸ (a ⊗ b) ⅋ c@: the @b@ the input emits is paired
@@ -261,7 +261,7 @@ snakeDualT = toPole @(Receiver (F a)) \x -> SMC.do
 type Bit = F P.Bool
 
 -- | A closed computation returning a bit at binding depth @d@.
-type Choose p d = Monadic @(Plain p) d '[] Bit
+type Choose p d = Monadic @p d '[] Bit
 
 -- | Run the same operation twice, carrying the first result across the
 -- second bind. The interpretation determines how often the body runs.
@@ -275,8 +275,8 @@ type Choose p d = Monadic @(Plain p) d '[] Bit
 -- [(False,False),(False,True),(True,False),(True,True)]
 twice
   :: forall {c} (p :: c +-> Type)
-   . (Corepresentable p, Strong Tensor (Induced p)) => (forall d. Choose p d) -> p () (C @(Plain p) (Up (Bit :** Bit)))
-twice choose = unPlain P.$ runExpr @(Plain p) @I \() -> SMC.do
+   . (Corepresentable p, Strong Tensor (Induced p)) => (forall d. Choose p d) -> p () (C @p (Up (Bit :** Bit)))
+twice choose = runExpr @p @I \() -> SMC.do
   x <- choose
   y <- choose
   (x, y)
@@ -286,11 +286,11 @@ type BitState = Costar ((,) P.Bool)
 
 -- | Return the old bit and flip the state.
 flipBit :: Choose BitState d
-flipBit = operation P.$ plain (Costar \(s, ()) -> (P.not s, s))
+flipBit = operation (Costar \(s, ()) -> (P.not s, s))
 
 -- | Explore both answers by calling the continuation once for each bit.
 both :: Choose (Rep (Closed.Not [(P.Bool, P.Bool)])) d
-both = operation P.$ plain (Rep \() k -> k P.False P.++ k P.True)
+both = operation (Rep \() k -> k P.False P.++ k P.True)
 
 -- | Store a flip in a tuple. Matching the tuple leaves the flip suspended
 -- until 'force', so the intervening flip gets the second turn.
@@ -298,8 +298,8 @@ both = operation P.$ plain (Rep \() k -> k P.False P.++ k P.True)
 -- >>> import Proarrow.Profunctor.Representable (index)
 -- >>> index delayed () P.False
 -- (True,((False,True),False))
-delayed :: BitState () (C @(Plain BitState) (Up ((Bit :** Bit) :** Bit)))
-delayed = unPlain P.$ runExpr @(Plain BitState) @I \() -> SMC.do
+delayed :: BitState () (C @BitState (Up ((Bit :** Bit) :** Bit)))
+delayed = runExpr @BitState @I \() -> SMC.do
   x <- flipBit
   (first, later, ()) <- (x, thunk flipBit, ())
   y <- flipBit
@@ -315,7 +315,7 @@ delayed = unPlain P.$ runExpr @(Plain BitState) @I \() -> SMC.do
 alternatives
   :: forall {c} (p :: c +-> Type)
    . (Corepresentable p, Strong Tensor (Induced p), HasBinaryProducts c)
-  => Choose p 0 -> p () (C @(Plain p) (Up (Bit :|| Bit) :&& Up (Bit :|| Bit)))
-alternatives choose = unPlain P.$ runExpr @(Plain p) @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> SMC.do
+  => Choose p 0 -> p () (C @p (Up (Bit :|| Bit) :&& Up (Bit :|| Bit)))
+alternatives choose = runExpr @p @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> SMC.do
   x <- choose
   with (give (inl x)) (give (inr x))

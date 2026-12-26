@@ -17,70 +17,34 @@ see [What can a program do with just one shift?](SMC.md#what-can-a-program-do-wi
 
 | Names | Role | What they express |
 | --- | --- | --- |
-| `Model c v` | Core | The kind `KLEISLI c +-> KLEISLI v`. The kinds of the two promonads determine the plain objects used in formulas and contexts. |
-| `OpModel p` | Derived | Exchange the endpoint promonads and reverse arrows and tensor order on both sides. Positive and negative cuts exchange roles. |
-| `Plain q` | Core | Present a command of `q` with ordinary value and stack categories, each represented by `KLEISLI Id`. |
-| `Restricted`, `plain`, `unPlain` | Derived | A command on plain objects. Embed and recover ordinary commands at `Plain p`. |
-| `SIDE`, `P`, `N`, `SYN` | Core | Formulas indexed by the interpreting profunctor and polarity, as in `SYN p P` and `SYN p N`. |
+| `Model c v` | Core | The kind `c +-> v` of command profunctors. |
+| `OpModel p` | Derived | Exchange the categories and reverse arrows and tensor order on both sides. Positive and negative cuts exchange roles. |
+| `SIDE`, `P`, `N`, `SYN` | Core | In `SYN dir p s`, the polarity `s :: SIDE p u` injects the endpoint of `u` into the collage of `p`. Import `P` and `N` directly. |
+| `Variance`, `Direct`, `Opposite` | Core | Select `u` or `OPPOSITE u` independently of the endpoint. |
+| `Form p s` | Derived | The direct formula kind `SYN Direct p s` used at sequent ports. |
+| `ToOp`, `FromOp` | Core | Enter and leave the opposite category at the same endpoint, preserving tensor order. |
 | `Atom` | Core | Embed a plain object of the category selected by the formula's polarity. |
 | `F`, `G` | Derived | Fix the polarity of `Atom` to positive or negative, respectively. |
-| `Flip` | Core | Exchange `P` and `N`. |
-| `Shift` | Core | Change polarity using the model's corepresenting or representing object. |
-| `Up`, `Dn` | Derived | Shift a value into a computation or store a computation as a value. |
+| `Mirror` | Core | Exchange `P` and `N` while rotating the model. The endpoint becomes `REV (OPPOSITE u)`. |
+| `Up`, `Dn` | Core | Change polarity while preserving variance. |
 | `Thunk` | Derived | `Thunk a = Dn (Up a)` stores a computation returning a value of formula `a`. |
-| `Receiver` | Derived | `Receiver a = Dn (Neg a)` stores a consumer of a value of formula `a`. |
-| `I`, `:**`, `:->`, `:->>`, `:<-`, `:<<-` | Core | Tensor unit, tensor, internal hom and coexponential on the selected side. |
-| `Zero`, `:\|\|`, `Top`, `:&&` | Core | Initial object, coproduct, terminal object and product on that side. In an opposite category the universal properties reverse. |
-| `Negate` | Core | Change polarity using the contravariant equivalence supplied by `Chirality`. |
-| `Neg`, `CoNeg` | Derived | Negate a positive or negative formula, respectively. At `Plain Pole` these just change sides. |
-| `Interp`, `V`, `C` | Core | `Interp` interprets a formula in the category selected by its polarity. `V` and `C` specialise it to positive and negative formulas. |
-| `POS`, `NEG` | Derived | Specialise both sides to the same category with `Plain Id`. |
-| `DialogueForm k s` | Derived | Use `Plain Pole` with values in `k` and stacks in `OPPOSITE k`. |
-| `Bottom`, `:##` | Derived | The negative tensor unit and negative tensor, also called par. |
-| `KnownObj` | Evidence | Derive `Ob (V a)` for a positive formula or `Ob (C b)` for a negative one. |
+| `Receiver` | Derived | `Receiver a = Dn (Consumer a)` stores a consumer of a value of formula `a`. |
+| `I`, `:**`, `:->`, `:->>` | Core | Tensor unit, tensor and internal hom at either variance. In dialogue models the negative tensor is par. |
+| `:<-`, `:<<-` | Derived | Right and left coclosure via the corresponding closure in the opposite category. |
+| `Zero`, `:\|\|` | Core | Initial object and coproduct at either variance. |
+| `Top`, `:&&` | Derived | Initial object and coproduct in the opposite category, brought back with `FromOp`. |
+| `Neg`, `CoNeg` | Core | Go between direct positive and opposite negative formulas using the negation equivalence. |
+| `Consumer`, `Covalue` | Derived | Direct port formulas `Consumer a = FromOp (Neg a)` and `Covalue b = CoNeg (ToOp b)`. |
+| `Interp`, `V`, `C` | Core | `Interp` interprets a formula in the category selected by its polarity and variance. `V` and `C` specialise it to positive and negative formulas. |
+| `POS`, `NEG` | Derived | Specialise both sides to the same category with `Id`. |
+| `DialogueForm k s` | Derived | Use `Pole` with values in `k` and stacks in `OPPOSITE k`. |
+| `KnownObj` | Evidence | Supply `Ob (Interp a)` at either polarity and variance, and evidence for the rotated port. |
 
-### Changing endpoints
+### Choosing a model
 
-For a model `q :: Model cc vv` and an ordinary profunctor `p`, the
-Kleisli adjunctions give two operations on profunctors.
-
-```haskell
-Restricted q   ≅ KleisliForget vv :.: q :.: KleisliFree cc
-Extend vv cc p = KleisliFree vv :.: p :.: KleisliForget cc
-```
-
-With `Promonad vv` and `Promonad cc`, the adjunction is
-`Adjunction (Star Restricted)` in the categories of profunctors.
-
-```haskell
-Star Restricted %  q = Restricted q
-Star Restricted %% p = Extend vv cc p
-```
-
-Given a natural transformation `p :~> Restricted q`,
-`rightAdjunct @(Star Restricted)` takes it wrapped in `Prof` and
-returns a transformation `Extend vv cc p :~> q` by absorbing both
-Kleisli arrows into the result. Its inverse, `leftAdjunct`, evaluates
-the transformation at identity arrows on both sides.
-
-At base objects, the payload of `Extend vv cc p` is an arrow of
-`vv :.: p :.: cc`. Co-Yoneda eliminates each `Id` factor. When both
-endpoints use `Id`, this adjunction is an equivalence. In each of the
-following models two factors are `Id`, so a single arrow suffices.
-
-| Model | Equivalent extension |
-| --- | --- |
-| `Plain p` | `Extend Id Id p` |
-| `ViaForget q` | `Extend Id q Id` |
-| `ViaFree q` | `Extend q Id Id` |
-
-These are isomorphisms. Keeping the three types distinct lets GHC
-select their cut and strength instances even when all three arguments
-of `Extend` are `Id`.
-
-For a promonad `q`, the hom of its Kleisli category has both endpoints
-effectful. The counit `KleisliFree q :.: KleisliForget q :~> Kleisli`
-composes two arrows of `q` and need not be invertible.
+Use the profunctor directly. `KleisliForget q` and `KleisliFree q` are
+optional models for a promonad `q`. Import `proc` and `TermP` from
+`Proarrow.Tools.Kleisli`.
 
 ## Arrows, terms and computations
 
@@ -88,10 +52,10 @@ composes two arrows of `q` and need not be invertible.
 
 ### Which lift should I use?
 
-Fix an ordinary profunctor `p :: c +-> v` and use `Plain p`. Let `a, b` be positive formulas and `m, n` negative
+Fix an ordinary profunctor `p :: c +-> v`. Let `a, b` be positive formulas and `m, n` negative
 formulas. Write `A = V a`, `B = V b`, `M = C m` and `N = C n`.
 In a value context `Γ`, a term of formula `a` denotes `Γ ~> A` and a term
-of formula `m` denotes `p Γ M` under `unPlain`. We keep the context fixed below.
+of formula `m` denotes `p Γ M`. We keep the context fixed below.
 
 #### Applying one arrow
 
@@ -101,9 +65,9 @@ same interaction when the interpretation also has chirality.
 
 | Arrow `f` | Forward on terms | Backward on consumers or covalues |
 | --- | --- | --- |
-| `A ~> B` | `a → b` | `Neg b → Neg a` |
-| `p A N` | `a → n` | `CoNeg n → Neg a` |
-| `M ~> N` | `m → n` | `CoNeg n → CoNeg m` |
+| `A ~> B` | `a → b` | `Consumer b → Consumer a` |
+| `p A N` | `a → n` | `Covalue n → Consumer a` |
+| `M ~> N` | `m → n` | `Covalue n → Covalue m` |
 
 There is no general fourth action `m → a` for a bare profunctor.
 For instance, `thunk` needs representability and produces the specific
@@ -114,37 +78,28 @@ expression from `a` to `b`. Dually, `liftCoexpr @a f k` changes the input
 of a coexpression from `b` to `a`. Both compose directly, without negation.
 Omit the new formula when the surrounding term determines it.
 
-On the value side both lifts accept an arrow of `vv` directly or
-embed a base map with `arr`. The same holds for `cc` on the stack side.
-A lift across polarities takes a command of `Restricted p` directly.
-Only the endpoint used for same-side composition or embedding needs
-to be a promonad.
+The lifts take a value morphism, a stack morphism or a command of `p` according to the two polarities.
 
 | Arrow | Expression | Coexpression | Negated expression |
 | --- | --- | --- | --- |
-| `A ~> B` | `liftExpr @b f x` | `liftCoexpr @a f k` | `contraLiftAs @(Neg a) f k` |
-| `p A N` | `liftExpr @n (plain f) x` | `liftCoexpr @a (plain f) k` | `contraLiftAs @(Neg a) (plain f) k` |
-| `M ~> N` | `liftExpr @n f t` | `liftCoexpr @m f k` | `contraLiftAs @(CoNeg m) f k` |
+| `A ~> B` | `liftExpr @b f x` | `liftCoexpr @a f k` | `contraLiftAs @(Consumer a) f k` |
+| `p A N` | `liftExpr @n f x` | `liftCoexpr @a f k` | `contraLiftAs @(Consumer a) f k` |
+| `M ~> N` | `liftExpr @n f t` | `liftCoexpr @m f k` | `contraLiftAs @(Covalue m) f k` |
 
 A command from positive `a` to negative `b` also has two shifted presentations.
-Here `cc` and `vv` are the arrows of the computation and value categories.
+The two morphisms live in the computation and value categories respectively.
 
 | Arrow | Application | Requires |
 | --- | --- | --- |
-| `cc (C (Up a)) (C b)` | `liftUp @b f x` | `Corepresentable p` |
-| `vv (V a) (V (Dn b))` | `liftDn @a f k` | `Representable p` |
+| `C (Up a) ~> C b` | `liftUp @b f x` | `Corepresentable p` |
+| `V a ~> V (Dn b)` | `liftDn @a f k` | `Representable p` |
 
-For `ViaForget q`, the first arrow reduces to `q (V a) (C b)`.
-For `ViaFree q`, the second reduces to the same shape. In that case
-`k >- f` accepts `f :: q x (C b)` and expects `Dn (G x)` as its new input.
+Use `Kleisli f -< x` in the forgetful model and `k >- Kleisli f` in the free model.
 
 The negated expressions use corepresentable negation, [`turn`](src/Proarrow/Category/Monoidal/Chirality.hs)
-under chirality, and representable negation, respectively.
-For a value map, `contraLiftAs` reverses the map and then uses `arr`
-in the stack promonad `cc`. Dually, a stack map is reversed before
-lifting into the value promonad `vv`. A command passes directly through
-`turn`. None of these cases requires reversing endpoint effects.
-The input distinguishes a consumer `Neg b` from a covalue `CoNeg n`.
+under chirality with symmetric outputs, and representable negation, respectively.
+The two same-side cases reverse a morphism. A command passes through `turn`.
+The input distinguishes a consumer `Consumer b` from a covalue `Covalue n`.
 
 Use `@(G _)` to embed the target object when no other formula is needed.
 Use `@(Up a)` to keep the result available for a computation bind.
@@ -160,13 +115,11 @@ The same arrows can also act under a shift. A value arrow induces
 corresponding representation exists.
 
 The negation profunctor is a separate source of arrows. For
-`h :: Negation p A (OP N)`, `index h` gives `A ~> V (CoNeg n)`
-and `unOp (coindex h)` gives `N ~> C (Neg a)`. These use the value
+`h :: Negation p A (OP N)`, `index h` gives `A ~> V (Covalue n)`
+and `unOp (coindex h)` gives `N ~> C (Consumer a)`. These use the value
 and computation rows above after conversion.
 
-For a general model `m`, negation uses `Negation (Restricted m)`. At
-`m = Plain p` this reduces to `Negation p`. Keep using `m` itself for
-shifts. Restricting before shifting can introduce an extra endpoint effect.
+Logical negation uses `Negation p`. The shifts use `p`.
 
 #### Special cases and notation
 
@@ -174,21 +127,21 @@ shifts. Restricting before shifting can introduce an extra endpoint effect.
 * `assemble` embeds `Unit ~> A` as a value of formula `F A` with no inputs.
   Dually it embeds `B ~> Unit` as a stack of formula `G B` with no outputs.
   A constant can also fill one position in a tuple on either side.
-* `operation (plain f)` embeds `f :: p Unit N` at the chosen formula `n`.
+* `operation f` embeds `f :: p Unit N` at the chosen formula `n`.
 
 For pure arrows, `f -$ t` abbreviates `liftExpr @(F _) f t` and
 `k $- f` abbreviates `liftCoexpr @(G _) f k`.
 
 For shifted arrows, `f -< t` abbreviates `lift @(F _) f t`.
 Given an input of formula `a`, `lift @b` takes an arrow
-`cc (C (Up a)) (C (Up b))` and uses `liftUp @(Up b)`. Dually, given
+`C (Up a) ~> C (Up b)` and uses `liftUp @(Up b)`. Dually, given
 a stack of formula `b`, `k >- f` takes an arrow
-`vv (V (Dn (G a))) (V (Dn b))` and uses `liftDn @(Dn (G a))`.
-Both accept base arrows via `arr`. If the shift hides the underlying
+`V (Dn (G a)) ~> V (Dn b)` and uses `liftDn @(Dn (G a))`.
+If the shift hides the underlying
 object, specify the formula with `lift`, `liftUp` or `liftDn`.
 
-For a command `f :: p (V a) (p %% V b)` in `Plain p`, use
-`liftExpr @(Up b) (plain f) t` to specify the shifted result.
+For a command `f :: p (V a) (p %% V b)` in `p`, use
+`liftExpr @(Up b) f t` to specify the shifted result.
 
 In `OpModel p`, the stack arrow case lets `Rev (Op f) -< opStack k` express
 the rotation of `k >- f`. The [duality tests](test/Props/SMC/Dual.hs)
@@ -199,23 +152,23 @@ because it can leave the output context in place.
 
 | Names | Role | What they express |
 | --- | --- | --- |
-| `Term` | Derived | A positive expression in `Plain Id`, used by `toSMC`. |
-| `Expr` | Core | Retain the context and result formulas under a chosen interpretation. A negative result at `G b` stores `Restricted p (Env g) b`. |
+| `Term` | Derived | A positive expression in `Id`, used by `toSMC`. |
+| `Expr` | Core | Retain the context and result formulas under a chosen interpretation. A negative result at `G b` stores `p (Env g) b`. |
 | `Coexpr` | Core | One input and a computation context of outputs. A positive input gives a command. A negative input gives a stack. |
-| `toSMC`, `toSMC1` | Derived | Compile a positive input and result at `Plain Id` directly to a base arrow. `toSMC1` embeds both endpoints with `F`. |
-| `toPole`, `toPole1` | Derived | The corresponding runners at `Plain Pole` for dialogue programs. |
+| `toSMC`, `toSMC1` | Derived | Compile a positive input and result at `Id` directly to a base arrow. `toSMC1` embeds both endpoints with `F`. |
+| `toPole`, `toPole1` | Derived | The corresponding runners at `Pole` for dialogue programs. |
 | `runExpr1` | Derived | Compile a value morphism with both endpoints embedded by `F`. |
-| `runExpr` | Derived | Compile a positive input pattern. A positive body gives a value morphism and a negative body gives an arrow of `Restricted p`. |
-| `runCoexpr` | Derived | Bind a negative output pattern. A positive input gives a command of `Restricted p` and a negative input gives a stack arrow. |
+| `runExpr` | Derived | Compile a positive input pattern. A positive body gives a value morphism and a negative body gives an arrow of `p`. |
+| `runCoexpr` | Derived | Bind a negative output pattern. A positive input gives a command of `p` and a negative input gives a stack arrow. |
 | `procId` | Derived | Run `proc` at `Id` and unwrap the base arrow. Use this for feedback in a traced category. |
-| `proc` | Derived | Compile with `runExpr @(ViaForget p)`, insert `give` for a value result and unwrap the arrow of `p`. |
+| `proc` | Derived | Compile with `runExpr @(KleisliForget p)`, insert `give` for a value result and unwrap the arrow of `p`. |
 | `-$`, `$-` | Derived | Apply a pure value or stack arrow. Use `f -$ unit` for a closed wire. |
-| `-<`, `returnA` | Derived | Apply a stack arrow between shifted values. Use `x <- f` for a closed action in `cc`, or `x <- f -< ()` to embed a base arrow. `returnA` is identity. |
+| `-<`, `returnA` | Derived | Apply a stack arrow between shifted values. Use `x <- f` for a closed action in `c`, or `x <- f -< ()` to embed a base arrow. `returnA` is identity. |
 | `recast` | Evidence | Change depth or formula when the interpreted wire agrees. Keeps variable ids and the arrow. |
 | `unit`, `**` | Core | Introduce the wire unit or tensor two terms of the same polarity. The result is always `a :** b`. A Kleisli bind can unpack a tensor of returned values. |
 | `TensorTerms` | Evidence | Merge contexts. Pair values by tensor, Kleisli computations left to right by strength, and other computations by the profunctor tensor. |
 | `##` | Derived | Combine two covalues as the covalue of par. |
-| `value`, `operation` | Derived | Bring an embedded pure term or a closed primitive computation into the polarised syntax. |
+| `operation` | Derived | Bring a closed primitive computation into the polarised syntax. |
 | `lift` | Derived | Specify the positive result formula, e.g. `lift @(F b :** F c) f x`. The shorthand `f -< x` uses `lift @(F _)`. |
 | `liftExpr` | Core | Apply a value morphism, profunctor arrow or computation morphism according to the input and result formulas. |
 | `liftCoexpr` | Core | Precompose a coexpression with any of the same three kinds of arrows. |
@@ -223,13 +176,13 @@ because it can leave the output context in place.
 | `>-` | Derived | `k >- f` abbreviates `liftDn @(Dn (G _)) f k`. |
 | `contraLiftAs` | Derived | Reverse the arrow and compose it with a consumer or covalue using `compose`. |
 | `give`, `thunk`, `force` | Core | Return a value through corepresentability. Store and resume computations through representability. |
-| `ToExpr`, `Assemble`, `assemble` | Evidence | Assemble a tuple of expressions, coexpressions or open commands using `(**)`. The side selects the unit for `()` and the direction of constant arrows. If ambiguous, use `assemble @_ @P` for values or `assemble @_ @N` for stacks. |
+| `ToExpr`, `Assemble`, `assemble` | Evidence | Assemble a tuple of expressions, coexpressions or open commands using `(**)`. In a tuple bind, the focused components and expected result determine the side for `()` and constant arrows. If ambiguous, use `assemble @_ @P` for values or `assemble @_ @N` for stacks. |
 | `unitV` | Derived | The tensor unit as a positive term. |
-| `runClosed` | Derived | Interpret a closed computation as a morphism from the tensor unit when `Restricted p` is representable. In Hask, supply `()` to obtain the result. |
+| `runClosed` | Derived | Interpret a closed computation as a morphism from the tensor unit when `p` is representable. In Hask, supply `()` to obtain the result. |
 | `Judgement p d x y` | Core | An arrow between two interfaces at depth `d`. Each interface is `Open g` or `Focused a g`. A `Single a` is a focus with no remaining ports. |
 | `Sequent p d g delta` | Core | Both interfaces are open. Pair commands with `(**)` to combine both contexts. |
-| `OpSyn`, `withOpSyn` | Derived | Rotate one formula into the opposite polarity of `OpModel p`. |
-| `opSequent`, `Mirrored` | Derived | Turn an open command around, retaining port ids and applying `OpSyn` to each formula. |
+| `OpSyn`, `withOpSyn` | Derived | Rotate a formula into `OpModel p`, flipping its variance with `Flip` and its polarity with `Mirror`. |
+| `opSequent`, `Mirrored` | Derived | Turn an open command around, retaining port ids and rotating each direct formula `a` with `OpSyn (ToOp a)`. |
 | `Out p d g delta b`, `In p d g delta a` | Core | A command with a focused output or input alongside the named ports `g` and `delta`. |
 | `mu` | Core | Bind a stack pattern and focus the corresponding output. The body can use other inputs and outputs. |
 | `\|>`, `<\|` | Derived | Connect an expression and a coexpression at a shared formula. Write `m \|> k` or `k <\| m` to send a computation to a stack. Both sides accept tuples. |
@@ -237,7 +190,7 @@ because it can leave the output context in place.
 | `produce @a`, `consume @b` | Derived | Introduce a fresh `Up a` output or `Dn b` input in `SMC.do` and bind the returned value or stack. |
 | `receive` | Derived | Feed a suspended computation to a stack or tuple of stacks. The resulting `Coexpr d delta (Dn b)` focuses on the suspension and keeps the stack’s outputs. |
 | `Monadic` | Derived | `Monadic d g a` abbreviates `Expr d g (Up a)`. Bind it to get a value of formula `a`. |
-| `TermP` | Derived | A `Monadic` interpreted by `ViaForget p`. Use `proc` to compile the body to a promonad arrow. |
+| `TermP` | Derived | A `Monadic` interpreted by `KleisliForget p`. Use `proc` to compile the body to a promonad arrow. |
 
 ## Contexts and sequencing
 
@@ -246,17 +199,15 @@ because it can leave the output context in place.
 | Names | Role | What they express |
 | --- | --- | --- |
 | `Context`, `Local` | Evidence | Free positive variables in descending id order and a singleton context. |
-| `Reindex` | Derived | Carry a positive context to a model with the same value category. Each port keeps its id and replaces its formula `a` with `F (V a)`. |
 | `Env` | Derived | Tensor ports with the newest input last and newest output first. |
 | `KnownCtx` | Evidence | Recover the head and tail of a nonempty context, its tensor, and the equality relating that tensor to the rotated one. |
 | `Union` | Core | Compute the joint context by variable id. |
 | `Merge`, `Thin`, `BindVar` | Core | Supply two inputs from one context, adapt a branch to its surrounding ports, or bind a fresh port. `Thin` uses `BindVar` at each port. |
 | `Next` | Evidence | Compute the next free id after a pattern. Units and tuple constructors allocate no ids. |
 | `Match` | Evidence | Obtain the bound variables and a pure arrow supplying the body’s inputs. To run a suspended computation and bind its result, write `x <- force m`. |
-| `Bind`, `>>=` | Core | Substitute values or sequence computations. In `ViaForget`, `<-` can bind `G a` as a value at `F a`. Dually, in `ViaFree` it can bind `F a` as a stack at `G a`. Both preserve tensor patterns. A positive continuation result gets an implicit `give` after a computation bind. On coexpressions, bind an ordinary stack or bind a command at `Dn b` to a stack pattern at `b`. The latter inserts `receive` for a stack or tuple of stacks. |
-| `>>` | Syntax | Sequence a statement, closing commands or consuming ignored results as appropriate. |
-| `return`, `mfix`, `fail` | Syntax | GHC's recursive-do translation collects variables and exposes feedback. `fail` is an error fallback for failed patterns. Use `give` to explicitly turn a value into a computation. |
-| `thenClosed`, `thenOpen` | Derived | Sequence by corepresentability alone or carry captured inputs on the left using `Strong Tensor (Restricted (Induced p))`. Positive cut supplies this strength at an empty cocontext. |
+| `Bind`, `>>=` | Core | Substitute values or sequence computations. In `KleisliForget`, `<-` can bind `G (KL a)` as a value at `F a`. Dually, in `KleisliFree` it can bind `F (KL a)` as a stack at `G a`. Both preserve tensor patterns. A positive continuation result gets an implicit `give` after a computation bind. On coexpressions, bind an ordinary stack or bind a command at `Dn b` to a stack pattern at `b`. The latter inserts `receive` for a stack or tuple of stacks. |
+| `>>` | Syntax | Sequence a statement without allocating a port. Discard values by the counit, supply stacks with the monoid unit or close dialogue commands by IsoMix. |
+| `return`, `mfix`, `fail` | Syntax | GHC's recursive-do translation collects variables or covariables and exposes feedback. `fail` is an error fallback for failed patterns. Use `give` to explicitly turn a value into a computation. |
 
 ## Optional structure
 
@@ -264,7 +215,7 @@ because it can leave the output context in place.
 
 | Names | Role | What they express |
 | --- | --- | --- |
-| `lam` | Core | Curry a value pattern in `runExpr`, `proc` or `toSMC` with `RightClosed v`, `Promonad vv` and `Representable vv`. |
+| `lam` | Core | Curry a value pattern in `runExpr`, `proc` or `toSMC` with `RightClosed v`. |
 | `!`, `Apply` | Core and evidence | Apply a function to a value. An explicit `:->` determines the result formula. An embedded function takes it from context. |
 | `dup`, `drop` | Core | Explicit comultiplication and counit on a value. |
 | `append`, `empty` | Core | Precompose a stack with ordered multiplication or the unit of a monoid. |
@@ -291,29 +242,28 @@ from logical negation within a model.
 Opposition exchanges closure and coclosure. Reversing the tensor exchanges
 left and right. Neither step needs symmetry.
 
-In this table `q` is the endpoint promonad, `vv` for positive formulas and
-`cc` for negative ones. The middle columns use interpreted objects.
+The middle columns use interpreted objects.
 
-| Formula | Interpretation | Required structure | Rotation |
+| Formula | Interpretation | Required structure | `OpSyn` |
 | --- | --- | --- | --- |
-| `a :-> b` | `a ~~> (q % b)` | `RightClosed`, `Representable q` | `OpSyn b :<<- OpSyn a` |
-| `a :->> b` | `a ~>> (q % b)` | `LeftClosed`, `Representable q` | `OpSyn b :<- OpSyn a` |
-| `a :<- b` | `(q %% a) <~~ b` | `RightCoclosed`, `Corepresentable q` | `OpSyn b :->> OpSyn a` |
-| `a :<<- b` | `(q %% a) <<~ b` | `LeftCoclosed`, `Corepresentable q` | `OpSyn b :-> OpSyn a` |
+| `a :-> b` | `a ~~> (b)` | `RightClosed` | `OpSyn a :->> OpSyn b` |
+| `a :->> b` | `a ~>> (b)` | `LeftClosed` | `OpSyn a :-> OpSyn b` |
+| `a :<- b` | `a <~~ b` | `RightCoclosed` | `ToOp (FromOp (OpSyn b) :->> FromOp (OpSyn a))` |
+| `a :<<- b` | `a <<~ b` | `LeftCoclosed` | `ToOp (FromOp (OpSyn b) :-> FromOp (OpSyn a))` |
 
-For either polarity, `withOpSyn @p @a` supplies `KnownObj (OpSyn a)` from
-`KnownObj a`. This works for abstract formulas too. For example, rotating
-a coproduct and projecting its first branch only needs evidence for the
-original branches. `unmerge` uses the same `Mirrored` context as `opSequent`.
+For either polarity and variance, `withOpSyn @p @a` supplies `KnownObj (OpSyn a)` from
+`KnownObj a`. For a direct port, use `withOpSyn @p @(ToOp a)` to recover
+`KnownObj (OpSyn (ToOp a))`. `unmerge` uses the same `Mirrored` context as `opSequent`.
 
-For shifts, `KnownObj` requires both endpoint promonads. For negation,
-it requires an adjoint equivalence because the rotated model uses the
-inverse equivalence.
+For negation, `KnownObj` requires an adjoint equivalence because the rotated model uses the
+inverse equivalence. `Chirality p` adds port movement to a profunctor between
+monoidal categories. For example, `PairingP p r` moves a port by reassociating
+the inputs of `p`. This lets `lamC` and `applyC` work without either shift.
+Pairing covalues with `(##)` uses the lax monoidal structure of the representing
+functor of negation. Matching them uses its oplax structure.
 
 [Rotation](src/Proarrow/Tools/SMC/Internal/Model.hs) also transports
-`Chirality (Restricted p)` to `Chirality (Restricted (OpModel p))` when
-`p` is an adjunction between the Kleisli categories, `cc` is corepresentable
-and `vv` is representable. The rotated model uses the inverse negation
+`Chirality p` to `Chirality (OpModel p)`. The rotated model uses the inverse negation
 equivalence. Its `move` is the original model's `moveOutput`, which takes
 the first output to the last input. Its `restore` uses `restoreOutput`.
 An induced arrow in the rotated model is a coinduced arrow going the
@@ -329,16 +279,17 @@ not imply that the original model supports both operations.
 | Operations | How much can be shared? |
 | --- | --- |
 | `runExpr` ↔ `runCoexpr` | Both assemble the body and abstract a pattern at depth zero. They already use the same `Assemble` and `Match`. Rotating the entire Haskell callback would also require translating its tuple pattern. |
+| `rec` ↔ `rec` | Stack bindings rotate through `OpModel` to reuse value feedback. Left strength and costrength on `Induced` become right strength and costrength on `Coinduced`. |
 | `muTilde` (internal) ↔ `mu` | The test derives input abstraction from output abstraction with a captured input. The direct implementations share `patternWiring` and use opposite unitors when the residual context is empty. |
 | `output` ↔ `input` | Both are `Selected`. They mark different foci for `(>>=)`. |
 | `produce` ↔ `consume` | Already derived as `output (mu body)` and `input (muTilde body)` at the corresponding shifts. |
 | `cutPositive` ↔ `cutNegative` (internal) | Both use `connect`. Rotating the model exchanges the two cuts and reverses the arguments. Requiring both cuts in one model would exclude the one-sided Kleisli examples. |
-| `var` ↔ `covar` (internal) | The positive and negative cut identities exchange under rotation. Both definitions use the identity at `Restricted p`. |
-| `give` ↔ `receive` | At arrow level, `lmap f corepUniv` turns into `rmap k repUniv` under `Op`. Deriving `receive` through `OpModel` adds endpoint promonad constraints. Both use `Assemble` for tuples. |
+| `var` ↔ `covar` (internal) | The positive and negative cut identities exchange under rotation. They use `corepUniv` and `repUniv` of the model itself. |
+| `give` ↔ `receive` | At arrow level, `lmap f corepUniv` turns into `rmap k repUniv` under `Op`. Deriving `receive` through `OpModel` adds category constraints. Both use `Assemble` for tuples. |
 | `-$` ↔ `$-` | Apply a base arrow to a value or a stack with `liftExpr` or `liftCoexpr`. |
-| `-<` ↔ `>-` | Both use `AsArrow` to accept endpoint arrows directly and embed base arrows with `arr` before applying `liftUp` or `liftDn`. |
+| `-<` ↔ `>-` | Both take ordinary morphisms and apply `liftUp` or `liftDn`. |
 | `liftUp` ↔ `liftDn` | Cotabulate a stack arrow or tabulate a value arrow. The assembled argument supplies object evidence for the shift. |
-| `liftExpr` ↔ `liftCoexpr` | Both use `AsArrow` to embed base maps when needed, then `IsArrow` to inject the native morphism into the collage for composition. |
+| `liftExpr` ↔ `liftCoexpr` | Both use `IsArrow` to inject the native morphism into the collage for composition. |
 | `dup` ↔ `append`, `drop` ↔ `empty` | Both derivations typecheck through a rotated expression. The existing `rmap` and `lmap` definitions are shorter. The algebraic duality already lives in `Comonoid (OP m)` for a monoid `m`. |
 | `with` ↔ `copair` | Both use `Thin`. Their branch operations share an implementation through `Op`. The test compares the direct implementation with rotated `with`. |
 | `(**)` | One implementation for expressions, coexpressions and open commands. `Inputs` and `Outputs` choose the wiring. Exchanging two effectful arguments is a separate question governed by `premon`. |
@@ -349,6 +300,12 @@ not imply that the original model supports both operations.
 | `ctxCase`, `withCtxOb`, `ctxOb`, `withSynOb`, `synOb` (internal) | Already generic across both sides. |
 
 ### Additive branches
+
+The supplied expression already witnesses its result object. Thus
+`absorb` needs no `KnownObj`, and `inl` and `inr` need it only for the
+other summand. `absurd` needs it only for the result of elimination.
+For `exl` and `exr`, evidence for the product object alone does not
+give evidence for its individual factors.
 
 After `Thin` adapts each branch to the common context, `with` uses
 [`pairP`](src/Proarrow/Limit/BinaryProduct.hs) and `copair` uses
@@ -365,37 +322,16 @@ of a product stack. It uses `pairP` and the comparison
 ((a ** x) && (b ** x)) ~> ((a && b) ** x)
 ```
 
-Right coclosure supplies this map via `distRClosed` in the opposite category.
+The map is `distR` in `OPPOSITE c`. For `Replies`, `c` is `OPPOSITE Type`,
+so the double opposite inherits distributivity directly from `Type`.
 Both operations use `compose`. In `caseOf` the scrutinee feeds the
 branches. In `coCase` the branches feed the stack. Both require `Profunctor p` for collage composition.
 
-### Freyd abstraction and its stack dual
+### Abstraction and its stack dual
 
-A function captures the context and delays the effects of its body.
-Write `x` for the tensor of the captured ports. On values, `lam` uses
-
-```haskell
-vv (x ** a) b
-  ≅ x ** a ~> vv % b
-  ≅ x ~> (a ~~> (vv % b))
-```
-
-The final arrow enters `vv` through `arr`. Application pairs the function
-and argument using `premon`, then composes with `tabulate apply`.
-An embedded `F (a ~~> b)` still uses ordinary evaluation.
-
-The [rotation test](test/Props/SMC/Dual.hs) checks the stack dual on
-a rotated Writer endpoint. The bound output is on the left, so the
-corresponding operation uses left coclosure.
-
-```haskell
-cc b (a ** x)
-  ≅ cc %% b ~> a ** x
-  ≅ ((cc %% b) <<~ a) ~> x
-```
-
-Again the final arrow enters the endpoint through `arr`. Stack application
-precomposes the paired stacks with `cotabulate coevalL`.
+In the value category `lam` uses `x ** a ~> b ≅ x ~> (a ~~> b)`.
+The dual construction uses coclosure on stacks. To delay a computation
+in a value, use `thunk` and `force`.
 
 ### Currying through a proadjunction
 
@@ -425,26 +361,23 @@ in the opposite category.
 | `exl`, `exr`, `absorb` | Precompose a stack with the left injection, right injection or initial map. The test compares rotated `exl` with `liftCoexpr @(G Int) Left route`. |
 | `inl`, `inr` | Precompose a stack with a projection. The underlying projections and injections are already dual in the category library. |
 | `caseOf`, `ifThenElse`, `absurd` | The private `coCase` experiment covers product stacks with captured outputs. `ifThenElse` is an alias for `caseOf`. `absurd` also carries a residual argument. |
-| `thenClosed`, `thenOpen` | `thenOpen` carries captured inputs with `second'` and calls `thenClosed` on `p`. Its internal dual `beforeOpen` carries captured outputs with `first'` and calls `thenClosed` on `Op p`. |
-| `runExpr1`, `runClosed`, `operation`, `value`, `recast` | Specializations for embedded objects, closed commands, primitives and value conversion. A stack runner can already specialize `runCoexpr` to `G` objects. |
+| `runExpr1`, `runClosed`, `operation`, `recast` | Specializations for embedded objects, closed commands, primitives and value conversion. A stack runner can already specialize `runCoexpr` to `G` objects. |
 | `lam`, `(!)` | The [rotation test](test/Props/SMC/Dual.hs) implements `colam` and `coapply` with the left coexponential `b :<<- a`. The bound output comes first. `lamC` and `applyC` move a port through chirality within a single model. |
-| `loop` ↔ `coLoop` | `loop` traces the right wire of an induced arrow. `coLoop` traces the left wire of a coinduced arrow. They use right and left costrength respectively, with no symmetry requirement. `loop` inserts `give` for a value body and `coLoop` inserts `receive` for a stack body. |
-| `mfix`, `sumOver`, `delta`, `(*^)`, `(^*)` | Recursive blocks and stack-side index operations have no dual syntax yet. Left and right scalar multiplication both operate on expressions. |
+| `loop` ↔ `coLoop` | `loop` traces the right wire of `Induced p`. `coLoop` traces the left wire of `Coinduced p`. They use right and left costrength respectively, with no symmetry requirement. `loop` inserts `give` for a value body and `coLoop` inserts `receive` for a stack body. |
+| `sumOver`, `delta`, `(*^)`, `(^*)` | Stack-side index operations have no dual syntax yet. Left and right scalar multiplication both operate on expressions. |
 | `contraLiftAs`, `(##)`, `lamC`, `applyC`, `cont`, `cut`, `cutN`, `doubleNegV`, `doubleNegInvV`, `doubleNegC`, `doubleNegInvC` | These operate within a chosen negation structure. A rotated stack version would need a compatible negation structure for the rotated model. Both double-negation pairs act on expressions. |
 | `mix`, `unmix`, `classical`, `create`, `annihilate` | These specialize to the dialogue pole. `mix` and `unmix` are inverses. The cup and cap are related by compact duality, but `annihilate` already works under the weaker IsoMix assumption. |
 
 Both public operators come from [Term.hs](src/Proarrow/Tools/SMC/Internal/Term.hs).
 `m |> k` and `k <| m` connect the same expression and coexpression.
-A first-class dialogue consumer is itself an expression at `Neg a`.
+A first-class dialogue consumer is itself an expression at `Consumer a`.
 Supply its input with [`cut k x`](src/Proarrow/Tools/SMC/Internal/Dialogue.hs).
 
 The remaining front ends (`proc`, `procId`, `toSMC`, `toSMC1`, `toPole`, `toPole1`, `lift`,
-`returnA`, `unit`, `(>>)`, `return` and `fail`) favour the value
-side. The selected-input and selected-output instances of `(>>=)`
-are the two-sided part of that notation. `plain` and `unPlain` wrap and
-unwrap the same arrow.
+`returnA`, `unit`, `return` and `fail`) favour the value
+side. Both `(>>=)` and `(>>)` work on either side.
 
 ## What could go away?
 
-- **Choose the interpretation.** `Expr @(Plain Pole)` and `TermP p` give `Up` different meanings. [The profunctor test](test/Examples/Duploid/Transform.hs) uses `liftExpr` twice with no adjunction.
+- **Choose the interpretation.** `Expr @Pole` and `TermP p` give `Up` different meanings. [The profunctor test](test/Examples/Duploid/Transform.hs) uses `liftExpr` twice with no adjunction.
 - **Keep the unit statement instance.** It puts the unit on the left of the captured context so a cap needs no extra swap. The [compact-closed rewrite test](test/Examples/HypergraphRewrite.hs) detects the difference in generated expressions even when their denotations agree.

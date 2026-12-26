@@ -10,9 +10,8 @@ import Data.Kind (Type)
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Sub (SUBCAT (..), Sub (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
-import Proarrow.Category.Monoidal.Cut (NegativeAction (..), NegativeCut (..), PositiveAction (..), PositiveCut (..))
+import Proarrow.Category.Monoidal.Cut (NegativeAction (..), PositiveAction (..))
 import Proarrow.Category.Monoidal.EndoProf (ENDO (..), Endo (..), OnE)
-import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.Strength (Strong (..), second')
 import Proarrow.Core
   ( CAT
@@ -33,10 +32,9 @@ import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Coproduct ((:+:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..), DayUnit (..), day)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
-import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted (..), pattern Plain)
 import Proarrow.Profunctor.Representable (Rep (..), Representable (..))
 import Proarrow.Testing (expect)
-import Proarrow.Tools.SMC (consume, liftExpr, mu, plain, produce, runExpr, unPlain, (<|), type F, type G, type (:**))
+import Proarrow.Tools.SMC (consume, liftExpr, mu, produce, runExpr, (<|), type F, type G, type (:**))
 import Proarrow.Tools.SMC qualified as SMC
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
@@ -51,7 +49,7 @@ instance (Monoidal k) => FunctorForRep (ForgetStrong :: StrongSub k +-> (k +-> k
   fmap (Sub (Endo n)) = Prof n
 
 type Command k = Rep (ForgetStrong :: StrongSub k +-> (k +-> k))
-type ModelAt k = Plain (Command k)
+type ModelAt k = (Command k)
 
 -- Pick the strength acting on the Id factor locally. Day admits other
 -- strengths, so avoid a global instance for Day Id.
@@ -90,12 +88,12 @@ cut
 cut f g (Day l z x r) = case distribute (Day l z (f x) r) of
   za :.: y -> g za :.: y
 
-instance (Monoidal k) => NegativeAction Tensor (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
+instance (Monoidal k) => NegativeAction (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
   cutWithN @(SUB (E _)) @_ @(SUB (E _)) @_ @(SUB (E _)) (Rep (Prof f)) (Rep (Prof g)) =
     Rep (Prof (cut f g))
 
 -- Move the free Id past the residual input, entirely inside Day.
-instance (SymMonoidal k) => PositiveAction RightTensor (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
+instance (SymMonoidal k) => PositiveAction (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
   cutWithP @a @_ @(SUB (E _)) @_ @(SUB (E _)) (Rep (Prof f)) (Rep (Prof g)) =
     Rep (Prof (cut f (extend g . unProf (associator . (swap ** obj @a) . associatorInv . (id ** Prof unFree)))))
 
@@ -110,10 +108,10 @@ program
 program f g = unProf (index command)
   where
     command :: Command k (Day z x) (SUB (E (w :.: y)))
-    command = unPlain $ runExpr @(ModelAt k) @(F _ :** F _) @(G _ :** G _) \(z, x) ->
+    command = runExpr @(ModelAt k) @(F _ :** F _) @(G _ :** G _) \(z, x) ->
       mu \(done, kept) -> SMC.do
-        a <- produce @(F a) \next -> (next, kept) <| liftExpr (plain (Rep (Prof f))) x
-        done <| liftExpr (plain (Rep (Prof g))) (z, a)
+        a <- produce @(F a) \next -> (next, kept) <| liftExpr (Rep (Prof f)) x
+        done <| liftExpr (Rep (Prof g)) (z, a)
 
 type H = Id :: CAT Type
 type X = FreeStrong H :.: H
@@ -175,16 +173,16 @@ type DOut = SUB (E (J :+: J)) :: StrongSub Bit
 
 -- Empty residual contexts. Exercise both SMC cuts through Plain.
 pos :: forall a x w. (Profunctor a, Profunctor x, Ob w) => Q x (Q %% a) -> Q a w -> Q x w
-pos f g = case cutP @(Restricted (ModelAt Bit)) @a @x @Unit @Unit @w
-  (Restricted (Plain (rmap rightUnitorInv f)))
-  (Restricted (Plain (lmap leftUnitor g))) of
-  Restricted (Plain h) -> dimap leftUnitorInv rightUnitor h
+pos f g = case cutWithP @(ModelAt Bit) @a @x @Unit @Unit @w
+  (rmap rightUnitorInv f)
+  (lmap leftUnitor g) of
+  h -> dimap leftUnitorInv rightUnitor h
 
 neg :: forall b x w. (Ob b, Profunctor x, Ob w) => Q x b -> Q (Q % b) w -> Q x w
-neg f g = case cutN @(Restricted (ModelAt Bit)) @b @x @Unit @Unit @w
-  (Restricted (Plain (rmap rightUnitorInv f)))
-  (Restricted (Plain (lmap leftUnitor g))) of
-  Restricted (Plain h) -> dimap leftUnitorInv rightUnitor h
+neg f g = case cutWithN @(ModelAt Bit) @b @x @Unit @Unit @w
+  (rmap rightUnitorInv f)
+  (lmap leftUnitor g) of
+  h -> dimap leftUnitorInv rightUnitor h
 
 -- J ≅ F I and the unit map I → J.
 feed :: Q J (Q %% I0)
@@ -206,16 +204,16 @@ observe (Rep (Prof n)) = (at Zero, at One)
 
 -- The first bind is the outer cut. Only the order of the binds changes.
 tagAfter, tagBefore :: Q J DOut
-tagAfter = unPlain $ runExpr @(ModelAt Bit) @(F _) @(G _) \x ->
+tagAfter = runExpr @(ModelAt Bit) @(F _) @(G _) \x ->
   mu \done -> SMC.do
-    k <- consume @(G BOut) \q -> done <| liftExpr (plain tag) q
-    a <- produce @(F I0) \next -> next <| liftExpr (plain feed) x
-    k <| liftExpr (plain middle) a
-tagBefore = unPlain $ runExpr @(ModelAt Bit) @(F _) @(G _) \x ->
+    k <- consume @(G BOut) \q -> done <| liftExpr tag q
+    a <- produce @(F I0) \next -> next <| liftExpr feed x
+    k <| liftExpr middle a
+tagBefore = runExpr @(ModelAt Bit) @(F _) @(G _) \x ->
   mu \done -> SMC.do
-    a <- produce @(F I0) \next -> next <| liftExpr (plain feed) x
-    k <- consume @(G BOut) \q -> done <| liftExpr (plain tag) q
-    k <| liftExpr (plain middle) a
+    a <- produce @(F I0) \next -> next <| liftExpr feed x
+    k <- consume @(G BOut) \q -> done <| liftExpr tag q
+    k <| liftExpr middle a
 
 test :: TestTree
 test =

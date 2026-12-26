@@ -100,7 +100,7 @@ import Proarrow.Category.Instance.OpenGame
   )
 import Proarrow.Category.Instance.OpenGame qualified as Generic
 import Proarrow.Category.Monoidal.Strictified (Fold)
-import Proarrow.Core (CAT, CategoryOf (..), Profunctor, Promonad)
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor)
 import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Tools.SMC (Expr, Model, SYN ((:**)), liftExpr, type F)
@@ -239,8 +239,8 @@ finish f = Game (fromLens (lens (P.const ()) (\(x, ()) -> f x)))
 -- This is explicit observation sharing, not a global copying or feedback
 -- structure on games. Both returned wires must be used by the SMC program.
 observe
-  :: forall {cc} {vv} {p :: Model cc (vv :: CAT GAME)} x s d g d'
-   . (Profunctor p, Promonad vv)
+  :: forall {c} {p :: Model c GAME} x s d g d'
+   . (Profunctor p)
   => Expr @p d g (F (G x s))
   -> Expr d' g (F (G x s) :** F (G x ()))
 observe value = liftExpr @(F (G x s) :** F (G x ())) (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s)))) value
