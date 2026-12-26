@@ -332,10 +332,10 @@ instance
 
 -- | A binding supplies a value to the body or receives a computation
 -- from it. The newest input is on the right, the newest output on the left.
-type Binding :: Form p s -> Ports p s -> Ports p s -> Type
+type Binding :: forall {c} {v} {k} {p :: Model c v} {s :: SIDE p k}. k -> Ports p s -> Ports p s -> Type
 type family Binding a g r where
-  Binding (a :: Form p P) g r = Env r ** V a ~> Env g
-  Binding (b :: Form p N) g r = Env g ~> C b ** Env r
+  Binding a (g :: Context p) r = Env r ** a ~> Env g
+  Binding b (g :: CoContext p) r = Env g ~> b ** Env r
 
 -- | Remove the newest id from the body context when used. When unused,
 -- discard its input or introduce its output. The dependency computes
@@ -343,7 +343,7 @@ type family Binding a g r where
 type BindVar
   :: forall {v} {c} (p :: Model c v) {s}. Nat -> Form p s -> Ports p s -> Ports p s -> Constraint
 class (KnownCtx r) => BindVar @p n (a :: Form p s) g r | n g -> r where
-  bindVar :: Binding a g r
+  bindVar :: Binding (Interp a) g r
 
 instance (BindVarBy @p GT n a '[] '[]) => BindVar @p n (a :: Form p s) '[] '[] where
   {-# INLINE bindVar #-}
@@ -360,7 +360,7 @@ type BindVarBy
   :: forall {v} {c} (p :: Model c v) {s}
    . Ordering -> Nat -> Form p s -> Ports p s -> Ports p s -> Constraint
 class BindVarBy @p o n a g r | o n g -> r where
-  bindVarBy :: Binding a g r
+  bindVarBy :: Binding (Interp a) g r
 
 -- A wire may have embedded the variable as F (V a). Its id
 -- and interpreted object must still agree with the binder.

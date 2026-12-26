@@ -133,6 +133,8 @@ instance (TracedMonoidal k) => RightClosed (INT k) where
 instance (TracedMonoidal k) => Dialogue (INT k) where
   type Dual (I p n) = I n p
   withObDual r = r
+  applyDual @(I p n) =
+    withOb2 @k @p @n $ withOb2 @k @n @p $ Int (rightUnitorInv @k @(p ** n) . swap @k @n @p . rightUnitor @k @(n ** p))
   dual (Int @ap @am @bp @bm f) = Int (swap @k @am @bp . f . swap @k @bm @ap)
   linDist @(I ap am) @(I bp bm) @(I cp cm) (Int f) =
     withOb2 @(INT k) @(I bp bm) @(I cp cm) (Int (associator @k @am @bm @cm . f . associatorInv @k @ap @bp @cp))
@@ -147,8 +149,7 @@ instance (TracedMonoidal k) => StarAutonomous (INT k) where
 instance (TracedMonoidal k) => IsoMix (INT k) where
   dualUnit = id
   dualUnitInv = id
-  dualityCounit @(I p n) =
-    withOb2 @k @p @n $ withOb2 @k @n @p $ Int (rightUnitorInv @k @(p ** n) . swap @k @n @p . rightUnitor @k @(n ** p))
+  dualityCounit @a = applyDual @(INT k) @a
 
 instance (TracedMonoidal k) => CompactClosed (INT k) where
   distribDual @(I ap am) @(I bp bm) = withOb2 @(INT k) @(I ap am) @(I bp bm) (Int (swap @k @(am ** bm) @(ap ** bp)))

@@ -119,8 +119,7 @@ instance
   {-# INLINE (>>=) #-}
   Sequent u >>= body = case assemble @p @P @d (body ()) of
     Judged f ->
-      let inputs = first @(Env h) u \\ f
-      in Judged (lmap (merge @p @g @h) (compose (Value (rmap (leftUnitor @v @(Env h)) inputs)) f)) \\ f
+      Judged (lmap (merge @p @g @h) (compose (Value (rmap (leftUnitor @v @(Env h)) (first @(Env h) u))) f)) \\ f
 
 -- Substitution acts on the inputs of either kind of body.
 instance

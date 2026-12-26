@@ -1,5 +1,6 @@
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE RecursiveDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | Direct-style cuts over the negative fragment of SMC.
 -- See Direct.md for the two readings of a single computation.

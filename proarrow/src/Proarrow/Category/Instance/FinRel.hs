@@ -202,6 +202,7 @@ instance RightClosed FINREL where
 
 instance Dialogue FINREL where
   type Dual n = n
+  applyDual @x = cap @x
   withObDual r = r
   dual = dagger
   linDist @(FR a) @(FR b) @(FR c) (FinRel m) = withOb2 @_ @(FR b) @(FR c) $ FinRel (P.fmap combines (chunks @a @b m))

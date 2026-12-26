@@ -16,7 +16,7 @@ index 9bb174a..c5101e2 100644
 +          cp -r ${PKGDIR_proarrow}/docs .
 +      - name: Upload GH pages artifact
 +        uses: actions/upload-pages-artifact@v4.0.0
-+        if: ${{ github.ref_name == 'main' && matrix.compiler == 'ghc-9.12.2' }}
++        if: ${{ github.ref_name == 'main' && matrix.compiler == 'ghc-9.12.4' }}
 +        with:
 +          path: docs
        - name: unconstrained build

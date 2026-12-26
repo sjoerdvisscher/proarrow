@@ -276,6 +276,7 @@ instance RightClosed DOT where
 
 instance Dialogue DOT where
   type Dual a = a
+  applyDual @x = cap @x
   withObDual r = r
   dual = dualHG
   linDist @a @b @c = linDistHG @a @b @c

@@ -242,6 +242,10 @@ instance Dialogue () where
 instance Dialogue BOOL where
   type Dual (a :: BOOL) = Not a
   withObDual r = r
+
+  -- GHC 9.10 cannot instantiate the defaults through non-injective families.
+  curryDual @a @b f = dual (rightUnitorInv @BOOL @b) . linDist @BOOL @a @b @Unit f
+  applyDual @a = linDistInv @BOOL @(Dual a) @a @Unit (dual (rightUnitor @BOOL @a))
   dual Fls = Tru
   dual F2T = F2T
   dual Tru = Fls
@@ -258,6 +262,8 @@ instance Dialogue BOOL where
 instance (Dialogue j, Dialogue k) => Dialogue (j, k) where
   type Dual '(a, b) = '(Dual a, Dual b)
   withObDual @'(a, b) r = withObDual @j @a (withObDual @k @b r)
+  curryDual @'(a1, a2) @'(b1, b2) (f :**: g) = curryDual @j @a1 @b1 f :**: curryDual @k @a2 @b2 g
+  applyDual @'(a, b) = applyDual @j @a :**: applyDual @k @b
   dual (f :**: g) = dual f :**: dual g
   linDist @'(a1, a2) @'(b1, b2) @'(c1, c2) (f :**: g) = linDist @j @a1 @b1 @c1 f :**: linDist @k @a2 @b2 @c2 g
   linDistInv @'(a1, a2) @'(b1, b2) @'(c1, c2) (f :**: g) = linDistInv @j @a1 @b1 @c1 f :**: linDistInv @k @a2 @b2 @c2 g

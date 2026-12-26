@@ -311,6 +311,7 @@ instance (P.Num a) => RightClosed (MatK a) where
 
 instance (P.Num a) => Dialogue (MatK a) where
   type Dual n = n
+  applyDual @x = cap @x
   withObDual r = r
 
   -- Composition and compact duality use the bilinear pairing. For complex

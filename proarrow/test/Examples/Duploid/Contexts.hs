@@ -1,6 +1,7 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE RecursiveDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | How much of ordinary SMC can we recover by choosing an adjunction?
 module Examples.Duploid.Contexts where

@@ -14,7 +14,7 @@ import Prelude (type (~))
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), toEl)
-import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), linDistDefault, linDistInvDefault)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Colimit.NaturalNumbers (HasParamNNO (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, WrappedOb, dimapDefault)
@@ -80,6 +80,8 @@ instance (RightClosed k) => RightClosed (CPS (r :: k)) where
 -- | The dual of @a@ is @a '~~>' r@, the functor 'Proarrow.Category.Monoidal.Closed.Not' @r@ on
 -- objects. The pole is @Unit ~~> r@, isomorphic to @r@ by evaluation at the unit and 'toEl'.
 instance (RightClosed k, SymMonoidal k, Ob r) => Dialogue (CPS (r :: k)) where
+  linDist @a @b @c = linDistDefault @a @b @c
+  linDistInv @a @b @c = linDistInvDefault @a @b @c
   type Dual (a :: CPS r) = C (UN C a ~~> r)
   withObDual @(C a) r' = withObExp @k @a @r r'
   curryDual @(C a) @(C b) (Cps f) =

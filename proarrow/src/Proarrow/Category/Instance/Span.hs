@@ -95,6 +95,7 @@ instance (HasPullbacks k, HasProducts k) => RightClosed (SPAN k) where
 
 instance (HasPullbacks k, HasProducts k) => Dialogue (SPAN k) where
   type Dual a = a
+  applyDual @a = cap @a
   withObDual r = r
   dual (Span f g) = Span g f
   linDist @(SP a) @(SP b) (Span f g) = Span (fst @k @a @b . f) (snd @k @a @b . f &&& g)

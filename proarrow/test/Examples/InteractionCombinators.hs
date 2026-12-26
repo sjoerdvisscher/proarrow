@@ -1,5 +1,6 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | Compile SMC terms to Lafont's interaction nets through the Int construction.
 module Examples.InteractionCombinators (test) where

@@ -35,9 +35,9 @@ jobs:
             compilerVersion: 9.14.1
             setup-method: ghcup
             allow-failure: false
-          - compiler: ghc-9.12.2
+          - compiler: ghc-9.12.4
             compilerKind: ghc
-            compilerVersion: 9.12.2
+            compilerVersion: 9.12.4
             setup-method: ghcup
             allow-failure: false
           - compiler: ghc-9.10.3
@@ -220,7 +220,7 @@ jobs:
           cp -r ${PKGDIR_proarrow}/docs .
       - name: Upload GH pages artifact
         uses: actions/upload-pages-artifact@v4.0.0
-        if: ${{ github.ref_name == 'main' && matrix.compiler == 'ghc-9.12.2' }}
+        if: ${{ github.ref_name == 'main' && matrix.compiler == 'ghc-9.12.4' }}
         with:
           path: docs
       - name: unconstrained build

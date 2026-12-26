@@ -12,6 +12,7 @@ module Proarrow.Tools.SMC.Internal.Model
   , pattern Command
   , pattern Stack
   , compose
+  , SameSide
   , IsArrow (..)
   , Rot
   , unRotArrow

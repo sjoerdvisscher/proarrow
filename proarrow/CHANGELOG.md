@@ -518,6 +518,10 @@
 * `Proarrow.Optic.Action` exposes `MonoidalOptic` and `monoidalOptic`.
 * `testLawsWithOptions` in `Proarrow.Testing.Laws.Run` configures falsify options
   for each law.
+* `testMonStrong` and `testFreyd` use `genSomeSmall` for auxiliary objects to
+  keep triple tensors manageable. The profunctor element generator is unchanged.
+* The test suite compiles the largest SMC examples without optimization to
+  reduce compile time and peak heap usage. Library optimization is unchanged.
 
 ### Squares
 

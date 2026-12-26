@@ -43,12 +43,12 @@ type ToExpr @p t d g a = Assemble p P d t (Expr @p d g a)
 instance (q ~~ p, e ~ d, r ~ Judgement q e h l) => Assemble p side d (Judgement q e (h :: Interface q i) (l :: Interface q j)) r where
   assemble x = x
 
--- An arrow constant leaves the context on its own side empty.
-type ConstantPort
-  :: forall {v} {c} {u} {w} (p :: Model c v). SIDE p u -> forall (s :: SIDE p w) -> Base s -> Interface p s
-type family ConstantPort end side a where
-  ConstantPort s s a = Open '[]
-  ConstantPort end side a = Single (Atom a)
+-- A value has its context on the input side, a stack on the output side.
+-- Constants have an empty context and variables a singleton.
+type TermPort :: SIDE p u -> Ports p s -> Form p s -> Interface p s
+type family TermPort end g a where
+  TermPort s (g :: Ports p s) a = Open g
+  TermPort end g a = Single a
 
 -- A known tuple selects its own instance. For a constant at abstract k,
 -- Hom k may still unify with a tuple constructor. Allow the constant
@@ -58,8 +58,8 @@ instance
   ( IsArrow (Arrow p side side)
   , q x y ~ hom a b
   , hom ~ Native (Arrow p side side)
-  , g ~ ConstantPort @p P side a
-  , delta ~ ConstantPort @p N side b
+  , g ~ TermPort P ('[] :: Ports p side) (Atom a)
+  , delta ~ TermPort N ('[] :: Ports p side) (Atom b)
   , a ~ ObjectOf g
   , b ~ ObjectOf delta
   , r ~ Judgement p d g delta
@@ -74,13 +74,16 @@ instance (Monoidal v, r ~ Expr @p d '[] (I :: Form p P)) => Assemble (p :: Model
 instance (Monoidal c, r ~ Coexpr @p d '[] (I :: Form p N)) => Assemble (p :: Model c v) N d () r where
   assemble () = Sequent id
 
--- A focused term fixes the direction for its siblings, including
--- constants. Open commands and raw Haskell values leave it undecided.
+-- The open context determines the assembly side. Unlike 'TermPort', this
+-- also covers commands whose context and focus have different polarities.
+-- Two open contexts leave the choice undecided.
 type family AssemblySide (side :: SIDE p u) (t :: Type) :: Constraint where
   AssemblySide side (Judgement q d (Open (g :: Ports q i)) (Single a)) = (side ~~ i)
   AssemblySide side (Judgement q d (Single a) (Open (delta :: Ports q s))) = (side ~~ s)
   AssemblySide side t = ()
 
+-- Check each component before combining them. In (x, ()) the unit needs
+-- the side of x before we can infer the interfaces of the pair.
 instance
   ( AssemblySide side (Judgement p d g a)
   , AssemblySide side (Judgement p d h b)
@@ -187,7 +190,7 @@ liftCoexpr f t = case assemble @p @N @e t of
 
 type TensorTerms
   :: forall {v} {c} (p :: Model c v) {s}. Context p -> Context p -> Form p s -> Form p s -> Constraint
-type TensorTerms @p g h (_ :: Form p s) _ =
+type TensorTerms @p g h (a :: Form p s) b =
   ( Merge g h
   , PremonoidalProfunctor (Arrow p P s)
   )
