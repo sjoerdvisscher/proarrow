@@ -90,6 +90,9 @@ swapAction = KP.proc @I @(F (Bool, Bool)) \() -> S.do
 
 type Log = HaskValue [String] :: CAT Type
 
+logEvents :: Log a b -> [String]
+logEvents (HaskValue xs) = xs
+
 logged :: KP.TermP Log 0 '[] (T.Bit :** T.Bit)
 logged = S.do
   x <- choose "first"
@@ -236,13 +239,11 @@ test =
         let f, g :: Log () ()
             f = HaskValue ["first"]
             g = HaskValue ["second"]
-            events :: Log a b -> [String]
-            events (HaskValue xs) = xs
             expected = ["first", "second"]
-        expect "composition" expected (events (g . f))
-        expect "tensor" expected (events (f ** g))
-        expect "premon" expected (events (premon f g))
-        expect "proc" expected (events plain)
+        expect "composition" expected (logEvents (g . f))
+        expect "tensor" expected (logEvents (f ** g))
+        expect "premon" expected (logEvents (premon f g))
+        expect "proc" expected (logEvents plain)
         case logged of
           Sequent (KleisliForget (HaskValue actual)) -> expect "log" expected actual
     , testProperty "a pattern copies a result without repeating its action" $
@@ -256,18 +257,16 @@ test =
             b = HaskValue ["second"]
             enter :: Log (Bool, Int) (Bool, Int) -> Transform T.BitState Log Int Int
             enter = wrap
-            events (HaskValue xs) = xs
-        expect "composition" (events (b . a)) (events (unwrap (enter b . enter a)))
-        expect "unit" [] (events (unwrap (id :: Transform T.BitState Log Int Int)))
+        expect "composition" (logEvents (b . a)) (logEvents (unwrap (enter b . enter a)))
+        expect "unit" [] (logEvents (unwrap (id :: Transform T.BitState Log Int Int)))
     , testProperty "the dual composes without corepresentability of the effect" $ do
         let a, b :: Log (Bool -> Int) (Bool -> Int)
             a = HaskValue ["first"]
             b = HaskValue ["second"]
             enter :: Log (Bool -> Int) (Bool -> Int) -> CoTransform T.BitState Log Int Int
             enter = wrapCo
-            events (HaskValue xs) = xs
-        expect "composition" (events (b . a)) (events (unwrapCo (enter b . enter a)))
-        expect "unit" [] (events (unwrapCo (id :: CoTransform T.BitState Log Int Int)))
+        expect "composition" (logEvents (b . a)) (logEvents (unwrapCo (enter b . enter a)))
+        expect "unit" [] (logEvents (unwrapCo (id :: CoTransform T.BitState Log Int Int)))
     , testProperty "store over an environment extracts and extends at each position" $ do
         let values False = 3 :: Int
             values True = 7

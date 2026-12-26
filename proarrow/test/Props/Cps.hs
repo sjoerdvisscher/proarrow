@@ -1,4 +1,4 @@
-{-# OPTIONS_GHC -Wno-orphans #-}
+{-# OPTIONS_GHC -O0 -Wno-orphans #-}
 
 module Props.Cps where
 

@@ -163,7 +163,7 @@ type family Next d t where
 type Match
   :: forall {v} {c} (p :: Model c v) {s}. Nat -> Form p s -> Type -> Ports p s -> Ports p s -> Constraint
 class Match @p d a t h r where
-  patternWiring :: (t, Binding a h r)
+  patternWiring :: (t, Binding (Interp a) h r)
 
 -- A bare statement introduces no port. Use the same wiring as an
 -- unused variable or covariable, except at the structural unit.
@@ -226,20 +226,25 @@ type MatchPair
   :: forall {v} {c} (p :: Model c v) {s}
    . Nat -> Form p s -> Type -> Type -> Ports p s -> Ports p s -> Constraint
 class MatchPair @p d (a :: Form p s) x y h r where
-  pairWiring :: ((x, y), Binding a h r)
+  pairWiring :: ((x, y), Binding (Interp a) h r)
 
 instance (MatchPair @p d a x y h r) => Match @p d (a :: Form p s) (x, y) h r where
   patternWiring = pairWiring @p @d @a @x @y @h @r
 
--- Remove the newest component first, the right one for inputs
--- and the left one for outputs.
+-- Default an unconstrained lambda argument to one port. A known tuple
+-- goes through MatchPair even if its formula is still unknown.
 instance
   {-# INCOHERENT #-}
-  ( t ~ Expr @p (DepthOf t) (Local d a) a
+  ( t ~ Judgement p (DepthOf t) g delta
+  , g ~ TermPort P (Local d a) a
+  , delta ~ TermPort N (Local d a) a
+  , ObjectOf g ~ Interp a
+  , ObjectOf delta ~ Interp a
+  , SameSide p s
   , KnownObj a
   , BindVar d a h r
   )
-  => Match @(p :: Model c v) d (a :: Form p P) t h r
+  => Match @p d (a :: Form p s) t h r
   where
   patternWiring = (Sequent (synOb @p @a), bindVar @p @d @a @h @r)
 
@@ -262,16 +267,6 @@ instance
         b = synOb @p @b
     in ((x, y), f . (l M.** b) . M.associatorInv' (ctxOb @p @r) (synOb @p @a) b)
 
-instance
-  {-# INCOHERENT #-}
-  ( t ~ Coexpr @p (DepthOf t) (Local d b) b
-  , KnownObj b
-  , BindVar d b h r
-  )
-  => Match @(p :: Model c v) d (b :: Form p N) t h r
-  where
-  patternWiring = (Sequent (synOb @p @b), bindVar @p @d @b @h @r)
-
 instance (Monoidal c, KnownCtx h, h ~ r) => Match @(p :: Model c v) d (I :: Form p N) () h r where
   patternWiring = ((), withCtxOb @p @h (leftUnitorInv @c @(Env h)))
 
@@ -291,23 +286,15 @@ instance
         a = synOb @p @a
     in ((x, y), M.associatorInv' a (synOb @p @b) (ctxOb @p @r) . (a M.** r) . f)
 
-instance (a ~ Unit, Match d I () h r) => Match @(p :: Model c v) d (G (a :: c)) () h r where
+-- An embedded object can be unpacked when the pattern determines its structure.
+instance (a ~ Unit, Match d I () h r) => Match @p d (Atom a :: Form p s) () h r where
   patternWiring = patternWiring @p @d @I @() @h @r
 
 instance
-  (a ~ (a1 ** a2), Match d (G a1 :** G a2) (x, y) h r)
-  => MatchPair @(p :: Model c v) d (G (a :: c)) x y h r
+  (a ~ (a1 ** a2), Match d (Atom a1 :** Atom a2) (x, y) h r)
+  => MatchPair @p d (Atom a :: Form p s) x y h r
   where
-  pairWiring = patternWiring @p @d @(G a1 :** G a2) @(x, y) @h @r
-
-instance (a ~ Unit, Match d I () h r) => Match @(p :: Model c v) d (F (a :: v)) () h r where
-  patternWiring = patternWiring @p @d @I @() @h @r
-
-instance
-  (a ~ (a1 ** a2), Match d (F a1 :** F a2) (x, y) h r)
-  => MatchPair @(p :: Model c v) d (F (a :: v)) x y h r
-  where
-  pairWiring = patternWiring @p @d @(F a1 :** F a2) @(x, y) @h @r
+  pairWiring = patternWiring @p @d @(Atom a1 :** Atom a2) @(x, y) @h @r
 
 instance
   (M.OplaxMonoidalRep (Negation p), KnownCtx r, KnownObj a, KnownObj b, Match d (Covalue a :** Covalue b) (x, y) h r)

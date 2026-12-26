@@ -24,7 +24,7 @@ import Proarrow.Category.Monoidal
   )
 import Proarrow.Category.Monoidal.Chirality (Chirality (..), cancelPositive, negateInput, turn)
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
-import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), linDistDefault, linDistInvDefault)
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
 import Proarrow.Category.Monoidal.Strength (Freyd, premon)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
@@ -272,6 +272,8 @@ fromDual = withPosOb @a $ withObCorep @neg @(Pos a) $ case pn @a of
 -- | Dialogue duploid. As for 'Promonad', the usual category laws
 -- cannot be assumed for arbitrary mixtures of the two polarities.
 instance (DuploidChirality adj, neg ~ Negation adj) => Dialogue (DUPLOID (adj :: c +-> v)) where
+  linDist @a @b @d = linDistDefault @a @b @d
+  linDistInv @a @b @d = linDistInvDefault @a @b @d
   type Dual (P a :: DUPLOID adj) = N (UN OP (Negation adj %% a))
   type Dual (N b :: DUPLOID adj) = P (Negation adj % OP b)
   withObDual @a r = case pn @a of

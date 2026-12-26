@@ -21,7 +21,7 @@ license-file:       LICENSE
 author:             Sjoerd Visscher
 maintainer:         sjoerd@w3future.com
 category:           Math, Categories
-tested-with:        GHC ==9.10.3 || ==9.12.2 || == 9.14.1
+tested-with:        GHC ==9.10.3 || ==9.12.4 || == 9.14.1
 
 extra-doc-files:
     CHANGELOG.md
@@ -313,6 +313,9 @@ library testing
         , tasty >=1.4 && <1.6
         , tasty-falsify >=0.1 && <0.2
 
+-- The largest SMC examples use OPTIONS_GHC -O0 locally. Inlining their
+-- wiring into each interpretation can exhaust the CI compiler heap.
+-- Keep optimization enabled for the library and the rest of the tests.
 test-suite test
     import: extensions
     type: exitcode-stdio-1.0

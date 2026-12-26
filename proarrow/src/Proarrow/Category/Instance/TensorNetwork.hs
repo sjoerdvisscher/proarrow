@@ -593,6 +593,7 @@ instance (Scalar e) => Distributive (TNET e) where
 -- round.
 instance (Scalar e) => Dialogue (TNET e) where
   type Dual a = a
+  applyDual @x = cap @x
   withObDual r = r
   dual (TensorNetwork n) = TensorNetwork (transposeNet n)
   linDist @(TN as) @(TN bs) @(TN cs) (TensorNetwork (Net d i o f)) =

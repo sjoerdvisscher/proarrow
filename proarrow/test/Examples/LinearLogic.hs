@@ -2,6 +2,7 @@
 {-# LANGUAGE LinearTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE RecursiveDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | The linear logic connectives of "Proarrow.Tools.SMC", each tested where it lives.
 --

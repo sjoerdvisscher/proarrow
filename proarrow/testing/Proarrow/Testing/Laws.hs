@@ -327,9 +327,10 @@ testMonStrong
   => WithTestOb2 k
   -> TestTree
 testMonStrong withTestOb2 =
+  -- 'act tensor' tensors two extra objects onto both ends of the generated arrow.
   testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal] @(Strength.Strong M.Tensor) @p
     defaultTestOptions
-    genSome
+    genSomeSmall
     "Strong Tensor"
     ws
     ws
@@ -348,9 +349,10 @@ testFreyd
    . (Strength.Freyd p, TestableProfunctor p, TestOb (M.Unit :: k))
   => WithTestOb2 k -> TestTree
 testFreyd tensor =
+  -- The right action and commuting actions build the same triple tensors.
   testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal] @Strength.Freyd @p
     defaultTestOptions
-    genSome
+    genSomeSmall
     "Freyd"
     ws
     ws

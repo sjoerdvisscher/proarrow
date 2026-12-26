@@ -1,6 +1,7 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE RecursiveDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | A four-bit counter with enable and synchronous reset, built from Boolean gates and registers.
 module Examples.Circuit

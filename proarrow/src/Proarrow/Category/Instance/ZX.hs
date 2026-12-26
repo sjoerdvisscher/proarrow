@@ -181,6 +181,7 @@ instance RightClosed Nat where
 
 instance Dialogue Nat where
   type Dual x = x
+  applyDual @a = cap @a
   withObDual r = r
   dual (ZX m) = ZX (Map.mapKeys (\(o, i) -> (i, o)) m)
   linDist @_ @b @c (ZX m) =

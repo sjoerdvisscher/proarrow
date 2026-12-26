@@ -1,5 +1,6 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 module Props.SMC.Dual (test) where
 

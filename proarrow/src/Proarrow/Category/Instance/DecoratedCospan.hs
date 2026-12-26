@@ -110,6 +110,7 @@ instance (HasPushouts k, HasCoproducts k, Alternative f) => RightClosed (DECCOSP
 
 instance (HasPushouts k, HasCoproducts k, Alternative f) => Dialogue (DECCOSPAN (f :: k -> Type)) where
   type Dual a = a
+  applyDual @a = cap @a
   withObDual r = r
   dual = dagger
   linDist @(DC a) @(DC b) (DecCospan f g s) = DecCospan (f . lft @k @a @b) (f . rgt @k @a @b ||| g) s

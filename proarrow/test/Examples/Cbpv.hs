@@ -1,5 +1,6 @@
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE RecursiveDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | Call by push value in "Proarrow.Tools.SMC": values are pure, and effects live in computations,
 -- terms of 'Up', which run when they are bound. The target is 'CPS' @(m ())@ for a monad @m@. Its

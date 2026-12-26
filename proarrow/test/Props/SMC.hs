@@ -2,6 +2,7 @@
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE RebindableSyntax #-}
 {-# LANGUAGE RecursiveDo #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | Binding, effects and index notation in "Proarrow.Tools.SMC".
 module Props.SMC (test) where

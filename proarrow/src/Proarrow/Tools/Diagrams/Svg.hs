@@ -405,6 +405,8 @@ instance RightClosed SVG where
 -- | The dual of a wire is its 'Co' wire. Duals come from 'dualCup' and 'dualCap', which mean a cup
 -- or cap and are drawn as a bend, so a dual wire is drawn hollow wherever it runs.
 instance Dialogue SVG where
+  curryDual @a @b f = dual (rightUnitorInv @SVG @b) . linDist @SVG @a @b @Unit f
+  applyDual @a = dualCap @a
   type Dual a = S (DualList (UN S a))
   withObDual @a r = withIsListDual @(UN S a) r
   dual @a @b f =

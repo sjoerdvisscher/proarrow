@@ -1,6 +1,7 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE NoStarIsType #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | Learning with differentiable maps: a model is a parametrised arrow of
 -- "Proarrow.Category.Instance.Diff", written with "Proarrow.Tools.SMC", its loss is the model
