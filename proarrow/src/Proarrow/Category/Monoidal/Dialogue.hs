@@ -37,7 +37,7 @@ import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), UnitF, swap, type (**!))
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), obj1, singleton)
-import Proarrow.Core (CAT, CategoryOf (..), Kind, Obj, Profunctor (..), Promonad (..), UN, obj)
+import Proarrow.Core (CAT, CategoryOf (..), Kind, Obj, Profunctor (..), Promonad (..), UN, obj, type (+->))
 import Proarrow.Limit.BinaryProduct ()
 import Proarrow.Object (SomeOf (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
@@ -71,7 +71,7 @@ class (SymMonoidal k) => Dialogue k where
 
   -- | 'Dual'\'s contravariant action on arrows.
   dual :: (a :: k) ~> b -> Dual b ~> Dual a
-  dual f = repMap @(Pole k) (Op f)
+  dual f = repMap @Pole (Op f)
 
   -- | Linear distribution: transposes a tensor factor across the dual.
   linDist :: (Ob (a :: k), Ob b, Ob c) => a ** b ~> Dual c -> a ~> Dual (b ** c)
@@ -88,20 +88,21 @@ class (SymMonoidal k) => Dialogue k where
   {-# MINIMAL withObDual, ((curryDual, applyDual) | (dual, linDist, linDistInv)) #-}
 
 -- | The uncurried pairing. Its two representations are related by symmetry.
-data Pole k (a :: k) (b :: OPPOSITE k) where
-  Pole :: (Ob a, Ob b) => (a ** b ~> Dual Unit) -> Pole k a (OP b)
+type Pole :: forall k. OPPOSITE k +-> k
+data Pole a b where
+  Pole :: (Ob a, Ob b) => (a ** b ~> Dual Unit) -> Pole a (OP b)
 
-instance (Dialogue k) => Profunctor (Pole k) where
+instance (Dialogue k) => Profunctor (Pole @k) where
   dimap f (Op g) (Pole h) = Pole (h . (f ** g)) \\ f \\ g
   r \\ Pole _ = r
 
-instance (Dialogue k) => Representable (Pole k) where
-  type Pole k % b = Dual (UN OP b)
+instance (Dialogue k) => Representable (Pole @k) where
+  type Pole % b = Dual (UN OP b)
   index @a @b (Pole f) = curryDual @k @a @(UN OP b) f
   repUniv @(OP b) = withObDual @k @b (Pole (applyDual @k @b))
 
-instance (Dialogue k) => Corepresentable (Pole k) where
-  type Pole k %% a = OP (Dual a)
+instance (Dialogue k) => Corepresentable (Pole @k) where
+  type Pole %% a = OP (Dual a)
   coindex @a @b (Pole f) = Op (curryDual @k @(UN OP b) @a (f . swap @k @(UN OP b) @a))
   corepUniv @a = withObDual @k @a (Pole (applyDual @k @a . swap @k @a @(Dual a)))
 
@@ -123,11 +124,14 @@ dualObj = withObDual @k @a id
 
 -- | Introduce double negation by transposing evaluation.
 doubleNegInvDefault :: forall {k} (a :: k). (Dialogue k, Ob a) => a ~> Dual (Dual a)
-doubleNegInvDefault = index (corepUniv @(Pole k) @a)
+doubleNegInvDefault = index (corepUniv @Pole @a)
 
 -- | Exchange the two arguments of a pairing. In a continuation model
 -- this is 'P.flip'. Applying the transpose twice
 -- recovers the original arrow, even when 'doubleNegInv' is not invertible.
+--
+-- > transpose f = curryDual (uncurryDual f . swap)
+--
 -- Equivalently, use 'linDist' to view the pairing as a map from the unit
 -- into the dual of a tensor, swap the factors, then use 'linDistInv'.
 transpose :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> Dual b) -> b ~> Dual a

@@ -26,6 +26,7 @@ import Proarrow.Category.Instance.TensorNetwork
   , fromVector
   , toVector
   )
+import Proarrow.Category.Monoidal.Dialogue (dual)
 import Proarrow.Category.Monoidal.Hypergraph (Sized (..))
 import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN)
@@ -80,9 +81,10 @@ test =
         , testProperty "fromVector then toVector is the vector (2, 3)" $ do
             f <- genNamed @(T2 ~> T3) "f"
             expect "entries" (toVector f) (toVector (fromVector @'[2] @'[3] (toVector f)))
-        , testProperty "the dagger of complex entries is the conjugate transpose" do
+        , testProperty "dual transposes and dagger conjugate-transposes complex entries" do
             f <- complexArrow @'[2] @'[3]
-            expect "entries" (conjugateTranspose (entries f)) (entries (dagger f))
+            expect "dual" (transpose (entries f)) (entries (dual f))
+            expect "dagger" (conjugateTranspose (entries f)) (entries (dagger f))
         , testProperty "the complex dagger reverses composition" do
             f <- complexArrow @'[2] @'[3]
             g <- complexArrow @'[3] @'[2]

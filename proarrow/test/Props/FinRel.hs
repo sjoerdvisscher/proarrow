@@ -10,6 +10,8 @@ import Prelude hiding (elem, repeat)
 
 import Proarrow.Category.Instance.FinRel (Bitstring, FINREL (..), FinRel (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
+import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal.Dialogue (Pole (..))
 import Proarrow.Core (CAT, (\\), type (+->), type (~>))
 import Proarrow.Profunctor.Corepresentable (coindex, cotabulate, withObCorep, type (%%))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
@@ -53,6 +55,7 @@ test =
     , testIsoMix_ @FINREL
     , testCompactClosed_ @FINREL
     , testTraced_ @FINREL
+    , testGroup "Pole" [testAdjunction_ @(Pole @FINREL)]
     , -- the tensor-hom (currying) adjunction @(FR Nat2 '**' -) ⊣ (FR Nat2 '~~>' -)@
       testAdjunction_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
     , testMonStrong_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
@@ -129,3 +132,15 @@ instance Function (Id a b) where
 instance (SNatI n) => TestingEqShow (Bitstring n)
 instance (SNatI n) => TestableType (Bitstring n) where
   gen = GenNonEmpty $ elem [minBound .. maxBound]
+
+instance (TestOb a, TestOb b) => TestingEqShow (Pole @FINREL a b) where
+  eqP (Pole f) (Pole g) = eqP f g \\ f
+  showP (Pole f) = showP f \\ f
+
+instance TestableProfunctor (Pole @FINREL) where
+  genProfunctorElt nm = do
+    Some @x <- genOb @FINREL
+    Some @y <- genOb @FINREL
+    withOb2 @FINREL @x @y do
+      f <- genNamed @(x ** y ~> Unit) nm
+      pure (SomeP (Pole @x @y f))

@@ -91,6 +91,12 @@
   Endofunctor composition has right closure and coclosure via Kan extensions.
   Day convolution has both internal homs, `DayExp` and `DayExpL`.
   `COPROD (KLEISLI (Cont r))` has both coexponentials.
+* **Breaking**. `Pole` infers its category. Replace `Pole k a b` with `Pole a b`
+  and use `Pole @k` to specify the category explicitly.
+* **Breaking**. Use `dual` for plain transposition. Replacing `Mat.transpose`
+  with `dual` requires `Num` on the entries. To replace `ZX.transpose`, wrap
+  the sparse matrix in `ZX` first, which requires `KnownNat` for both dimensions.
+  For complex matrices, `dagger` still conjugates the entries as well.
 * `Cartesian` and `Semicartesian` use explicit coherence maps with identity defaults.
 * `Sub` lifts `ThinProfunctor`; typeable equality subcategories support `DecidableIso`.
   Equality instances avoid recursive superclass dictionaries.
