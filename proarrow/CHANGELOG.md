@@ -97,6 +97,12 @@
   with `dual` requires `Num` on the entries. To replace `ZX.transpose`, wrap
   the sparse matrix in `ZX` first, which requires `KnownNat` for both dimensions.
   For complex matrices, `dagger` still conjugates the entries as well.
+* `RightTensor` in `Proarrow.Category.Monoidal.Rev` acts by tensoring on the
+  right, using `REV` to compose actions without requiring symmetry.
+  Functions, `Writer` and `WriterT` support both tensor strengths.
+* Fixed `(**)` for `Writer` and `WriterT` to append the left log before the
+  right log, matching monadic sequencing. This changes the result for
+  noncommutative log monoids.
 * `Cartesian` and `Semicartesian` use explicit coherence maps with identity defaults.
 * `Sub` lifts `ThinProfunctor`; typeable equality subcategories support `DecidableIso`.
   Equality instances avoid recursive superclass dictionaries.

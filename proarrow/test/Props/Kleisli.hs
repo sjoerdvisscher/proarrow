@@ -18,14 +18,19 @@ import Proarrow.Category.Instance.Bool (BOOL (..), Booleans)
 import Proarrow.Category.Instance.Duploid (DUPLOID (..), Duploid, fromLinear, fromThunkable, toLinear, toThunkable)
 import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliForget, KleisliFree)
 import Proarrow.Category.Instance.Opposite (OPPOSITE)
+import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Coclosed ()
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Strength (act, premon, second')
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN, type (+->))
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Limit.BinaryProduct (PROD)
+import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Instance.Star (Star, unStar)
 import Proarrow.Promonad qualified as P
 import Proarrow.Promonad.Cont (Cont (..))
+import Proarrow.Promonad.Writer (Writer (..), WriterT (..), runWriterT)
 
 import Proarrow.Testing
   ( SomeProfunctorElt (..)
@@ -52,7 +57,24 @@ test :: TestTree
 test =
   testGroup
     "Kleisli"
-    [ testGroup
+    [ testProperty "Writer and WriterT append logs in execution order" do
+        let writeLog :: String -> Writer [String] () String
+            writeLog name = Writer (\() -> ([name], name))
+            left = writeLog "left"
+            right = writeLog "right"
+            liftLog :: Writer [String] () String -> WriterT [String] (->) () String
+            liftLog w = WriterT (id :.: w)
+            expected = (["left", "right"], ("left", "right"))
+            Writer sequenced = second' @String right . act @RightTensor @_ @(R ()) left
+            sequencedT = second' @String (liftLog right) . act @RightTensor @_ @(R ()) (liftLog left)
+            Writer paired = premon left right
+            Writer tensored = left M.** right
+        expect "strengths" expected (sequenced ((), ()))
+        expect "premon" expected (paired ((), ()))
+        expect "tensor" expected (tensored ((), ()))
+        expect "WriterT strengths" expected (runWriterT sequencedT ((), ()))
+        expect "WriterT" expected (runWriterT (liftLog left M.** liftLog right) ((), ()))
+    , testGroup
         "Maybe monad"
         [ testCategory @(KLEISLI (Star (Prelude Maybe)))
         , testInitialObject @(KLEISLI (Star (Prelude Maybe)))

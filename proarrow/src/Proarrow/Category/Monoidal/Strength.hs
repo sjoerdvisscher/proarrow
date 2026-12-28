@@ -25,6 +25,7 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor, type (**!))
 import Proarrow.Category.Monoidal.Action (Act, CoprodAction, MonoidalAction, ProdAction, actHom)
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), swapCoprod)
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Kind, Profunctor (..), Promonad (..), obj, ($), type (+->))
 import Proarrow.Object (SomeOf (..))
@@ -58,6 +59,12 @@ instance (Strong t p, Strong t q) => Strong t (p :.: q) where
 
 instance (CategoryOf j, CategoryOf k) => Strong ProdAction (Prof :: CAT (j +-> k)) where
   act (Prof n) = Prof \(p :*: q) -> p :*: n q
+
+instance Strong Tensor (->) where
+  act @x f = obj @x ** f
+
+instance Strong RightTensor (->) where
+  act @(R x) f = f ** obj @x
 
 -- | The laws of strength for the tensor acting on its own category: acting by the 'Unit' does
 -- nothing and acting by a tensor is acting twice, up to the unitor and the associator, and 'act' is
