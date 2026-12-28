@@ -118,6 +118,7 @@ import Proarrow.Category.Instance.Unit (Unit (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed qualified as Exponential
 import Proarrow.Category.Monoidal.Dialogue qualified as SA
+import Proarrow.Category.Monoidal.Rev (REV (R), Rev (..))
 import Proarrow.Category.Sheaf (HasFiniteCovers)
 import Proarrow.Colimit.BinaryCoproduct qualified as BinaryCoproduct
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Is, OB, Profunctor (..), Promonad (..), UN, type (+->))
@@ -385,6 +386,19 @@ instance (Testable k) => Testable (OPPOSITE k) where
   genSome = mapSome OP <$> genSome
   genSomeSmall = mapSome OP <$> genSomeSmall
 
+-- Reversing the tensor preserves the objects and arrows.
+instance (TestableProfunctor p) => TestableProfunctor (Rev p) where
+  genProfunctorElt nm = do
+    SomeP p <- genProfunctorElt @p nm
+    pure $ SomeP (Rev p)
+
+instance (Testable k) => Testable (REV k) where
+  type TestOb a = (Is R a, TestOb (UN R a))
+  obFromTestOb @(R a) r = obFromTestOb @_ @a r
+  showOb @(R a) = "R (" ++ showOb @k @a ++ ")"
+  genSome = mapSome R <$> genSome
+  genSomeSmall = mapSome R <$> genSomeSmall
+
 -- | The 'PROD' wrapper changes only which tensor a kind carries, so everything transports across it.
 instance (TestableProfunctor p) => TestableProfunctor (Prod p) where
   genProfunctorElt nm = do
@@ -570,6 +584,12 @@ instance (TestableType (p a b)) => TestableType (Prod p (PR a) (PR b)) where
 instance (TestingEqShow (p a b)) => TestingEqShow (Prod p (PR a) (PR b)) where
   eqP (Prod l) (Prod r) = eqP l r
   showP (Prod p) = "Prod (" ++ showP p ++ ")"
+
+instance (TestableType (p a b)) => TestableType (Rev p (R a) (R b)) where
+  gen = invmap Rev (\(Rev p) -> p) gen
+instance (TestingEqShow (p a b)) => TestingEqShow (Rev p (R a) (R b)) where
+  eqP (Rev l) (Rev r) = eqP l r
+  showP (Rev p) = "Rev (" ++ showP p ++ ")"
 
 instance (TestableType (p b a)) => TestableType (Op p (OP a) (OP b)) where
   gen = invmap Op unOp gen

@@ -11,7 +11,7 @@ import Data.Kind (Constraint)
 
 import Proarrow.Adjunction (AdjMonad, Adjunction)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), StrongMonoidalCorep, SymMonoidal (..))
-import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
+import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core
   ( CAT
@@ -27,7 +27,7 @@ import Proarrow.Core
   , (//)
   , type (+->)
   )
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), pairP)
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepUniv, withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
@@ -91,12 +91,24 @@ Duploid g • Duploid f = Duploid (rmap (coindex g) f)
 (◦) :: forall {adj} (x :: DUPLOID adj) y z. (Representable adj) => N y ~> z -> x ~> N y -> x ~> z
 Duploid g ◦ Duploid f = Duploid (lmap (index f) g)
 
+-- | With a negative target, 'fromThunkable' is invertible.
+toThunkable
+  :: forall {adj} (x :: DUPLOID adj) b. (Representable adj) => x ~> N b -> Pos x ~> Pos (N b :: DUPLOID adj)
+toThunkable (Duploid f) = index f
+
 fromThunkable :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj, Ob x, Ob y) => Pos x ~> Pos y -> x ~> y
 fromThunkable f = Duploid (case pn @y of SN -> tabulate f; SP -> cotabulate (corepMap @adj f)) \\ f
+
+-- | With a positive source, 'fromLinear' is invertible.
+toLinear
+  :: forall {adj} a (y :: DUPLOID adj). (Corepresentable adj) => P a ~> y -> Neg (P a :: DUPLOID adj) ~> Neg y
+toLinear (Duploid f) = coindex f
 
 fromLinear :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj, Ob x, Ob y) => Neg x ~> Neg y -> x ~> y
 fromLinear f = Duploid (case pn @x of SN -> tabulate (repMap @adj f); SP -> cotabulate f) \\ f
 
+-- | Shift to the positive side of the same adjunction.
+type Dn :: forall {adj}. DUPLOID adj -> DUPLOID adj
 type Dn x = P (Pos x)
 
 down :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => x ~> Dn x
@@ -105,9 +117,11 @@ down = withPosOb @x $ Duploid corepUniv
 undown :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => Dn x ~> x
 undown = withPosOb @x $ fromThunkable (obj @(Pos x))
 
-mapDown :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Dn x ~> (Dn y :: DUPLOID adj)
+mapDown :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Dn x ~> Dn y
 mapDown f = down . f . undown \\ f
 
+-- | Shift to the negative side of the same adjunction.
+type Up :: forall {adj}. DUPLOID adj -> DUPLOID adj
 type Up x = N (Neg x)
 
 unup :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => Up x ~> x
@@ -116,7 +130,7 @@ unup = withNegOb @x $ Duploid repUniv
 up :: forall {adj} (x :: DUPLOID adj). (Adjunction adj, Ob x) => x ~> Up x
 up = withNegOb @x $ fromLinear (obj @(Neg x))
 
-mapUp :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Up x ~> (Up y :: DUPLOID adj)
+mapUp :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Up x ~> Up y
 mapUp f = up . f . unup \\ f
 
 instance (Adjunction (adj :: n +-> p), StrongMonoidalCorep adj) => MonoidalProfunctor (Duploid :: CAT (DUPLOID adj)) where
@@ -189,7 +203,7 @@ instance (HasBinaryCoproducts p, Adjunction adj) => HasBinaryCoproducts (DUPLOID
       withPosOb @y $
         withObCoprod @p @(Pos x) @(Pos y) $
           withNegOb @a $
-            Duploid (tabulate (index f ||| index g))
+            Duploid (copairP f g)
 
 instance (HasBinaryProducts n, Adjunction adj) => HasBinaryProducts (DUPLOID (adj :: n +-> p)) where
   type a && b = N (Neg a && Neg b)
@@ -201,4 +215,4 @@ instance (HasBinaryProducts n, Adjunction adj) => HasBinaryProducts (DUPLOID (ad
       withNegOb @y $
         withObProd @n @(Neg x) @(Neg y) $
           withPosOb @a $
-            Duploid (cotabulate (coindex f &&& coindex g))
+            Duploid (pairP f g)

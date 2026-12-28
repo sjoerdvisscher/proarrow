@@ -16,6 +16,7 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMo
 import Proarrow.Category.Monoidal.Closed (Closed (..), toEl)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Colimit.NaturalNumbers (HasParamNNO (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, WrappedOb, dimapDefault)
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Optic (PIso', iso)
@@ -56,6 +57,12 @@ instance (Monoidal k) => Monoidal (CPS (r :: k)) where
 
 instance (SymMonoidal k) => SymMonoidal (CPS (r :: k)) where
   swap @(C a) @(C b) = Cps (swap @k @a @b)
+
+instance (HasParamNNO k) => HasParamNNO (CPS (r :: k)) where
+  type NNO = C NNO
+  zero = Cps zero
+  succ = Cps succ
+  nnoUniv (Cps z) (Cps s) = Cps (nnoUniv z s)
 
 instance (Closed k) => Closed (CPS (r :: k)) where
   type a ~~> b = C (UN C a ~~> UN C b)

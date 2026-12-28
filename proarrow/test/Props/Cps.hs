@@ -4,9 +4,11 @@ module Props.Cps where
 
 import Data.Kind (Type)
 import Test.Tasty (TestTree, testGroup)
-import Prelude hiding (id, (.))
+import Test.Tasty.Falsify (testProperty)
+import Prelude hiding ((.))
 
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
+import Proarrow.Colimit.NaturalNumbers qualified as N
 import Proarrow.Core (CAT, CategoryOf (..), UN)
 import Proarrow.Testing
   ( SomeProfunctorElt (..)
@@ -14,6 +16,7 @@ import Proarrow.Testing
   , TestableProfunctor (..)
   , TestableType (..)
   , TestingEqShow (..)
+  , expect
   , genSomeDef
   , invmap
   )
@@ -29,6 +32,12 @@ test =
     [ testGroup
         "answer Bool"
         [ testCategory @(CPS Bool)
+        , testProperty "recursion starts at the parameter and steps once per successor" do
+            let z = unCps (N.zero @(CPS Bool)) ()
+                next = unCps (N.succ @(CPS Bool))
+                iterateN = unCps (N.nnoUniv @(CPS Bool) (Cps (id @Int)) (Cps (+ 3)))
+            expect "zero" 2 (iterateN (2, z))
+            expect "two" 8 (iterateN (2, next (next z)))
         , testMonoidal @(CPS Bool) (\r -> r)
         , testSymMonoidal @(CPS Bool) (\r -> r)
         , testClosed @(CPS Bool) (\r -> r) (\r -> r)

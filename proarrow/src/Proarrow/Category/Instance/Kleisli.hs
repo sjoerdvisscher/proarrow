@@ -25,7 +25,7 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMo
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), DistributiveProfunctor)
-import Proarrow.Colimit.BinaryCoproduct (Coprod, HasBinaryCoproducts (..), codiag, (++))
+import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core
   ( CAT
@@ -39,10 +39,11 @@ import Proarrow.Core
   , rmap
   , type (+->)
   )
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), pairP)
 import Proarrow.Limit.Terminal (HasTerminalObject (..), Semicartesian (..))
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Object (tgt, pattern Obj, type Obj)
+import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Representable (RepCostar (..), Representable (..), repUniv)
 import Proarrow.Promonad (Comonad, Monad)
@@ -84,27 +85,23 @@ instance (HasInitialObject k, Monad p) => HasInitialObject (KLEISLI (p :: k +-> 
   type InitialObject @(KLEISLI (p :: k +-> k)) = KL (InitialObject :: k)
   initiate = arr initiate
 
--- | Products lift for the same reason as the terminal object: for a 'Comonad' @p a (-)@ is
--- representable, and @'lmap' 'diag' (f '**' g)@ is then the canonical mediating map.
-instance (Cartesian k, Comonad p, MonoidalProfunctor p) => HasBinaryProducts (KLEISLI (p :: k +-> k)) where
+-- | For a 'Comonad', both arrows transpose to maps out of @p %% a@.
+-- Pair them in the base category and transpose back.
+instance (HasBinaryProducts k, Comonad p) => HasBinaryProducts (KLEISLI (p :: k +-> k)) where
   type a && b = KL (UN KL a && UN KL b)
   withObProd @(KL a) @(KL b) r = withObProd @k @a @b r
   fst @(KL a) @(KL b) = arr (fst @_ @a @b)
   snd @(KL a) @(KL b) = arr (snd @_ @a @b)
-  Kleisli (f :: p a b) &&& Kleisli (g :: p a c) =
-    Kleisli (dimap copy (tensorToProduct @k @b @c) (f ** g)) \\ f \\ g
+  Kleisli f &&& Kleisli g = Kleisli (pairP f g)
 
--- | Coproducts lift for the same reason as the initial object: for a 'Monad' @p (-) z@ is a
--- representable presheaf.
-instance
-  (HasBinaryCoproducts k, Monad p, MonoidalProfunctor (Coprod p))
-  => HasBinaryCoproducts (KLEISLI (p :: k +-> k))
-  where
+-- | Dually, both arrows transpose to maps into @p % c@.
+-- Copair them in the base category and transpose back.
+instance (HasBinaryCoproducts k, Monad p) => HasBinaryCoproducts (KLEISLI (p :: k +-> k)) where
   type a || b = KL (UN KL a || UN KL b)
   withObCoprod @(KL a) @(KL b) r = withObCoprod @k @a @b r
   lft @(KL a) @(KL b) = arr (lft @_ @a @b)
   rgt @(KL a) @(KL b) = arr (rgt @_ @a @b)
-  Kleisli f ||| Kleisli g = Kleisli (rmap codiag (f ++ g)) \\ f
+  Kleisli f ||| Kleisli g = Kleisli (copairP f g)
 
 instance (Promonad p, MonoidalProfunctor p) => MonoidalProfunctor (Kleisli :: CAT (KLEISLI (p :: k +-> k))) where
   one = Kleisli one
@@ -181,6 +178,19 @@ instance (Promonad p) => Profunctor (KleisliFree p) where
   dimap (Kleisli l) r (KleisliFree p) = KleisliFree (rmap r p . l)
   r \\ KleisliFree p = r \\ p
 
+-- Every promonad embeds its base objects into its Kleisli category.
+instance (Promonad p) => Representable (KleisliFree p) where
+  type KleisliFree p % a = KL a
+  index (KleisliFree f) = Kleisli f
+  tabulate (Kleisli f) = KleisliFree f
+  repMap = arr
+
+-- For a comonad this is also the ordinary co-Kleisli adjunction.
+instance (Comonad p) => Corepresentable (KleisliFree p) where
+  type KleisliFree p %% a = p %% UN KL a
+  coindex (KleisliFree f) = coindex f
+  corepUniv @(KL a) = KleisliFree (corepUniv @p @a)
+
 -- | The forgetful half of the Kleisli adjunction, mapping Kleisli objects back to @k@.
 type KleisliForget :: forall (p :: k +-> k) -> KLEISLI p +-> k
 data KleisliForget p a b where
@@ -189,6 +199,18 @@ data KleisliForget p a b where
 instance (Promonad p) => Profunctor (KleisliForget p) where
   dimap l (Kleisli r) (KleisliForget p) = KleisliForget (r . lmap l p)
   r \\ KleisliForget p = r \\ p
+
+instance (Promonad p) => Corepresentable (KleisliForget p) where
+  type KleisliForget p %% a = KL a
+  coindex (KleisliForget f) = Kleisli f
+  cotabulate (Kleisli f) = KleisliForget f
+  corepMap = arr
+
+-- For a monad this is also the ordinary Kleisli adjunction.
+instance (Monad p) => Representable (KleisliForget p) where
+  type KleisliForget p % a = p % UN KL a
+  index (KleisliForget f) = index f
+  repUniv @(KL a) = KleisliForget (repUniv @p @a)
 
 instance (Promonad p) => Proadjunction (KleisliFree p) (KleisliForget p) where
   unit = KleisliForget id :.: KleisliFree id

@@ -27,6 +27,7 @@ import Proarrow.Category.Monoidal
   , type (**!)
   )
 import Proarrow.Category.Monoidal.Action (Act, ActionAt, CoprodAction, MonoidalAction (..), actHom)
+import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..))
 import Proarrow.Category.Monoidal.Strength (Strong (..))
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), obj1)
 import Proarrow.Colimit.BinaryCoproduct
@@ -335,3 +336,12 @@ instance Laws '[Monoidal, SymMonoidal, Supplies CommutativeMonoid] where
 -- | The supplied comonoids are cocommutative: 'comult' is unchanged by 'swap'.
 instance Laws '[Monoidal, SymMonoidal, Supplies CocommutativeComonoid] where
   laws = [Law "cocommutativity" \ @a _ -> withOb2 @_ @a @a (swap @_ @a @a . comult @a === comult @a)]
+
+instance (Monoid a) => Monoid (R a) where
+  mempty = Rev mempty
+  mappend = Rev mappend
+
+instance (Comonoid a) => Comonoid (R a) where
+  counit = Rev counit
+  comult = Rev comult
+instance (CocommutativeComonoid a) => CocommutativeComonoid (R a)

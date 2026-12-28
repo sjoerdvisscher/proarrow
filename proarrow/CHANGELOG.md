@@ -72,6 +72,14 @@
   evidence through `withTypeableFreeOb`. Its object constituents are available
   through `freeObChildren`.
   `Elem` exposes membership evidence; `fromAll` is standalone.
+* Binary products in `KLEISLI p` require only binary products in the base
+  category and `Comonad p`. Dually, binary coproducts require binary
+  coproducts in the base and `Monad p`.
+* `CPS r` inherits `HasParamNNO` from its base category.
+* `REV` inherits initial and terminal objects, binary products and binary
+  coproducts with their original factor order. `Rev p` inherits
+  representability and corepresentability from `p`. `Prod p` now inherits
+  corepresentability too.
 * `Cartesian` and `Semicartesian` use explicit coherence maps with identity defaults.
 * `Sub` lifts `ThinProfunctor`; typeable equality subcategories support `DecidableIso`.
   Equality instances avoid recursive superclass dictionaries.

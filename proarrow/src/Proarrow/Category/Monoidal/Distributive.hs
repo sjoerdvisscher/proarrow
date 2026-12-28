@@ -24,6 +24,7 @@ import Proarrow.Category.Instance.Free
   , freeObjectPair
   , withLowerOb
   )
+import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
 import Proarrow.Category.Monoidal
@@ -157,6 +158,14 @@ branch
    . (DistributiveProfunctor p, Promonad p, Distributive k, Ob a, Ob b, Ob c)
   => p i (a || b) -> p a c -> p b c -> p i c
 branch pab pac pbc = rmap codiag ((pac ++ pbc) . pab)
+
+-- Taking the opposite twice restores the coproducts and preserves tensor
+-- order. Neither a symmetry nor a closure is needed.
+instance (Distributive k) => Distributive (OPPOSITE (OPPOSITE k)) where
+  distL @(OP (OP a)) @(OP (OP b)) @(OP (OP c)) = Op (Op (distL @k @a @b @c))
+  distR @(OP (OP a)) @(OP (OP b)) @(OP (OP c)) = Op (Op (distR @k @a @b @c))
+  absorbL @(OP (OP a)) = Op (Op (absorbL @k @a))
+  absorbR @(OP (OP a)) = Op (Op (absorbR @k @a))
 
 instance Distributive Type where
   distL (a, e) = bimap (a,) (a,) e

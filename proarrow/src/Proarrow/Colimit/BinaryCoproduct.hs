@@ -1,5 +1,4 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE IncoherentInstances #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
 -- | Binary coproducts: 'HasBinaryCoproducts' provides @a '||' b@ with injections 'lft'\/'rgt' and
@@ -37,7 +36,7 @@ import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMo
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), UN, WrappedOb, type (+->))
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), PROD (..), Prod (..), diag)
+import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), PROD (..), Prod (..), diag, pairP)
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Object (Obj, SomeOf (..), obj, tgt)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
@@ -98,6 +97,11 @@ right f = obj @c +++ f
 
 codiag :: forall {k} (a :: k). (HasBinaryCoproducts k, Ob a) => (a || a) ~> a
 codiag = id ||| id
+
+-- | Copair two arrows with a shared output through their representation.
+{-# INLINE copairP #-}
+copairP :: (Representable (p :: j +-> k), HasBinaryCoproducts k) => p x a -> p y a -> p (x || y) a
+copairP f g = unOp (pairP (Op f) (Op g))
 
 swapCoprod' :: forall {k} (a :: k) a' b b'. (HasBinaryCoproducts k) => a ~> a' -> b ~> b' -> (a || b) ~> (b' || a')
 swapCoprod' a b = rgt' (tgt b) a ||| lft' b (tgt a)
@@ -248,7 +252,10 @@ instance (CategoryOf k) => CategoryOf (COPROD k) where
   type (~>) = Coprod (~>)
   type Ob a = WrappedOb COPR a
 
-instance (HasCoproducts k, cat ~ Hom k) => MonoidalProfunctor (Coprod cat :: COPROD k +-> COPROD k) where
+-- An abstract Hom k may still unify with Id or a composition. Use the
+-- coproduct maps in that case, leaving concrete carriers (even those
+-- with two different base categories) to their own instances.
+instance {-# INCOHERENT #-} (HasCoproducts k, cat ~ Hom k) => MonoidalProfunctor (Coprod cat :: COPROD k +-> COPROD k) where
   one = Coprod id
   Coprod f ** Coprod g = Coprod (f +++ g)
 

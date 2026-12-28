@@ -1,3 +1,4 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
 module Props.Kleisli where
@@ -8,19 +9,22 @@ import Data.Void (Void)
 import GHC.Generics (Generic)
 import Test.Falsify.Generator (Function (..))
 import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, (.))
 
 import Proarrow.Category.Enriched.Thin (Holds, Objects)
 import Proarrow.Category.Enriched.Thin.Composition (Closure)
 import Proarrow.Category.Instance.Bool (BOOL (..), Booleans)
-import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
+import Proarrow.Category.Instance.Duploid (DUPLOID (..), Duploid, fromLinear, fromThunkable, toLinear, toThunkable)
+import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliForget, KleisliFree)
 import Proarrow.Category.Instance.Opposite (OPPOSITE)
 import Proarrow.Category.Monoidal.Coclosed ()
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN, type (+->))
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Limit.BinaryProduct (PROD)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
-import Proarrow.Profunctor.Instance.Star (Star)
+import Proarrow.Profunctor.Instance.Star (Star, unStar)
+import Proarrow.Promonad qualified as P
 import Proarrow.Promonad.Cont (Cont (..))
 
 import Proarrow.Testing
@@ -30,11 +34,19 @@ import Proarrow.Testing
   , TestableType (..)
   , TestableTypeP
   , TestingEqShow (..)
+  , expect
   , genSomeDef
   , invmap
   )
 import Proarrow.Testing.Laws
 import Props.Hask ()
+
+-- Keep the carrier abstract so these laws cannot rely on its tensor.
+kleisliCoproducts :: forall (p :: CAT Type). (P.Monad p, TestableProfunctor p, TestableTypeP p) => TestTree
+kleisliCoproducts = testBinaryCoproducts @(KLEISLI p) (\r -> r)
+
+kleisliProducts :: forall (p :: CAT Type). (P.Comonad p, TestableProfunctor p, TestableTypeP p) => TestTree
+kleisliProducts = testBinaryProducts @(KLEISLI p) (\r -> r)
 
 test :: TestTree
 test =
@@ -47,7 +59,13 @@ test =
         , testMonoidal @(KLEISLI (Star (Prelude Maybe))) (\r -> r)
         , testSymMonoidal @(KLEISLI (Star (Prelude Maybe))) (\r -> r)
         , testCopyDiscard @(KLEISLI (Star (Prelude Maybe))) (\r -> r)
-        , testBinaryCoproducts @(KLEISLI (Star (Prelude Maybe))) (\r -> r)
+        , kleisliCoproducts @(Star (Prelude Maybe))
+        , testProperty "KleisliForget turns a partial function into a Kleisli arrow" do
+            let f :: Duploid (P Bool :: DUPLOID (KleisliForget (Star (Prelude Maybe)))) (N (KL Bool))
+                f = fromThunkable (\b -> Prelude (if b then Just False else Nothing))
+                Kleisli g = toLinear f
+            expect "failure" Nothing (unPrelude (unStar g False))
+            expect "success" (Just False) (unPrelude (unStar g True))
         ]
     , testGroup
         "Continuation promonad"
@@ -57,11 +75,12 @@ test =
           -- @'Cont' 'Void'@, but only because every hom-set in this group is a singleton (see the
           -- note below), not for any reason that generalises.
           testInitialObject @(KLEISLI (Cont Void))
-        , testBinaryCoproducts @(KLEISLI (Cont Void)) (\r -> r)
+        , kleisliCoproducts @(Cont Void)
         , testClosed @(KLEISLI (Cont Void)) (\r -> r) (\r -> r)
         , testGroup
             "Bool continuation laws"
-            [ testRepresentable @(Cont Bool) (\r -> r)
+            [ kleisliCoproducts @(Cont Bool)
+            , testRepresentable @(Cont Bool) (\r -> r)
             , testClosed @(PROD (OPPOSITE (KLEISLI (Cont Bool)))) (\r -> r) (\r -> r)
             ]
         , -- The Void tests are close to vacuous: @Cont Void a b@ is @(b -> Void) -> (a -> Void)@,
@@ -77,7 +96,12 @@ test =
         , -- No initial object: that lifts for a 'Monad', and @'Costar' f@ is a comonad. It did
           -- hold here because @'Pair' 'Void'@ is itself empty, which is a fact about 'Pair' rather
           -- than about comonads.
-          testBinaryProducts @(KLEISLI (Costar (Prelude Pair))) (\r -> r)
+          kleisliProducts @(Costar (Prelude Pair))
+        , testProperty "KleisliFree turns a function on pairs into a co-Kleisli arrow" do
+            let f :: Duploid (P (KL Bool) :: DUPLOID (KleisliFree (Costar (Prelude Pair)))) (N Bool)
+                f = fromLinear (\(Prelude (Pair (_, b))) -> b)
+                Kleisli (Costar g) = toThunkable f
+            expect "second" True (g (Prelude (Pair (False, True))))
         , testCartesian @(KLEISLI (Costar (Prelude Pair))) (\r -> r) (\r -> r)
         , testMonoidal @(KLEISLI (Costar (Prelude Pair))) (\r -> r)
         ]

@@ -9,6 +9,7 @@ import Data.List (intercalate)
 import Data.Void (Void)
 import Proarrow.Category.Instance.Opposite (OPPOSITE)
 import Proarrow.Category.Monoidal.Closed (ExpRep)
+import Proarrow.Category.Monoidal.Rev (REV (R), Rev)
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Profunctor.Instance.Costar (Costar)
 import Proarrow.Profunctor.Instance.Star (Star)
@@ -52,6 +53,16 @@ test =
     , testCopyDiscard @Type (\r -> r)
     , testBinaryCoproducts @Type (\r -> r)
     , testDistributive @Type (\r -> r) (\r -> r)
+    , testGroup "Double opposite" [testDistributive @(OPPOSITE (OPPOSITE Type)) (\r -> r) (\r -> r)]
+    , testGroup
+        "Reversed tensor"
+        [ testInitialObject @(REV Type)
+        , testTerminalObject @(REV Type)
+        , testBinaryProducts @(REV Type) (\ @(R _) @(R _) r -> r)
+        , testBinaryCoproducts @(REV Type) (\ @(R _) @(R _) r -> r)
+        , testRepresentable @(Rev (Star (Prelude Maybe))) (\ @(R _) r -> r)
+        , testCorepresentable @(Rev (Costar (Prelude Maybe))) (\ @(R _) r -> r)
+        ]
     , testClosed @Type (\r -> r) (\r -> r)
     , testFrobenius @() (\r -> r)
     , testProperty "list monoid is not Frobenius: copy-comonoid breaks speciality" $

@@ -38,7 +38,7 @@ import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..),
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
 import Proarrow.Limit.Terminal (HasTerminalObject (..), Semicartesian)
 import Proarrow.Object (Obj, SomeOf (..), obj)
-import Proarrow.Profunctor.Corepresentable (Corep (..))
+import Proarrow.Profunctor.Corepresentable (Corep (..), Corepresentable (..))
 import Proarrow.Profunctor.Instance.Product (prod, (:*:) (..))
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 import Proarrow.Tools.Laws (Law (..), Laws (..), (===))
@@ -91,6 +91,11 @@ second f = obj @c *** f
 
 diag :: forall {k} (a :: k). (HasBinaryProducts k, Ob a) => a ~> a && a
 diag = id &&& id
+
+-- | Pair two arrows with a shared input through their corepresentation.
+{-# INLINE pairP #-}
+pairP :: (Corepresentable (p :: j +-> k), HasBinaryProducts j) => p a x -> p a y -> p a (x && y)
+pairP f g = cotabulate (coindex f &&& coindex g) \\ f
 
 data family Product :: k -> k +-> k
 instance (HasBinaryProducts k, Ob a) => FunctorForRep (Product a :: k +-> k) where
@@ -223,6 +228,12 @@ instance (Representable p) => Representable (Prod p) where
   index (Prod p) = Prod (index p)
   tabulate (Prod f) = Prod (tabulate f)
   repMap (Prod f) = Prod (repMap @p f)
+
+instance (Corepresentable p) => Corepresentable (Prod p) where
+  type Prod p %% PR a = PR (p %% a)
+  coindex (Prod p) = Prod (coindex p)
+  cotabulate (Prod f) = Prod (cotabulate f)
+  corepMap (Prod f) = Prod (corepMap @p f)
 
 instance (HasTerminalObject k) => HasTerminalObject (PROD k) where
   type TerminalObject = PR TerminalObject
