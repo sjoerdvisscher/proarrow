@@ -83,6 +83,7 @@ import Proarrow.Category.Monoidal.CopyDiscard qualified as CopyDiscard
 import Proarrow.Category.Monoidal.Dialogue qualified as SA
 import Proarrow.Category.Monoidal.Distributive qualified as Distributive
 import Proarrow.Category.Monoidal.IsoMix qualified as IsoMix
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous qualified as SA
 import Proarrow.Category.Monoidal.Strength qualified as Strength
 import Proarrow.Colimit.BinaryCoproduct qualified as BinaryCoproduct
@@ -616,6 +617,19 @@ instance
   => Strength.Strong M.Tensor (TestedP p :: CAT (TESTED cs k))
   where
   act @a (TestedP dx x) = untestOb @a (TestedP (app "act" dx) (Strength.act @M.Tensor @p @(Untest a) x))
+
+instance
+  (HasWitness M.Monoidal cs, Testable k, M.Monoidal k, Strength.Strong RightTensor p, TestOb (M.Unit :: k))
+  => Strength.Strong RightTensor (TestedP p :: CAT (TESTED cs k))
+  where
+  act @(R a) (TestedP dx x) = untestOb @a (TestedP (app "first'" dx) (Strength.act @RightTensor @p @(R (Untest a)) x))
+
+instance
+  (HasWitness M.Monoidal cs, Testable k, Strength.Freyd p, TestOb (M.Unit :: k))
+  => Strength.Freyd (TestedP p :: CAT (TESTED cs k))
+  where
+  preone = prim "preone" Strength.preone
+  premon (TestedP df f) (TestedP dg g) = TestedP (apps "premon" [df, dg]) (Strength.premon f g)
 
 -- | 'Strength.coact' over the tensor of @p@, e.g. the trace of the category the objects stand for.
 instance

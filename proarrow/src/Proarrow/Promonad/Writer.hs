@@ -25,7 +25,7 @@ import Proarrow.Category.Monoidal.Distributive (Traversable (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), expSA)
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, tgt, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
@@ -89,6 +89,8 @@ instance (Comonoid (w :: k), Monoidal k) => Procomonad (Writer w :: k +-> k) whe
   proextract (Writer f) = leftUnitorWith (counit @w) . f
   produplicate (Writer @b f) = Writer (associator @k @w @w @b . first @b (comult @w) . f) :.: Writer id \\ f
 
+instance (Monoid (w :: k), SymMonoidal k) => Freyd (Writer w :: k +-> k)
+
 instance (Ob (w :: k), Monoidal k) => Strong RightTensor (Writer w :: k +-> k) where
   act @(R a) @_ @y (Writer g) =
     withOb2 @k @y @a $
@@ -145,6 +147,8 @@ deriving newtype instance (Corepresentable p, Ob (w :: k), CompactClosed k) => C
 deriving newtype instance (MonoidalProfunctor p, Monoid (w :: k), SymMonoidal k) => MonoidalProfunctor (WriterT w p)
 deriving newtype instance (Traversable p, Monoid (w :: k)) => Traversable (WriterT w p)
 
+instance (Monoid (w :: k), SymMonoidal k, Freyd (p :: k +-> k)) => Freyd (WriterT w p)
+
 instance (Strong Tensor p, Ob (w :: k), SymMonoidal k) => Strong Tensor (WriterT w p) where
   act @a (WriterT p) = WriterT (act @Tensor @_ @a p)
 
@@ -157,7 +161,7 @@ instance (Monoidal k, Ob w) => Functor (WriterT w :: k +-> k -> k +-> k) where
 instance (Monoidal k) => Functor (WriterT :: k -> k +-> k -> k +-> k) where
   map f = f // Nat $ Prof \(WriterT p) -> WriterT (unProf (map (map f)) p)
 
-instance (Monoid (w :: k), Strong Tensor p, Promonad p) => Promonad (WriterT w p) where
+instance (Monoid (w :: k), Freyd p) => Promonad (WriterT w p) where
   id = WriterT (id :.: id)
   WriterT l . WriterT r = WriterT (compComp traverseWriter l r)
 

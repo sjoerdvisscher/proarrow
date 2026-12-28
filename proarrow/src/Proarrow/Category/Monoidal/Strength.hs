@@ -22,10 +22,11 @@ import Proarrow.Category.Instance.Free
   , freeObjectPair
   , withLowerOb
   )
+import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor, type (**!))
 import Proarrow.Category.Monoidal.Action (Act, CoprodAction, MonoidalAction, ProdAction, actHom)
-import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), swapCoprod)
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Kind, Profunctor (..), Promonad (..), obj, ($), type (+->))
 import Proarrow.Object (SomeOf (..))
@@ -60,12 +61,6 @@ instance (Strong t p, Strong t q) => Strong t (p :.: q) where
 instance (CategoryOf j, CategoryOf k) => Strong ProdAction (Prof :: CAT (j +-> k)) where
   act (Prof n) = Prof \(p :*: q) -> p :*: n q
 
-instance Strong Tensor (->) where
-  act @x f = obj @x ** f
-
-instance Strong RightTensor (->) where
-  act @(R x) f = f ** obj @x
-
 -- | The laws of strength for the tensor acting on its own category: acting by the 'Unit' does
 -- nothing and acting by a tensor is acting twice, up to the unitor and the associator, and 'act' is
 -- natural in the element and dinatural in the acting object.
@@ -87,6 +82,74 @@ instance ProLaws (Strong Tensor) where
 
 type MonStrong (p :: k +-> k) = (Strong Tensor p, SymMonoidal k)
 
+-- | A promonad with compatible left and right strengths. Carrying
+-- a fixed object preserves identity and composition in the Kleisli
+-- category. Dinaturality of 'act' then makes lifted base maps central.
+-- 'preone' must be the identity at the unit.
+-- 'premon' must run the left arrow first, as in its default definition.
+-- Independent effects need not commute.
+type Freyd :: forall {k}. CAT k -> Constraint
+class (Monoidal k, Promonad p, Strong Tensor p, Strong RightTensor p) => Freyd (p :: CAT k) where
+  preone :: p Unit Unit
+  preone = id
+
+  premon :: forall a b c d. p a b -> p c d -> p (a ** c) (b ** d)
+  premon f g = second' @b g . first' @c f \\ f \\ g
+
+instance Strong Tensor (->) where
+  act @x f = obj @x ** f
+
+instance Strong RightTensor (->) where
+  act @(R x) f = f ** obj @x
+
+instance Freyd (->)
+
+instance (Monoidal k) => Freyd (Id :: CAT k)
+
+-- Reversing composition and tensor together preserves effect order.
+instance (Freyd p) => Strong Tensor (Rev (Op p)) where
+  act @(R (OP x)) (Rev (Op f)) = Rev (Op (first' @x f))
+instance (Freyd p) => Strong RightTensor (Rev (Op p)) where
+  act @(R (R (OP x))) (Rev (Op f)) = Rev (Op (second' @x f))
+instance (Freyd p) => Freyd (Rev (Op p)) where
+  preone = Rev (Op preone)
+  premon (Rev (Op f)) (Rev (Op g)) = Rev (Op (premon g f))
+
+instance ProLaws Freyd where
+  proLaws =
+    [ ProLaw "act preserves identity" \ @p @a @_ @x _ _ _ ->
+        withOb2 @_ @x @a P.$ act @Tensor @p @x (id @p @a) =:= id
+    , ProLaw3 "act preserves composition" \ @p @_ @b @c @_ @x f g _ mor _ -> do
+        h <- mor @b @c "h"
+        let q = lmap h g
+        act @Tensor @p @x (q . f) =:= (act @Tensor @p @x q . act @Tensor @p @x f)
+    , ProLaw "right action unit" \ @_ @a @b p _ _ ->
+        p =:= dimap (rightUnitorInv @_ @a) (rightUnitor @_ @b) (first' @Unit p)
+    , ProLaw "right action tensor" \ @_ @a @b @x @y p _ _ ->
+        withOb2 @_ @x @y P.$
+          first' @(x ** y) p
+            =:= dimap (associatorInv @_ @a @x @y) (associator @_ @b @x @y) (first' @y (first' @x p))
+    , ProLaw "right action naturality" \ @_ @a @b @c @d @x p morK morJ -> do
+        g <- morK @c @a "g"
+        h <- morJ @b @d "h"
+        first' @x (dimap g h p) =:= dimap (g ** obj @x) (h ** obj @x) (first' @x p)
+    , ProLaw "right action dinaturality" \ @_ @a @b @c @_ @e p morK _ -> do
+        g <- morK @e @c "g"
+        lmap (obj @a ** g) (first' @c p) =:= rmap (obj @b ** g) (first' @e p)
+    , ProLaw "right action preserves identity" \ @p @a @_ @x _ _ _ ->
+        withOb2 @_ @a @x P.$ first' @x (id @p @a) =:= id
+    , ProLaw3 "right action preserves composition" \ @_ @_ @b @c @_ @x f g _ mor _ -> do
+        h <- mor @b @c "h"
+        let q = lmap h g
+        first' @x (q . f) =:= (first' @x q . first' @x f)
+    , ProLaw "left and right actions commute" \ @_ @a @b @x @y f _ _ ->
+        first' @y (second' @x f)
+          =:= dimap (associator @_ @x @a @y) (associatorInv @_ @x @b @y) (second' @x (first' @y f))
+    , ProLaw "preone is identity" \ @p _ _ _ -> preone @p =:= id @p @Unit
+    , ProLaw3 "premon runs left to right" \ @_ @_ @b @c f g _ _ _ ->
+        premon f g =:= (second' @b g . first' @c f)
+    ]
+
 -- | If a strong profunctor is representable, we get the usual strength for the representing functor.
 strength
   :: forall {m} t p a b. (Representable p, Strong t p, Ob (a :: m), Ob b) => Act t a (p % b) ~> p % Act t a b
@@ -97,12 +160,18 @@ costrength
   :: forall {m} t p a b. (Corepresentable p, Strong t p, Ob (a :: m), Ob b) => p %% Act t a b ~> Act t a (p %% b)
 costrength = coindex (act @t @p @a (corepUniv @p @b))
 
-first'
+-- | Derive the right action from the left one in a symmetric category.
+-- An instance can use @act \@(R x) = firstViaSwap \@x@.
+firstViaSwap
   :: forall {k} {p :: k +-> k} c a b. (MonStrong p, Ob c) => p a b -> p (a ** c) (b ** c)
-first' p = dimap (swap @k @a @c) (swap @k @c @b) (second' @c p) \\ p
+firstViaSwap p = dimap (swap @k @a @c) (swap @k @c @b) (second' @c p) \\ p
+
+first'
+  :: forall {k} {p :: k +-> k} c a b. (Strong RightTensor p, Ob c) => p a b -> p (a ** c) (b ** c)
+first' = act @RightTensor @p @(R c)
 
 second'
-  :: forall {k} {p :: k +-> k} c a b. (MonStrong p, Ob c) => p a b -> p (c ** a) (c ** b)
+  :: forall {k} {p :: k +-> k} c a b. (Strong Tensor p, Ob c) => p a b -> p (c ** a) (c ** b)
 second' p = act @Tensor @p @c p
 
 left'
@@ -111,13 +180,6 @@ left' p = dimap (swapCoprod @a @c) (swapCoprod @c @b) (right' @_ @c p) \\ p
 
 right' :: forall {k} (p :: k +-> k) c a b. (Strong CoprodAction p, Ob c) => p a b -> p (c || a) (c || b)
 right' p = act @CoprodAction @p @(COPR c) p
-
--- | This is not monoidal ** but premonoidal, i.e. no sliding.
--- So with `premon f g` the effects of f happen before the effects of g.
--- p needs to be a commutative promonad for this to be monoidal **.
-premon
-  :: forall {k} {p :: CAT k} a b c d. (MonStrong p, Promonad p) => p a b -> p c d -> p (a ** c) (b ** d)
-premon f g = second' @b g . first' @c f \\ f \\ g
 
 strongId :: forall {k} {p :: k +-> k} a. (MonStrong p, MonoidalProfunctor p, Ob a) => p a a
 strongId = dimap rightUnitorInv rightUnitor (second' @a one)
@@ -132,6 +194,9 @@ class (MonoidalAction t, Profunctor p) => Costrong t p where
 
 instance Costrong Tensor (->) where
   coact f x = let (u, y) = f (u, x) in y
+
+instance Costrong RightTensor (->) where
+  coact @(R u) = trace @(->) @u
 
 instance (MonoidalAction t, Costrong t (Hom k)) => Costrong t (Id :: CAT k) where
   coact @a (Id g) = Id (coact @t @(Hom k) @a g)
@@ -175,10 +240,19 @@ instance ProLaws (Costrong Tensor) where
           coact @Tensor @p @e @d @f (lmap (k ** obj @d) q) =:= coact @Tensor @p @c @d @f (rmap (k ** obj @f) q)
     ]
 
+-- | Feed back the right wire using left costrength and symmetry.
+-- The costrength counterpart of 'firstViaSwap'. A 'RightTensor' instance
+-- can use @coact \@(R u) = trace \@p \@u@.
 trace
   :: forall {k} (p :: k +-> k) u x y
    . (Costrong Tensor p, Ob x, Ob y, Ob u, SymMonoidal k) => p (x ** u) (y ** u) -> p x y
 trace p = coact @Tensor @p @u @x @y (dimap (swap @k @u @x) (swap @k @y @u) p) \\ p
+
+-- | Feed back the left wire using right costrength and symmetry.
+traceL
+  :: forall {k} (p :: k +-> k) u x y
+   . (Costrong RightTensor p, Ob x, Ob y, Ob u, SymMonoidal k) => p (u ** x) (u ** y) -> p x y
+traceL p = coact @RightTensor @p @(R u) @x @y (dimap (swap @k @x @u) (swap @k @u @y) p) \\ p
 
 class (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
 instance (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
@@ -205,6 +279,9 @@ instance (WithShow a) => P.Show (Struct TracedMonoidal a b) where
 
 instance (TracedStructures `Elems` cs) => Costrong Tensor (Free :: CAT (FREE cs p)) where
   coact @u body = St (CoactTensor @u body) Nil
+
+instance (TracedStructures `Elems` cs) => Costrong RightTensor (Free :: CAT (FREE cs p)) where
+  coact @(R u) = trace @Free @u
 
 -- | The trace laws, for 'trace' over @u@ of @f : x ** u ~> y ** u@: natural in @x@ and @y@,
 -- dinatural in @u@ (sliding), trivial over the unit and iterated over a tensor (vanishing),

@@ -1,6 +1,6 @@
 -- | The state promonad and its transformer: @'StateT' s p@ sandwiches @p@ between 'Reader' and 'Writer',
--- so @'State' s a b@ amounts to a map @s '**' a '~>' s '**' b@. It is only premonoidal, not monoidal:
--- the order in which two stateful effects run matters.
+-- so @'State' s a b@ amounts to a map @s '**' a '~>' s '**' b@. Its Kleisli category is generally
+-- premonoidal because the order in which two stateful effects run matters.
 module Proarrow.Promonad.State where
 
 import Prelude (($))
@@ -18,7 +18,8 @@ import Proarrow.Category.Monoidal
   )
 import Proarrow.Category.Monoidal.Closed (LeftClosed)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), arr, obj, type (+->))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Limit.BinaryProduct ((&&&))
@@ -38,7 +39,7 @@ pattern State f <- (runStateT &&& objDicts -> (Id f, (ObjDict, ObjDict)))
     State f = StateT (Reader id :.: Id f :.: Writer id) \\ f
 {-# COMPLETE State #-}
 
--- | This is only premonoidal, not monoidal.
+-- | Pairing is natural in base maps. Interchange can fail when both arrows update the state.
 instance (SymMonoidal k, Ob s) => MonoidalProfunctor (State (s :: k)) where
   one = State (obj @s ** one) \\ (one :: (Unit :: k) ~> Unit)
   State @a1 @b1 f ** State @a2 @b2 g =
@@ -73,11 +74,16 @@ deriving newtype instance (Profunctor p, Monoidal k, Ob (s :: k)) => Profunctor 
 deriving newtype instance (Representable p, Ob (s :: k), LeftClosed k) => Representable (StateT s p)
 deriving newtype instance (Corepresentable p, Ob (s :: k), Monoidal k, CompactClosed k) => Corepresentable (StateT s p)
 
+instance (Ob (s :: k), SymMonoidal k, Freyd (p :: k +-> k)) => Freyd (StateT s p)
+
 instance (Strong Tensor p, Ob (s :: k), SymMonoidal k) => Strong Tensor (StateT s p) where
   act @a (StateT p) = StateT (act @Tensor @_ @a p)
 
-instance (Ob (s :: k), Monoidal k, Strong Tensor p, Promonad p) => Promonad (StateT s p) where
-  id @a = withOb2 @k @s @a $ StateT (Reader id :.: act @Tensor @p @s (id @p @a) :.: Writer id)
+instance (Strong RightTensor p, Ob (s :: k), Monoidal k) => Strong RightTensor (StateT s p) where
+  act @(R a) (StateT p) = StateT (act @RightTensor @_ @(R a) p)
+
+instance (Ob (s :: k), Monoidal k, Promonad p) => Promonad (StateT s p) where
+  id @a = withOb2 @k @s @a $ StateT (Reader id :.: id @p @(s ** a) :.: Writer id)
   StateT (r1 :.: p1 :.: w1) . StateT (r2 :.: p2 :.: w2) = StateT (r2 :.: (p1 . arr (Adj.counit (w2 :.: r1)) . p2) :.: w1)
 
 instance (Monoidal k, Ob s) => Functor (StateT s :: k +-> k -> k +-> k) where

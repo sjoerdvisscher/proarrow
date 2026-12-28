@@ -12,8 +12,8 @@ import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
 import Proarrow.Category.Instance.OpenHypergraph (SIMPLIFY, Wires, copyDiscard, prim1, simplify)
 import Proarrow.Category.Monoidal (MonoidalProfunctor (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
-import Proarrow.Category.Monoidal.Strictified (unStr)
 import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Strictified (unStr)
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), obj)
 import Proarrow.Functor qualified as F
 import Proarrow.Profunctor.Instance.Coyoneda (Coyoneda (..))
@@ -71,6 +71,7 @@ test =
         , testPromonad @(WithPure Optional)
         , testMonoidalProfunctor @(WithPure Optional) (\r -> r) (\r -> r)
         , testMonStrong @(WithPure Optional) (\r -> r)
+        , testFreyd @(WithPure Optional) (\r -> r)
         , testCategory @Routed
         , testMonoidal @Routed (\r -> r)
         , testSymMonoidal @Routed (\r -> r)
@@ -82,6 +83,7 @@ test =
         , testPromonad @(WithPure Ordered)
         , testMonoidalProfunctor @(WithPure Ordered) (\r -> r) (\r -> r)
         , testMonStrong @(WithPure Ordered) (\r -> r)
+        , testFreyd @(WithPure Ordered) (\r -> r)
         , testProperty "lowering preserves composition" $ do
             p <- genNamed @(WithPure Ordered Bool Bool) "p"
             q <- genNamed @(WithPure Ordered Bool Bool) "q"
@@ -91,7 +93,12 @@ test =
             q <- genNamed @(WithPure Ordered Bool Bool) "q"
             let carriedP = act @Tensor @_ @Bool p
                 carriedQ = act @Tensor @_ @Bool q
-            testEq "lowering" "lower (q . p)" (lowerWithPure (carriedQ . carriedP)) "lower q . lower p" (lowerWithPure carriedQ . lowerWithPure carriedP)
+            testEq
+              "lowering"
+              "lower (q . p)"
+              (lowerWithPure (carriedQ . carriedP))
+              "lower q . lower p"
+              (lowerWithPure carriedQ . lowerWithPure carriedP)
         , testProperty "lowering preserves tensor" $ do
             p <- genNamed @(WithPure Ordered Bool Bool) "p"
             q <- genNamed @(WithPure Ordered Bool Bool) "q"

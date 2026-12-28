@@ -59,6 +59,8 @@ test =
     , -- the tensor-hom (currying) adjunction @(FR Nat2 '**' -) ⊣ (FR Nat2 '~~>' -)@
       testAdjunction_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
     , testMonStrong_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
+    , testFreyd_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
+    , testGroup "Id" [testFreyd_ @(Id :: CAT FINREL)]
     , testMonCostrong_ @FinRel
     , testGroup "Id -| Id" [testProadjunction @(Id :: CAT FINREL) @Id]
     , testGroup "Writer -| Reader" [testProadjunction @(Writer (FR Nat2) :: FINREL +-> FINREL) @(Reader (OP (FR Nat2)))]

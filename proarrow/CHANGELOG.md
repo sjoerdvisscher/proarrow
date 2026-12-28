@@ -97,6 +97,23 @@
   with `dual` requires `Num` on the entries. To replace `ZX.transpose`, wrap
   the sparse matrix in `ZX` first, which requires `KnownNat` for both dimensions.
   For complex matrices, `dagger` still conjugates the entries as well.
+* **Breaking**. `premon` and `preone` are methods of `Freyd` in
+  `Proarrow.Category.Monoidal.Strength`. The two strengths must commute
+  and preserve identity and composition. The defaults sequence `premon`
+  left to right and use the identity at the unit for `preone`.
+  Check these laws with `testFreyd` or `testFreyd_`.
+* **Breaking**. `first'` uses `Strong RightTensor p`. Use `firstViaSwap`
+  for the old implementation via symmetry. `second'` requires only
+  `Strong Tensor p`. Accordingly, `day2comp` uses right strength on the
+  first profunctor and left strength on the second.
+* **Breaking**. `FromProfunctor` uses `Freyd` for its `Arrow` instances
+  and implements `(***)` with `premon`. The `Promonad` instances for
+  `ReaderT` and `WriterT` now require `Freyd` on the underlying promonad.
+  The `StateT` instance no longer requires strength.
+* `traceL` derives left feedback from right costrength and symmetry, dual
+  to `trace`. Functions, `Free` with trace, `Arr` with `ArrowLoop`, and
+  `Star (Prelude m)` and `Control.Arrow.Kleisli m` with `MonadFix m`
+  support right feedback.
 * `RightTensor` in `Proarrow.Category.Monoidal.Rev` acts by tensoring on the
   right, using `REV` to compose actions without requiring symmetry.
   Functions, `Writer` and `WriterT` support both tensor strengths.

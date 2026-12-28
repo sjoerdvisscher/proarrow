@@ -326,9 +326,10 @@ testMonStrong
   => WithTestOb2 k
   -> TestTree
 testMonStrong withTestOb2 =
+  -- 'act tensor' tensors two extra objects onto both ends of the generated arrow.
   testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal] @(Strength.Strong M.Tensor) @p
     defaultTestOptions
-    genSome
+    genSomeSmall
     "Strong Tensor"
     ws
     ws
@@ -338,6 +339,27 @@ testMonStrong withTestOb2 =
 testMonStrong_
   :: forall {k} (p :: k +-> k). (Strength.Strong M.Tensor p, M.Monoidal k, TestableProfunctor p, TestObIsOb k) => TestTree
 testMonStrong_ = testMonStrong @p (\ @a @b -> withTestOb2Def @a @b)
+
+-- | Check that strength preserves identity and composition and that
+-- 'Strength.premon' agrees with left-to-right sequencing.
+-- Use alongside 'testPromonad' and 'testMonStrong' for the superclass laws.
+testFreyd
+  :: forall {k} (p :: k +-> k)
+   . (Strength.Freyd p, TestableProfunctor p, TestOb (M.Unit :: k))
+  => WithTestOb2 k -> TestTree
+testFreyd tensor =
+  -- The right action and commuting actions build the same triple tensors.
+  testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal] @Strength.Freyd @p
+    defaultTestOptions
+    genSomeSmall
+    "Freyd"
+    ws
+    ws
+  where
+    ws = CategoryW :& MonoidalW (\ @a @b r -> tensor @a @b r) :& WNil
+
+testFreyd_ :: forall {k} (p :: k +-> k). (Strength.Freyd p, TestableProfunctor p, TestObIsOb k) => TestTree
+testFreyd_ = testFreyd @p (\ @a @b -> withTestOb2Def @a @b)
 
 -- | The laws of costrength of @p@ for the tensor acting on its own category, stated as code
 -- ('Laws.ProLaws' @('Strength.Costrong' 'M.Tensor')@). The witness says how 'TestOb' is closed

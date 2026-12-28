@@ -17,11 +17,11 @@ import Proarrow.Category.Enriched.Thin.Composition (Closure)
 import Proarrow.Category.Instance.Bool (BOOL (..), Booleans)
 import Proarrow.Category.Instance.Duploid (DUPLOID (..), Duploid, fromLinear, fromThunkable, toLinear, toThunkable)
 import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliForget, KleisliFree)
-import Proarrow.Category.Instance.Opposite (OPPOSITE)
+import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Coclosed ()
-import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
-import Proarrow.Category.Monoidal.Strength (act, premon, second')
+import Proarrow.Category.Monoidal.Rev (Rev (..))
+import Proarrow.Category.Monoidal.Strength (first', premon, second')
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN, type (+->))
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Limit.BinaryProduct (PROD)
@@ -30,6 +30,7 @@ import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Instance.Star (Star, unStar)
 import Proarrow.Promonad qualified as P
 import Proarrow.Promonad.Cont (Cont (..))
+import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Promonad.Writer (Writer (..), WriterT (..), runWriterT)
 
 import Proarrow.Testing
@@ -65,15 +66,29 @@ test =
             liftLog :: Writer [String] () String -> WriterT [String] (->) () String
             liftLog w = WriterT (id :.: w)
             expected = (["left", "right"], ("left", "right"))
-            Writer sequenced = second' @String right . act @RightTensor @_ @(R ()) left
-            sequencedT = second' @String (liftLog right) . act @RightTensor @_ @(R ()) (liftLog left)
+            Writer sequenced = second' @String right . first' @() left
+            sequencedT = second' @String (liftLog right) . first' @() (liftLog left)
+            Op (Writer opposite) = Op left M.** Op right
+            Rev (Op (Writer reversed)) = premon (Rev (Op left)) (Rev (Op right))
             Writer paired = premon left right
             Writer tensored = left M.** right
         expect "strengths" expected (sequenced ((), ()))
+        expect "opposite" expected (opposite ((), ()))
+        expect "reversed tensor" (["right", "left"], ("right", "left")) (reversed ((), ()))
         expect "premon" expected (paired ((), ()))
         expect "tensor" expected (tensored ((), ()))
         expect "WriterT strengths" expected (runWriterT sequencedT ((), ()))
         expect "WriterT" expected (runWriterT (liftLog left M.** liftLog right) ((), ()))
+    , testProperty "Reader pairs the same way for a noncocommutative environment" do
+        -- In Hask^op splitting the environment is list concatenation.
+        let readLog :: String -> Reader (OP (OP [String])) (OP ()) (OP ())
+            readLog name = Reader (Op (\() -> ([name], ())))
+            left = readLog "left"
+            right = readLog "right"
+            Reader (Op paired) = second' @(OP ()) right . first' @(OP ()) left
+            Reader (Op tensored) = left M.** right
+        expect "strengths" ["right", "left"] (fst (paired ((), ())))
+        expect "tensor" (paired ((), ())) (tensored ((), ()))
     , testGroup
         "Maybe monad"
         [ testCategory @(KLEISLI (Star (Prelude Maybe)))

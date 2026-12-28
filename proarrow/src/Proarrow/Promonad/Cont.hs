@@ -1,5 +1,5 @@
 -- | The continuation promonad: @'Cont' r a b@ is a continuation transformer @(b '~>' r) -> (a '~>' r)@.
--- It is strong for the tensor but only premonoidal, as the order of effects matters.
+-- Its Kleisli category is generally premonoidal because the order of effects matters.
 module Proarrow.Promonad.Cont where
 
 import Data.Kind (Type)
@@ -10,8 +10,9 @@ import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Tensor)
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..), curry, uncurry)
 import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed, RightCoclosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
-import Proarrow.Category.Monoidal.Strength (Strong (..))
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..), firstViaSwap)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), Coprod (..), HasBinaryCoproducts (..), HasCoproducts)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..))
 import Proarrow.Profunctor.Representable (Representable (..))
@@ -37,12 +38,17 @@ instance Representable (Cont (r :: Type)) where
   tabulate g = Cont \k a -> g a k
   repMap f c k = c (k . f)
 
+instance Freyd (Cont (r :: Type))
+
+instance Strong RightTensor (Cont (r :: Type)) where
+  act @(R x) = firstViaSwap @x
+
 instance Strong Tensor (Cont (r :: Type)) where
   act (Cont yrxy) = Cont \byr -> uncurry (yrxy . curry byr)
 
 -- Not costrong
 
--- | Only premonoidal not monoidal.
+-- | Pairing is natural in base maps. Interchange can fail when continuations discard their argument.
 instance MonoidalProfunctor (Cont (r :: Type)) where
   one = Cont id
   Cont f ** Cont g = Cont \k (x1, y1) -> f (\x2 -> g (\y2 -> k (x2, y2)) y1) x1
