@@ -10,10 +10,10 @@ import Proarrow.Bicategory.Kan
   , RightKanLift (..)
   )
 import Proarrow.Bicategory.LaxFunctor (LaxFunctor (..), Map0, Map1, type (:->))
-import Proarrow.Category.Monoidal (MonoidalProfunctor (..), SymMonoidal, parRep)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), parRep)
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Closed (Closed (..))
-import Proarrow.Category.Monoidal.Coclosed (Coclosed (..), coeval, coevalUniv)
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
+import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..), RightCoclosed (..))
 import Proarrow.Category.Monoidal.CompactClosed qualified as M
 import Proarrow.Category.Monoidal.Dialogue qualified as M
 import Proarrow.Category.Monoidal.IsoMix qualified as M
@@ -109,25 +109,25 @@ instance (M.CompactClosed k, Ob j) => HasColimits (MK (j :: k) :: MonK k i0 i1) 
         @(Dual (MK j) :: MonK k i1 i0)
         (flipLeftAdjoint @(Dual (Dual (MK j)) :: MonK k i0 i1) @(Dual (MK j)) (f . (Mon2 (M.doubleNeg @k @j) `o` obj @p)))
 
-instance (Closed k, Ob (p ~~> q), Ob p, Ob q) => RightKanExtension (MK (p :: k)) (MK (q :: k)) where
+instance (RightClosed k, Ob (p ~~> q), Ob p, Ob q) => RightKanExtension (MK (p :: k)) (MK (q :: k)) where
   type Ran (MK p) (MK q) = MK (p ~~> q)
   ran = Mon2 (apply @_ @p @q)
   ranUniv @(MK g) (Mon2 f) = Mon2 (curry @k @g @p @q f)
 
-instance (Closed k, SymMonoidal k, Ob (p ~~> q), Ob p, Ob q) => RightKanLift (MK (p :: k)) (MK (q :: k)) where
-  type Rift (MK p) (MK q) = MK (p ~~> q)
-  rift = Mon2 (apply @_ @p @q . M.swap @k @p @(p ~~> q))
-  riftUniv @(MK g) (Mon2 f) = Mon2 (curry @k @g @p @q (f . M.swap @k @g @p))
+instance (LeftClosed k, Ob (p ~>> q), Ob p, Ob q) => RightKanLift (MK (p :: k)) (MK (q :: k)) where
+  type Rift (MK p) (MK q) = MK (p ~>> q)
+  rift = Mon2 (applyL @_ @p @q)
+  riftUniv @(MK g) (Mon2 f) = Mon2 (curryL @k @g @p @q f)
 
-instance (Coclosed k, Ob (q <~~ p), Ob p, Ob q) => LeftKanExtension (MK (p :: k)) (MK (q :: k)) where
+instance (RightCoclosed k, Ob (q <~~ p), Ob p, Ob q) => LeftKanExtension (MK (p :: k)) (MK (q :: k)) where
   type Lan (MK p) (MK q) = MK (q <~~ p)
   lan = Mon2 (coeval @k @q @p)
   lanUniv @(MK g) (Mon2 f) = Mon2 (coevalUniv @k @p @g f)
 
-instance (Coclosed k, SymMonoidal k, Ob (q <~~ p), Ob p, Ob q) => LeftKanLift (MK (p :: k)) (MK (q :: k)) where
-  type Lift (MK p) (MK q) = MK (q <~~ p)
-  lift = Mon2 (M.swap @k @(q <~~ p) @p . coeval @k @q @p)
-  liftUniv @(MK g) (Mon2 f) = Mon2 (coevalUniv @k @p @g (M.swap @k @p @g . f))
+instance (LeftCoclosed k, Ob (q <<~ p), Ob p, Ob q) => LeftKanLift (MK (p :: k)) (MK (q :: k)) where
+  type Lift (MK p) (MK q) = MK (q <<~ p)
+  lift = Mon2 (coevalL @k @q @p)
+  liftUniv @(MK g) (Mon2 f) = Mon2 (coevalUnivL @k @p @g f)
 
 data family MonFunctor (p :: j +-> k) :: MonK j :-> MonK k
 type instance Map0 (MonFunctor p) '() = '()

@@ -22,7 +22,7 @@ import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.FinSet (FINSET (..), FinSet (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -307,7 +307,12 @@ instance (P.Num a) => Distributive (MatK a) where
   absorbL = id
   absorbR = id
 
-instance (P.Num a) => Closed (MatK a) where
+instance (P.Num a) => LeftClosed (MatK a) where
+  withObExpL @x @y r = withObExp @(MatK a) @x @y r
+  curryL @x @y = curryLViaSwap @(MatK a) @x @y
+  applyL @x @y = applyLViaSwap @(MatK a) @x @y
+
+instance (P.Num a) => RightClosed (MatK a) where
   type x ~~> y = ExpSA x y
   withObExp @(M x) @(M y) r = withMultNat @y @x r
   curry @x @y = currySA @x @y
@@ -316,6 +321,7 @@ instance (P.Num a) => Closed (MatK a) where
 
 instance (P.Num a) => Dialogue (MatK a) where
   type Dual n = n
+  applyDual @x = cap @x
   withObDual r = r
 
   -- The dual of the compact-closed structure is the transpose, /not/ the conjugate-transpose:

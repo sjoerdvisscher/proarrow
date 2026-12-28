@@ -35,7 +35,7 @@ import Prelude qualified as P
 import Proarrow.Category.Instance.FinHask (unionFind)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Topos (ElementaryTopos, HasEpiMonoFactorization (..), HasSubobjectClassifier (..))
@@ -179,7 +179,12 @@ type family Exp (a :: Nat) (b :: Nat) :: Nat where
   Exp a Z = S Z
   Exp a (S n) = Mult a (Exp a n)
 
-instance Closed FINSET where
+instance LeftClosed FINSET where
+  withObExpL @a @b r = withObExp @FINSET @a @b r
+  curryL @a @b = curryLViaSwap @FINSET @a @b
+  applyL @a @b = applyLViaSwap @FINSET @a @b
+
+instance RightClosed FINSET where
   type FS a ~~> FS b = FS (Exp b a)
   withObExp @(FS a) @b r = case snat @a of
     SZ -> r

@@ -247,7 +247,7 @@ newtype instance Witness BinaryCoproduct.HasBinaryCoproducts k = CoproductsW (Wi
 data instance Witness Terminal.HasTerminalObject k = TerminalW
 data instance Witness Initial.HasInitialObject k = InitialW
 data instance Witness Distributive.Distributive k = DistributiveW
-newtype instance Witness Exponential.Closed k = ClosedW (WithTestObExp k)
+newtype instance Witness Exponential.RightClosed k = ClosedW (WithTestObExp k)
 newtype instance Witness SA.Dialogue k = DialogueW (WithTestObDual k)
 data instance Witness SA.StarAutonomous k = StarAutonomousW
 data instance Witness IsoMix.IsoMix k = IsoMixW
@@ -341,13 +341,13 @@ instance
   untestOb r = r
   untestTestOb _ r = r
 instance
-  (HasWitness Exponential.Closed cs, Exponential.Closed k, Tested (a :: TESTED cs k), Tested b)
+  (HasWitness Exponential.RightClosed cs, Exponential.RightClosed k, Tested (a :: TESTED cs k), Tested b)
   => Tested (a Exponential.--> b)
   where
   type Untest (a Exponential.--> b) = Untest a Exponential.~~> Untest b
   untestOb r = untestOb2 @a @b (Exponential.withObExp @k @(Untest a) @(Untest b) r)
   untestTestOb ws r =
-    untestTestOb2 @a @b ws (case witness @Exponential.Closed ws of ClosedW f -> f @(Untest a) @(Untest b) r)
+    untestTestOb2 @a @b ws (case witness @Exponential.RightClosed ws of ClosedW f -> f @(Untest a) @(Untest b) r)
 
 instance (HasWitness SA.Dialogue cs, SA.Dialogue k, Tested (a :: TESTED cs k)) => Tested (SA.DualF a) where
   type Untest (SA.DualF a) = SA.Dual (Untest a)
@@ -485,8 +485,23 @@ instance
   terminate @a = untestOb @a (prim "terminate" Terminal.terminate)
 
 instance
-  (HasWitness M.Monoidal cs, HasWitness Exponential.Closed cs, Testable k, Exponential.Closed k, TestOb (M.Unit :: k))
-  => Exponential.Closed (TESTED cs k)
+  ( HasWitness M.Monoidal cs
+  , HasWitness Exponential.RightClosed cs
+  , Testable k
+  , Exponential.RightClosed k
+  , M.SymMonoidal k
+  , TestOb (M.Unit :: k)
+  )
+  => Exponential.LeftClosed (TESTED cs k)
+
+instance
+  ( HasWitness M.Monoidal cs
+  , HasWitness Exponential.RightClosed cs
+  , Testable k
+  , Exponential.RightClosed k
+  , TestOb (M.Unit :: k)
+  )
+  => Exponential.RightClosed (TESTED cs k)
   where
   type a ~~> b = a Exponential.--> b
   withObExp r = r
@@ -519,7 +534,7 @@ instance
 
 instance
   ( HasWitness M.Monoidal cs
-  , HasWitness Exponential.Closed cs
+  , HasWitness Exponential.RightClosed cs
   , HasWitness SA.Dialogue cs
   , Testable k
   , SA.StarAutonomous k
@@ -545,7 +560,7 @@ instance
 
 instance
   ( HasWitness M.Monoidal cs
-  , HasWitness Exponential.Closed cs
+  , HasWitness Exponential.RightClosed cs
   , HasWitness SA.Dialogue cs
   , Testable k
   , CC.CompactClosed k

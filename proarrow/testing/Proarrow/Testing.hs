@@ -477,7 +477,7 @@ withTestObCoprodDef @a @b r = obFromTestOb @_ @a $ obFromTestOb @_ @b $ BinaryCo
 -- | @'TestOb'@ is closed under the internal hom.
 type WithTestObExp k = forall (a :: k) b r. (TestOb a, TestOb b) => ((TestOb (a Exponential.~~> b)) => r) -> r
 
-withTestObExpDef :: forall {k}. (TestObIsOb k, Exponential.Closed k) => WithTestObExp k
+withTestObExpDef :: forall {k}. (TestObIsOb k, Exponential.RightClosed k) => WithTestObExp k
 withTestObExpDef @a @b r = obFromTestOb @_ @a $ obFromTestOb @_ @b $ Exponential.withObExp @_ @a @b r
 
 -- | @'TestOb'@ is closed under dualization.

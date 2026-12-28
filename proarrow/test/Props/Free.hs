@@ -36,7 +36,7 @@ import Proarrow.Category.Monoidal.Cartesian
   , prodToTensor
   , tensorToProd
   )
-import Proarrow.Category.Monoidal.Closed (Closed, apply, curry, withObExp, type (-->))
+import Proarrow.Category.Monoidal.Closed (RightClosed, apply, curry, withObExp, type (-->))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue, DualF, applyDual, curryDual)
 import Proarrow.Category.Monoidal.Distributive (Distributive)
@@ -81,7 +81,7 @@ type FREECS =
    , HasBinaryCoproducts
    , Monoidal
    , SymMonoidal
-   , Closed
+   , RightClosed
    , Distributive
    , Dialogue
    , StarAutonomous
@@ -183,7 +183,7 @@ test =
 -- Keep the reflecting syntax separate from FREECS, which also contains
 -- polymorphic Supplies classes and needs no Typeable evidence to be used.
 type REFLECTCS =
-  '[HasInitialObject, HasTerminalObject, HasBinaryProducts, HasBinaryCoproducts, Monoidal, Closed, Dialogue]
+  '[HasInitialObject, HasTerminalObject, HasBinaryProducts, HasBinaryCoproducts, Monoidal, RightClosed, Dialogue]
 type REFLECTKIND = FREE REFLECTCS (InitialProfunctor :: CAT ())
 type ReflectedObject =
   ((EMB '() *! InitF) + (TermF **! (UnitF --> DualF (EMB '())))) :: REFLECTKIND

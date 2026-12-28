@@ -11,7 +11,7 @@ import Prelude (($), type (~))
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, SymMonoidal (..), first, second, swap)
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
@@ -122,7 +122,12 @@ instance (TracedMonoidal k) => SymMonoidal (INT k) where
           withOb2 @k @bm @am $
             Int ((swap @k @bm @am M.** swap @k @ap @bp) . swap @k @(ap ** bp) @(bm ** am))
 
-instance (TracedMonoidal k) => Closed (INT k) where
+instance (TracedMonoidal k) => LeftClosed (INT k) where
+  withObExpL @a @b r = withObExp @(INT k) @a @b r
+  curryL @a @b = curryLViaSwap @(INT k) @a @b
+  applyL @a @b = applyLViaSwap @(INT k) @a @b
+
+instance (TracedMonoidal k) => RightClosed (INT k) where
   type a ~~> b = ExpSA a b
   withObExp @a @b r = withOb2 @k @(IntMinus a) @(IntPlus b) (withOb2 @k @(IntPlus a) @(IntMinus b) r)
   curry @a @b @c = currySA @a @b @c
@@ -132,6 +137,8 @@ instance (TracedMonoidal k) => Closed (INT k) where
 instance (TracedMonoidal k) => Dialogue (INT k) where
   type Dual (I p n) = I n p
   withObDual r = r
+  applyDual @(I p n) =
+    withOb2 @k @p @n $ withOb2 @k @n @p $ Int (rightUnitorInv @k @(p ** n) . swap @k @n @p . rightUnitor @k @(n ** p))
   dual (Int @ap @am @bp @bm f) = Int (swap @k @am @bp . f . swap @k @bm @ap)
   linDist @(I ap am) @(I bp bm) @(I cp cm) (Int f) =
     withOb2 @(INT k) @(I bp bm) @(I cp cm) (Int (associator @k @am @bm @cm . f . associatorInv @k @ap @bp @cp))
@@ -146,8 +153,7 @@ instance (TracedMonoidal k) => StarAutonomous (INT k) where
 instance (TracedMonoidal k) => IsoMix (INT k) where
   dualUnit = id
   dualUnitInv = id
-  dualityCounit @(I p n) =
-    withOb2 @k @p @n $ withOb2 @k @n @p $ Int (rightUnitorInv @k @(p ** n) . swap @k @n @p . rightUnitor @k @(n ** p))
+  dualityCounit @a = applyDual @(INT k) @a
 
 instance (TracedMonoidal k) => CompactClosed (INT k) where
   distribDual @(I ap am) @(I bp bm) = withOb2 @(INT k) @(I ap am) @(I bp bm) (Int (swap @k @(am ** bm) @(ap ** bp)))

@@ -6,7 +6,7 @@
 -- of 'PROD' @k@. 'toCCC' compiles a function on terms and unwraps the resulting arrow into @k@.
 --
 -- Each operation asks only for the structure it uses: products for pairing and binding,
--- 'Closed' @('PROD' k)@ for 'lam' and '(!)', coproducts for 'inl' and 'inr', and
+-- 'RightClosed' @('PROD' k)@ for 'lam' and '(!)', coproducts for 'inl' and 'inr', and
 -- 'Proarrow.Category.Monoidal.Distributive.Distributive' @('PROD' k)@ for 'caseOf'. Copying and
 -- discarding are supplied by products. The patterns, contexts and @QualifiedDo@ notation are
 -- those of SMC; see "Proarrow.Tools.SMC" for their use, including 'recast' across binding depths.
@@ -83,7 +83,7 @@ module Proarrow.Tools.CCC
   ) where
 
 import Proarrow.Category.Monoidal.Cartesian ()
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts, type (||))
 import Proarrow.Core (CategoryOf (..), Hom, Is, UN)
@@ -174,7 +174,7 @@ swapProduct = toCCC @(F a :** F b) @(F b :** F a) (\(x, y) -> y ** x)
 -- False
 applyPair
   :: forall {k} (a :: k) b
-   . (HasProducts k, Closed (PROD k), Ob a, Ob b)
+   . (HasProducts k, RightClosed (PROD k), Ob a, Ob b)
   => Interp ((F a :-> F b) :** F a) ~> b
 applyPair = toCCC @((F a :-> F b) :** F a) @(F b) (uncurry (!))
 
@@ -185,7 +185,7 @@ applyPair = toCCC @((F a :-> F b) :** F a) @(F b) (uncurry (!))
 -- (True,False)
 curryPair
   :: forall {k} (a :: k) b
-   . (HasProducts k, Closed (PROD k), Ob a, Ob b)
+   . (HasProducts k, RightClosed (PROD k), Ob a, Ob b)
   => a ~> Interp (F b :-> (F a :** F b))
 curryPair = toCCC @(F a) @(F b :-> (F a :** F b)) (\x -> lam (x,))
 
@@ -197,7 +197,7 @@ curryPair = toCCC @(F a) @(F b :-> (F a :** F b)) (\x -> lam (x,))
 -- True
 flipCurried3
   :: forall {k} (a :: k) b c
-   . (HasProducts k, Closed (PROD k), Ob a, Ob b, Ob c)
+   . (HasProducts k, RightClosed (PROD k), Ob a, Ob b, Ob c)
   => Interp (F b :-> F a :-> F b :-> F c) ~> Interp (F a :-> F b :-> F c)
 flipCurried3 =
   toCCC @(F b :-> F a :-> F b :-> F c) @(F a :-> F b :-> F c)
@@ -226,7 +226,7 @@ swapSum = toCCC @(F a :|| F b) @(F b :|| F a) (\x -> caseOf x inr inl)
 -- True
 caseEither
   :: forall {k} (a :: k) b c
-   . (HasProducts k, Closed (PROD k), Distributive (PROD k), Ob a, Ob b, Ob c)
+   . (HasProducts k, RightClosed (PROD k), Distributive (PROD k), Ob a, Ob b, Ob c)
   => Interp ((F a :|| F b) :** ((F a :-> F c) :** (F b :-> F c))) ~> c
 caseEither =
   withObExp @(PROD k) @(PR a) @(PR c)

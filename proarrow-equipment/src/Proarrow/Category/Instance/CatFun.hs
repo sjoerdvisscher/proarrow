@@ -15,7 +15,7 @@ import Proarrow.Category.Instance.Sub qualified as F
 import Proarrow.Category.Instance.Zero (Absurd, VOID)
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Cartesian (Cartesian, distLProd, distRProd)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
@@ -100,7 +100,9 @@ instance (Ob (c :: BI FUNK)) => Comonoid c where
 instance (Ob (c :: BI FUNK)) => CocommutativeComonoid c
 instance CopyDiscard (BI FUNK)
 
-instance Closed (BI FUNK) where
+instance LeftClosed (BI FUNK)
+
+instance RightClosed (BI FUNK) where
   type B j ~~> B k = B (F.FUN j k)
   withObExp r = r
   curry (Bi @(FUN f)) = Bi @(FUN (Rep (Curry f)))

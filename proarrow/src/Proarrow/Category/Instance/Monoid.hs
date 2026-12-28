@@ -12,7 +12,7 @@ import Prelude qualified as P
 
 import Proarrow.Category.Enriched.Thin (Enumerable (..), Finite (..), Indexed (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -71,7 +71,9 @@ instance (CommutativeMonoid m) => IsoMix (MONOID m) where
 instance (CommutativeMonoid m) => CompactClosed (MONOID m) where
   distribDual = Mon mempty
   dualityUnit = Mon mempty
-instance (CommutativeMonoid m) => Closed (MONOID m) where
+instance (CommutativeMonoid m) => LeftClosed (MONOID m)
+
+instance (CommutativeMonoid m) => RightClosed (MONOID m) where
   type a ~~> b = M
   withObExp r = r
   curry (Mon m) = Mon m

@@ -24,7 +24,7 @@ import Proarrow.Core
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Limit.BinaryProduct
   ( HasBinaryProducts (..)
   , associatorProd
@@ -182,7 +182,7 @@ uncurrySub s =
     SE -> terminate
     SC @g' -> withObExpSub @g' @a $ case uncons s of (s', t) -> cons (uncurrySub s') (App (Vs t) Vz)
 
-instance Closed CON where
+instance RightClosed CON where
   type E ~~> d = d
   type (g :> a) ~~> d = g ~~> Exp d a
   withObExp @g @d r = case sing @g of

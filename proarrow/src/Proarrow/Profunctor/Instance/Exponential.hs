@@ -1,9 +1,9 @@
 {-# OPTIONS_GHC -Wno-orphans #-}
 
 -- | The internal hom of the category of profunctors under the /product/: a @(p ':~>:' q) a b@ is a
--- natural family of maps @p c d -> q c d@ available at @a@\/@b@, making @'PROD' (j +-> k)@ 'Closed'.
--- @j +-> k@ itself is 'Closed' too, but for Day convolution and with a different hom (see
--- "Proarrow.Profunctor.Instance.Day"). The 'PROD' wrapper keeps the two apart.
+-- natural family of maps @p c d -> q c d@ available at @a@\/@b@, making @'PROD' (j +-> k)@ cartesian closed.
+-- For monoidal endpoints, "Proarrow.Profunctor.Instance.Day" provides the two internal
+-- homs for Day convolution on @j +-> k@. The 'PROD' wrapper selects the product tensor.
 module Proarrow.Profunctor.Instance.Exponential where
 
 import Proarrow.Category.Enriched.Thin
@@ -18,7 +18,7 @@ import Proarrow.Category.Instance.Bool (BoolLeq)
 import Proarrow.Category.Instance.Constraint (reifyExp, (:=>) (..), type (:-) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Sub (IsObProd, SUBCAT (..), Sub (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Core (CategoryOf (..), OB, Profunctor (..), Promonad (..), UN, (//), type (+->))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts, PROD (..), Prod (..))
 import Proarrow.Limit.Terminal (HasTerminalObject)
@@ -31,7 +31,9 @@ instance (Profunctor p, Profunctor q) => Profunctor (p :~>: q) where
   dimap l r (Exp f) = l // r // Exp \ca bd p -> f (l . ca) (bd . r) p
   r \\ Exp{} = r
 
-instance (CategoryOf j, CategoryOf k) => Closed (PROD (j +-> k)) where
+instance (CategoryOf j, CategoryOf k) => LeftClosed (PROD (j +-> k))
+
+instance (CategoryOf j, CategoryOf k) => RightClosed (PROD (j +-> k)) where
   type p ~~> q = PR (UN PR p :~>: UN PR q)
   withObExp r = r
   curry (Prod (Prof n)) = Prod (Prof \p -> p // Exp \ca bd q -> n (dimap ca bd p :*: q))
@@ -60,7 +62,19 @@ instance
     forall p q. (ob p, ob q) => IsObProd ob p q
   , forall p q. (ob p, ob q) => IsObExp ob p q
   )
-  => Closed (PROD (SUBCAT (ob :: OB (j +-> k))))
+  => LeftClosed (PROD (SUBCAT (ob :: OB (j +-> k))))
+
+instance
+  ( CategoryOf j
+  , CategoryOf k
+  , HasTerminalObject (SUBCAT ob)
+  , HasBinaryProducts (SUBCAT ob)
+  , -- the product one again, as a constraint: 'apply' needs @ob@ of a product whose left factor is
+    -- an internal hom, which no @'Ob' _@ in scope mentions
+    forall p q. (ob p, ob q) => IsObProd ob p q
+  , forall p q. (ob p, ob q) => IsObExp ob p q
+  )
+  => RightClosed (PROD (SUBCAT (ob :: OB (j +-> k))))
   where
   type p ~~> q = PR (SUB (UN SUB (UN PR p) :~>: UN SUB (UN PR q)))
   withObExp r = r

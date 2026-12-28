@@ -797,7 +797,7 @@ testDistributive_ =
 -- 'Exponential.apply'.
 testClosed
   :: forall k
-   . (Testable k, Exponential.Closed k, TestOb (M.Unit @k))
+   . (Testable k, Exponential.RightClosed k, TestOb (M.Unit @k))
   => WithTestOb2 k
   -> WithTestObExp k
   -> TestTree
@@ -807,7 +807,7 @@ testClosed withTestOb2 withTestObExp =
     "Closed"
     (MonoidalW (\ @a @b r -> withTestOb2 @a @b r) :& ClosedW (\ @a @b r -> withTestObExp @a @b r) :& WNil)
 
-testClosed_ :: forall k. (Testable k, Exponential.Closed k, TestObIsOb k) => TestTree
+testClosed_ :: forall k. (Testable k, Exponential.RightClosed k, TestObIsOb k) => TestTree
 testClosed_ =
   testClosed @k
     (\ @a @b -> withTestOb2Def @a @b)

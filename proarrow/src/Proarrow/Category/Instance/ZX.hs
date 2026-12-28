@@ -26,7 +26,7 @@ import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.Cost (withPlusIsNat)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -170,7 +170,11 @@ instance SymMonoidal Nat where
             , m <- enumAll @m
             ]
 
-instance Closed Nat where
+instance LeftClosed Nat where
+  withObExpL @a @b r = withObExp @Nat @a @b r
+  applyL @a @b = applyLViaSwap @Nat @a @b
+
+instance RightClosed Nat where
   type x ~~> y = ExpSA x y
   withObExp @a @b r = withOb2 @_ @a @b r
   curry @x @y = currySA @x @y
@@ -179,6 +183,7 @@ instance Closed Nat where
 
 instance Dialogue Nat where
   type Dual x = x
+  applyDual @a = cap @a
   withObDual r = r
   dual (ZX m) = ZX (transpose m)
   linDist @_ @b @c (ZX m) =

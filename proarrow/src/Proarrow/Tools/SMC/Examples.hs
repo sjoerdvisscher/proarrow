@@ -31,7 +31,7 @@ module Proarrow.Tools.SMC.Examples
   ) where
 
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Par)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
@@ -59,7 +59,7 @@ swapT = toSMC @(F a :** F b) \(a, b) -> (b, a)
 -- >>> import Prelude (Bool (..), not)
 -- >>> applyT @Bool @Bool (not, True)
 -- False
-applyT :: forall {k} (a :: k) b. (Closed k, SymMonoidal k, Ob a, Ob b) => (a ~~> b) ** a ~> b
+applyT :: forall {k} (a :: k) b. (RightClosed k, SymMonoidal k, Ob a, Ob b) => (a ~~> b) ** a ~> b
 applyT = toSMC @((F a :-> F b) :** F a) (\p -> split p (\f x -> f ! x))
 
 -- | Curry the tensor.
@@ -67,7 +67,7 @@ applyT = toSMC @((F a :-> F b) :** F a) (\p -> split p (\f x -> f ! x))
 -- >>> import Prelude (Bool (..))
 -- >>> curryT @Bool @Bool True False
 -- (True,False)
-curryT :: forall {k} (a :: k) b. (Closed k, SymMonoidal k, Ob a, Ob b) => a ~> b ~~> a ** b
+curryT :: forall {k} (a :: k) b. (RightClosed k, SymMonoidal k, Ob a, Ob b) => a ~> b ~~> a ** b
 curryT = toSMC @(F a) @(F b :-> F a :** F b) (\x -> lam (x,))
 
 -- | Rotate a triple, with a triple pattern.

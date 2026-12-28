@@ -34,7 +34,7 @@ import Proarrow.Category.Instance.OpenHypergraph (sameSort)
 import Proarrow.Category.Instance.Paths (EqGen (..), SomeGenerator (..))
 import Proarrow.Category.Instance.Sub (Forget, SUBCAT (..), Sub (..))
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), (**))
-import Proarrow.Category.Monoidal.Closed (Closed (..), ClosedStructures)
+import Proarrow.Category.Monoidal.Closed (ClosedStructures, RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (distL, distR), DistributiveStructures, distLInv)
 import Proarrow.Category.Monoidal.Strength (TracedMonoidal, TracedStructures, trace)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (lft, rgt, (|||)), type (||))
@@ -131,7 +131,7 @@ type RewriteStructures =
    , HasInitialObject
    , Monoidal
    , SymMonoidal
-   , Closed
+   , RightClosed
    , Semicartesian
    , Distributive
    , TracedMonoidal

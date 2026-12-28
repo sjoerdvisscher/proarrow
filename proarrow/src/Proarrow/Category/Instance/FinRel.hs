@@ -19,7 +19,7 @@ import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.FinSet (FINSET (..), FinSet (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -188,7 +188,12 @@ instance Distributive FINREL where
   absorbL @(FR a) = arr (absorbL @_ @(FS a))
   absorbR @(FR a) = arr (absorbR @_ @(FS a))
 
-instance Closed FINREL where
+instance LeftClosed FINREL where
+  withObExpL @x @y r = withObExp @FINREL @x @y r
+  curryL @x @y = curryLViaSwap @FINREL @x @y
+  applyL @x @y = applyLViaSwap @FINREL @x @y
+
+instance RightClosed FINREL where
   type x ~~> y = ExpSA x y
   withObExp @x @y r = withOb2 @_ @x @y r
   curry @x @y = currySA @x @y
@@ -197,6 +202,7 @@ instance Closed FINREL where
 
 instance Dialogue FINREL where
   type Dual n = n
+  applyDual @x = cap @x
   withObDual r = r
   dual = dagger
   linDist @(FR a) @(FR b) @(FR c) (FinRel m) = withOb2 @_ @(FR b) @(FR c) $ FinRel (P.fmap combines (chunks @a @b m))

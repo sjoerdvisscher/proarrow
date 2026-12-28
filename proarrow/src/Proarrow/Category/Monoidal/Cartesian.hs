@@ -42,7 +42,7 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Sub (IsObProd, SUBCAT (..), Sub (..), SubMonoidal)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, type (**!))
-import Proarrow.Category.Monoidal.Closed (Closed (..), uncurry)
+import Proarrow.Category.Monoidal.Closed (Closed, LeftClosed, RightClosed (..), uncurry)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), Traversable (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), type (||))
@@ -104,7 +104,9 @@ instance (HasProducts k, Ob a) => CocommutativeComonoid (PR (a :: k))
 -- | A category with products, viewed through 'PROD' as a monoidal category, is cartesian.
 instance (HasProducts k) => CopyDiscard (PROD k)
 
-instance Closed (PROD Type) where
+instance LeftClosed (PROD Type)
+
+instance RightClosed (PROD Type) where
   -- The wrapper must also stay opaque until the helper's inlining phase.
   {-# INLINE [0] curry #-}
   type a ~~> b = PR (UN PR a ~~> UN PR b)
@@ -140,7 +142,7 @@ class (Cartesian k, Closed k) => CCC k
 instance (Cartesian k, Closed k) => CCC k
 
 -- | Currying with the product, obtained from 'curry' using 'tensorToProduct'.
--- It satisfies the currying bijection in the laws of 'Closed'.
+-- It satisfies the currying bijection in the laws of 'RightClosed'.
 -- Keep @INLINE [0]@ on a delegating instance method too, to preserve delayed inlining.
 curryProd :: forall {k} (a :: k) b c. (CCC k, Ob a, Ob b) => (a && b) ~> c -> a ~> (b ~~> c)
 curryProd f = curry @k @a @b (f . tensorToProduct @_ @a @b)
@@ -148,7 +150,7 @@ curryProd f = curry @k @a @b (f . tensorToProduct @_ @a @b)
 {-# INLINE [0] curryProd #-}
 
 -- | Evaluation with the product, obtained from 'apply' using 'productToTensor'.
--- Together with 'curryProd' it satisfies the currying bijection in the laws of 'Closed'.
+-- Together with 'curryProd' it satisfies the currying bijection in the laws of 'RightClosed'.
 applyProd :: forall {k} (a :: k) b. (CCC k, Ob a, Ob b) => ((a ~~> b) && a) ~> b
 applyProd = withObExp @k @a @b (apply @k @a @b . productToTensor @_ @(a ~~> b) @a)
 {-# INLINE applyProd #-}
@@ -193,7 +195,7 @@ instance (Cartesian k, Traversable p, Traversable q) => Traversable ((p :: k +->
 
 ap
   :: forall {j} {k} y a x p
-   . (Closed j, Cartesian k, MonoidalProfunctor (p :: j +-> k), Ob y)
+   . (RightClosed j, Cartesian k, MonoidalProfunctor (p :: j +-> k), Ob y)
   => p a (x ~~> y)
   -> p a x
   -> p a y

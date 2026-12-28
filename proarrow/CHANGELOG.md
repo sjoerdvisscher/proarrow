@@ -80,6 +80,17 @@
   coproducts with their original factor order. `Rev p` inherits
   representability and corepresentability from `p`. `Prod p` now inherits
   corepresentability too.
+* **Breaking**. `Closed` and `Coclosed` now require `SymMonoidal` and both
+  one-sided instances. Move existing methods and explicit imports to
+  `RightClosed(..)` and `RightCoclosed(..)`. For symmetric tensors,
+  `LeftClosed` and `LeftCoclosed` provide defaults using `swap`.
+  Use `RightClosed` in `FREE` structure lists. `ClosedStructures` and
+  `testClosed` still describe right closure. `FREE` derives left closure
+  from right closure and symmetry.
+* `REV` exchanges sides and `OPPOSITE` exchanges closure with coclosure.
+  Endofunctor composition has right closure and coclosure via Kan extensions.
+  Day convolution has both internal homs, `DayExp` and `DayExpL`.
+  `COPROD (KLEISLI (Cont r))` has both coexponentials.
 * `Cartesian` and `Semicartesian` use explicit coherence maps with identity defaults.
 * `Sub` lifts `ThinProfunctor`; typeable equality subcategories support `DecidableIso`.
   Equality instances avoid recursive superclass dictionaries.
@@ -137,7 +148,6 @@
   cones and cocones without a universal property.
   Right adjoint preservation of weighted limits, left adjoint preservation of weighted colimits,
   and their inverses are derived by composing squares.
-* New `Coclosed` instances for `OPPOSITE k`, `COPROD (OPPOSITE k)` and `COPROD (KLEISLI (Cont r))`.
 
 ## 0.4.0.0 -- 2026-10-23
 

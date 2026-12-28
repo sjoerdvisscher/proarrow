@@ -6,7 +6,7 @@ module Proarrow.Tools.SMC.Internal.Syntax where
 
 import Data.Kind (Constraint)
 import Proarrow.Category.Monoidal (Monoidal (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -71,7 +71,7 @@ instance (Monoidal k, KnownObj a, KnownObj (b :: SYN k)) => KnownObj (a :** b) w
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @a (withSynOb @b (withOb2 @k @(Interp a) @(Interp b) r))
 
-instance (Closed k, KnownObj a, KnownObj (b :: SYN k)) => KnownObj (a :-> b) where
+instance (RightClosed k, KnownObj a, KnownObj (b :: SYN k)) => KnownObj (a :-> b) where
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @a (withSynOb @b (withObExp @k @(Interp a) @(Interp b) r))
 

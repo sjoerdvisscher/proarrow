@@ -80,13 +80,13 @@ comp = rmap @v @(Hom k) @a @b @c
 -- | Closed monoidal categories are enriched in themselves.
 type HomSelf a b = a E.~~> b
 
-underlyingSelf :: (E.Closed k) => (a :: k) ~> b -> Unit ~> HomSelf a b
+underlyingSelf :: (E.RightClosed k) => (a :: k) ~> b -> Unit ~> HomSelf a b
 underlyingSelf = E.mkExponential
 
-enrichedSelf :: (E.Closed k, Ob (a :: k), Ob b) => Unit ~> HomSelf a b -> a ~> b
+enrichedSelf :: (E.RightClosed k, Ob (a :: k), Ob b) => Unit ~> HomSelf a b -> a ~> b
 enrichedSelf = E.lower
 
-compSelf :: forall {k} (a :: k) b c. (E.Closed k, Ob a, Ob b, Ob c) => HomSelf b c ** HomSelf a b ~> HomSelf a c
+compSelf :: forall {k} (a :: k) b c. (E.RightClosed k, Ob a, Ob b, Ob c) => HomSelf b c ** HomSelf a b ~> HomSelf a c
 compSelf = E.comp @a @b @c
 
 -- abusing SUBCAT Any as a cheap wrapper to prevent overlapping instances
@@ -166,7 +166,7 @@ instance (Finitary p, LocallyFinite j, LocallyFinite k) => EnrichedProfunctor FI
 -- Cartesian closed, hence the 'PROD' wrapper (@j '+->' k@\'s own tensor is Day convolution).
 --
 -- This self-enrichment is written the generic way, from 'HomSelf' and friends. Those apply to any
--- 'Closed' 'SymMonoidal' kind that has no enrichment instance of its own covering its
+-- 'E.RightClosed' kind that has no enrichment instance of its own covering its
 -- hom-profunctor.
 instance (CategoryOf j, CategoryOf k) => EnrichedProfunctor (PROD (j +-> k)) (Prod (Prof :: CAT (j +-> k))) where
   type ProObj (PROD (j +-> k)) (Prod (Prof :: CAT (j +-> k))) p q = HomSelf p q

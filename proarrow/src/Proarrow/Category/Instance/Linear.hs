@@ -23,7 +23,7 @@ import Prelude qualified as P
 
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (CoprodAction)
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
@@ -94,7 +94,9 @@ instance SymMonoidal LINEAR where
   {-# INLINE swap #-}
   swap = Linear \(x, y) -> (y, x)
 
-instance Closed LINEAR where
+instance LeftClosed LINEAR
+
+instance RightClosed LINEAR where
   type a ~~> b = L (UN L a %1 -> UN L b)
   withObExp r = r
   curry (Linear f) = Linear \a b -> f (a, b)

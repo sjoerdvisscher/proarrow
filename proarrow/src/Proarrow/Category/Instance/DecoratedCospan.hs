@@ -15,7 +15,7 @@ import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
 import Proarrow.Category.Monoidal.Applicative (Alternative (..))
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -97,7 +97,14 @@ instance (HasPushouts k, HasCoproducts k, Alternative f) => CopyDiscard (DECCOSP
 instance (HasPushouts k, Alternative f) => Sized (DECCOSPAN (f :: k -> Type)) where
   sizeOf = 2
 
-instance (HasPushouts k, HasCoproducts k, Alternative f) => Closed (DECCOSPAN (f :: k -> Type)) where
+-- The default methods need explicit object arguments here because the
+-- coproduct in ExpHG does not determine its two factors.
+instance (HasPushouts k, HasCoproducts k, Alternative f) => LeftClosed (DECCOSPAN (f :: k -> Type)) where
+  withObExpL @a @b r = withObExp @(DECCOSPAN f) @a @b r
+  curryL @a @b = curryLViaSwap @(DECCOSPAN f) @a @b
+  applyL @a @b = applyLViaSwap @(DECCOSPAN f) @a @b
+
+instance (HasPushouts k, HasCoproducts k, Alternative f) => RightClosed (DECCOSPAN (f :: k -> Type)) where
   type a ~~> b = ExpHG a b
   withObExp @(DC a) @(DC b) r = withObCoprod @k @a @b r
   curry @a @b = curryHG @a @b
@@ -105,6 +112,7 @@ instance (HasPushouts k, HasCoproducts k, Alternative f) => Closed (DECCOSPAN (f
 
 instance (HasPushouts k, HasCoproducts k, Alternative f) => Dialogue (DECCOSPAN (f :: k -> Type)) where
   type Dual a = a
+  applyDual @a = cap @a
   withObDual r = r
   dual = dagger
   linDist @(DC a) @(DC b) (DecCospan f g s) = DecCospan (f . lft @k @a @b) (f . rgt @k @a @b ||| g) s

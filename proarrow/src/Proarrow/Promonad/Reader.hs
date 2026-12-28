@@ -1,6 +1,6 @@
 -- | The reader promonad over a monoidal category: @'Reader' ('OP' r) a b@ is a map @r '**' a '~>' b@.
--- It is 'Corepresentable' by @r '**' -@ (the coreader comonad) and, in a symmetric closed category,
--- 'Representable' by @r '~~>' -@ (the reader monad); a 'Comonoid' @r@ makes it a 'Promonad'. 'ReaderT'
+-- It is 'Corepresentable' by @r '**' -@ (the coreader comonad) and, in a left closed category,
+-- 'Representable' by @r '~>>' -@ (the reader monad); a 'Comonoid' @r@ makes it a 'Promonad'. 'ReaderT'
 -- is the corresponding transformer.
 module Proarrow.Promonad.Reader where
 
@@ -24,7 +24,7 @@ import Proarrow.Category.Monoidal
   , unitObj
   )
 import Proarrow.Category.Monoidal.Cartesian (Cartesian)
-import Proarrow.Category.Monoidal.Closed (Closed (..), uncurry)
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), mapExpL, uncurryL)
 import Proarrow.Category.Monoidal.Distributive (Cotraversable (..))
 import Proarrow.Category.Monoidal.Strength (Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, src, (//), (:~>), type (+->))
@@ -57,11 +57,11 @@ instance (Ob (r :: k), Monoidal k) => Corepresentable (Reader (OP r) :: k +-> k)
   corepMap = second @r
 
 -- | The reader monad given the Promonad instance.
-instance (Ob (r :: k), SymMonoidal k, Closed k) => Representable (Reader (OP r) :: k +-> k) where
-  type Reader (OP r) % a = r ~~> a
-  index (Reader @a @b f) = curry @_ @a @r @b (f . swap @_ @a @r)
-  tabulate @b @a f = Reader (uncurry @r @b f . swap @_ @r @a) \\ f
-  repMap f = f ^^^ obj @r
+instance (Ob (r :: k), LeftClosed k) => Representable (Reader (OP r) :: k +-> k) where
+  type Reader (OP r) % a = r ~>> a
+  index (Reader @a @b f) = curryL @_ @a @r @b f
+  tabulate @b f = Reader (uncurryL @r @b f) \\ f
+  repMap f = mapExpL f (obj @r)
 
 instance (Monoidal k) => Functor (Reader :: OPPOSITE k -> k +-> k) where
   map (Op f) = f // Prof \(Reader @a g) -> Reader (g . first @a f)
@@ -139,7 +139,7 @@ local :: forall {k} a b p r. (Monoidal k, Ob (r :: k)) => r ~> r -> ReaderT (OP 
 local f (ReaderT (Reader r :.: p)) = ReaderT (Reader (r . first @a f) :.: p)
 
 deriving newtype instance (Profunctor p, Monoidal k, Ob (r :: k)) => Profunctor (ReaderT (OP r) p)
-deriving newtype instance (Representable p, Ob (r :: k), SymMonoidal k, Closed k) => Representable (ReaderT (OP r) p)
+deriving newtype instance (Representable p, Ob (r :: k), LeftClosed k) => Representable (ReaderT (OP r) p)
 deriving newtype instance (Corepresentable p, Ob (r :: k), Monoidal k) => Corepresentable (ReaderT (OP r) p)
 deriving newtype instance
   (MonoidalProfunctor p, Comonoid (r :: k), SymMonoidal k) => MonoidalProfunctor (ReaderT (OP r) p)

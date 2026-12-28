@@ -30,7 +30,7 @@ import Prelude qualified as P
 import Proarrow.Category.Enriched.Finitary (Finitary (..), finiteSize)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian, distLProd, distRProd)
-import Proarrow.Category.Monoidal.Closed (Closed (..), uncurry)
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..), uncurry)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Topos (ElementaryTopos, HasEpiMonoFactorization (..), HasSubobjectClassifier (..))
@@ -162,7 +162,9 @@ instance Monoidal FINHASK where
 instance SymMonoidal FINHASK where
   swap @a @b = swapProd @a @b
 
-instance Closed FINHASK where
+instance LeftClosed FINHASK
+
+instance RightClosed FINHASK where
   type a ~~> b = FH (FinHask a b)
   withObExp r = r
   curry f@FinHask{} = arr \a -> arr \b -> f ! (a, b)

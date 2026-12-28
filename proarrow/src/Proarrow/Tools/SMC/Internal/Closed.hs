@@ -8,7 +8,7 @@ import Data.Kind (Constraint, Type)
 import Prelude (type (~))
 
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Closed (Closed (..))
+import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Strength (Costrong, trace)
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..))
 
@@ -24,7 +24,7 @@ infixl 8 !
 {-# INLINE lam #-}
 lam
   :: forall {k} d r (a :: SYN k) b t cont
-   . (Closed k, Binds (~>) d r a b t cont)
+   . (RightClosed k, Binds (~>) d r a b t cont)
   => (t -> cont)
   -> Term d r (a :-> b)
 lam k = withCtxOb @r (withSynOb @a (MkTerm (curry @k @(Interp (Mul r)) @(Interp a) (bound @(~>) @d @r @a @b k))))
@@ -49,7 +49,7 @@ loop k =
 type Apply :: forall {k}. CAT k -> Type -> Type -> Type -> Constraint
 class Apply (p :: CAT k) f x r | f -> p where
   (!)
-    :: (Closed k, M.MonoidalProfunctor p)
+    :: (RightClosed k, M.MonoidalProfunctor p)
     => f -> x -> r
 
 instance
@@ -69,7 +69,7 @@ instance
 {-# INLINE applyTerm #-}
 applyTerm
   :: forall {k} (a :: SYN k) b p d g1 g2 f x
-   . ( Closed k
+   . ( RightClosed k
      , M.MonoidalProfunctor p
      , KnownObj a
      , KnownObj b

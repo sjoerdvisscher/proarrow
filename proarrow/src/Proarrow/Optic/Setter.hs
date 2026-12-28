@@ -19,7 +19,7 @@ import Prelude qualified as P
 import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
 import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt)
-import Proarrow.Category.Monoidal.Closed (Closed (..), Exp)
+import Proarrow.Category.Monoidal.Closed (Exp, RightClosed (..))
 import Proarrow.Colimit.BinaryCoproduct (Coproduct, HasCoproducts, right)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), obj, (\\), type (+->))
 import Proarrow.Functor (Prelude (..))
@@ -60,9 +60,9 @@ instance (SetterFl f g, SetterFl f' g') => SetterFl (f :.: f') (g' :.: g) where
 instance (Corepresentable t) => SetterFl (CorepStar t) t where
   overP (CorepStar l) co f = coindex co . corepMap @t f . l
 
--- | The grate witness is a setter witness: map under the exponential. The 'Closed' structure
+-- | The grate witness is a setter witness: map under the exponential. The 'RightClosed' structure
 -- this needs rides in the instance context, not in @overP@'s own (weaker) constraint.
-instance (Closed k, Ob (m :: k)) => SetterFl (Rep (Exp m) :: k +-> k) (Corep (Exp m)) where
+instance (RightClosed k, Ob (m :: k)) => SetterFl (Rep (Exp m) :: k +-> k) (Corep (Exp m)) where
   overP (Rep sm) (Corep mbt) f = mbt . (f ^^^ obj @m) . sm \\ f
 
 -- | The tensor-action witness pair @'Rep'@\/@'Corep'@ @('ActionAt' 'Tensor' a)@: the focus @x@

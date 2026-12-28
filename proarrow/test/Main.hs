@@ -43,6 +43,7 @@ import Examples.Vitrea qualified as Vitrea
 import Examples.ZXRewrite qualified as ZXRewrite
 import Props.Bool qualified as Bool
 import Props.Circuit qualified as CircuitLaws
+import Props.Closed qualified as Closed
 import Props.ContractionOrder qualified as ContractionOrder
 import Props.Cospan qualified as Cospan
 import Props.Cost qualified as Cost
@@ -97,6 +98,7 @@ main =
           [ Bool.test
           , Probability.test
           , CircuitLaws.test
+          , Closed.test
           , Discrete.test
           , Cospan.test
           , OpenHypergraph.test
