@@ -29,8 +29,8 @@ import Proarrow.Optic.Lens (lens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Promonad.Pure (WithPure (Pure))
 import Proarrow.Testing (check, expect, testEq)
-import Proarrow.Tools.SMC (SYN (I), toSMC, (-$), type F)
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (SYN (I), runSqt, (-$), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 import Props.OpenGame ()
 
 data Action = Cooperate | Defect deriving (Eq, Ord, Show)
@@ -38,31 +38,31 @@ data Action = Cooperate | Defect deriving (Eq, Ord, Show)
 -- Two independent choices, coupled through a common continuation.
 prisonersDilemma
   :: Game (G () ()) (G (Action, Action) ())
-prisonersDilemma = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [Cooperate, Defect] -$ SMC.unit
-  b <- choose "Bob" [Cooperate, Defect] -$ SMC.unit
+prisonersDilemma = runSqt @I @(F _) \() -> Sqt.do
+  a <- choose "Alice" [Cooperate, Defect] -$ Sqt.unit
+  b <- choose "Bob" [Cooperate, Defect] -$ Sqt.unit
   payoffs pdPayoff -$ (a, b)
 
 -- The same empty boundary as the upstream [opengame| ... |] example.
 prisonersDilemmaClosed :: Game (G () ()) (G () ())
-prisonersDilemmaClosed = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [Cooperate, Defect] -$ SMC.unit
-  b <- choose "Bob" [Cooperate, Defect] -$ SMC.unit
+prisonersDilemmaClosed = runSqt @I @(F _) \() -> Sqt.do
+  a <- choose "Alice" [Cooperate, Defect] -$ Sqt.unit
+  b <- choose "Bob" [Cooperate, Defect] -$ Sqt.unit
   finish pdPayoff -$ (a, b)
 
 -- Replacing just the ordinary payoff function changes the strategic game.
 simultaneous :: ((Bool, Bool) -> (Payoff, Payoff)) -> Game (G () ()) (G () ())
-simultaneous returns = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [False, True] -$ SMC.unit
-  b <- choose "Bob" [False, True] -$ SMC.unit
+simultaneous returns = runSqt @I @(F _) \() -> Sqt.do
+  a <- choose "Alice" [False, True] -$ Sqt.unit
+  b <- choose "Bob" [False, True] -$ Sqt.unit
   finish returns -$ (a, b)
 
 -- Observe an older variable after another decision has introduced a binder.
--- This exercises SMC's depth adaptation as well as independent payoff wires.
+-- This exercises Sequent's depth adaptation as well as independent payoff wires.
 delayedObservation :: Game (G () ()) (G ((Bool, Bool), Bool) ())
-delayedObservation = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Leader" [False, True] -$ SMC.unit
-  b <- choose "Independent" [False, True] -$ SMC.unit
+delayedObservation = runSqt @I @(F _) \() -> Sqt.do
+  a <- choose "Leader" [False, True] -$ Sqt.unit
+  b <- choose "Independent" [False, True] -$ Sqt.unit
   (retained, seen) <- observe a
   c <- decide "Follower" [False, True] [False, True] -$ seen
   payoffs delayedReturns -$ (retained, b, c)
@@ -89,8 +89,8 @@ pdPayoff (Defect, Defect) = (1, 1)
 -- for a counterfactual leader action, not frozen at the actual observation.
 sequentialGame
   :: Game (G () ()) (G (Bool, Bool) Payoff)
-sequentialGame = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Leader" [False, True] -$ SMC.unit
+sequentialGame = runSqt @I @(F _) \() -> Sqt.do
+  a <- choose "Leader" [False, True] -$ Sqt.unit
   (retained, seen) <- observe a
   b <- decide "Follower" [False, True] [False, True] -$ seen
   sharedPayoff -$ (retained, b)
@@ -141,13 +141,13 @@ deterministicTest =
         check "deviation payoffs" (map payoff ds == [3, 3] && map optimalPayoff ds == [5, 5])
         check "enumeration lost a strategy" (length (strategies g) == 4)
         check "solution could not be replayed" (map (\s -> map payoff (evaluateStrategy s context)) solutions == [[1, 1]])
-    , testProperty "SMC syntax preserves all Prisoner's Dilemma profiles and diagnostics" $ do
+    , testProperty "Sequent syntax preserves all Prisoner's Dilemma profiles and diagnostics" $ do
         let context = Context () (const ())
             reports game =
               sort
                 [(outputs s (), evaluateStrategy s context) | s <- strategies game]
         check
-          "SMC changed simultaneous play or returns"
+          "Sequent changed simultaneous play or returns"
           (reports prisonersDilemma == reports prisonersDilemmaExplicit)
     , testProperty "finish closes outputs while preserving equilibrium diagnostics" $ do
         let context = Context () (const ())
@@ -159,7 +159,7 @@ deterministicTest =
         check
           "closed game lost backward returns"
           (map (map payoff . (`evaluateStrategy` context)) solutions == [[1, 1]])
-    , testProperty "SMC models coordination and matching pennies by changing payoffs" $ do
+    , testProperty "Sequent models coordination and matching pennies by changing payoffs" $ do
         let context = Context () (const ())
             coordination = simultaneous (\(a, b) -> if a == b then (1, 1) else (0, 0))
             pureMatchingPennies = simultaneous (\(a, b) -> if a == b then (1, 0) else (0, 1))
@@ -168,9 +168,9 @@ deterministicTest =
           "wrong coordination equilibria"
           (reports coordination == [["False", "False"], ["True", "True"]])
         check "matching pennies should have no pure equilibrium" (null (equilibria pureMatchingPennies context))
-    , testProperty "SMC observation sharing preserves sequential counterfactuals" $
-        testEq "SMC sequential game" "SMC" sequentialGame "explicit composition" sequentialGameExplicit
-    , testProperty "SMC observes an older action without conflating players or returns" $ do
+    , testProperty "Sequent observation sharing preserves sequential counterfactuals" $
+        testEq "Sequent sequential game" "Sequent" sequentialGame "explicit composition" sequentialGameExplicit
+    , testProperty "Sequent observes an older action without conflating players or returns" $ do
         let g = delayedObservation
             context = Context () (const ())
         check "lost a decision or follower policy" (length (strategies g) == 16)
@@ -273,16 +273,16 @@ coin = uniform [False, True]
 
 -- Both the fair mixture and its pure deviations are explicit candidates.
 matchingPennies :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-matchingPennies = toSMC @I @(F _) \() -> SMC.do
-  a <- B.chooseMixed "Alice" [False, True] [pure False, pure True, coin] -$ SMC.unit
-  b <- B.chooseMixed "Bob" [False, True] [pure False, pure True, coin] -$ SMC.unit
+matchingPennies = runSqt @I @(F _) \() -> Sqt.do
+  a <- B.chooseMixed "Alice" [False, True] [pure False, pure True, coin] -$ Sqt.unit
+  b <- B.chooseMixed "Bob" [False, True] [pure False, pure True, coin] -$ Sqt.unit
   B.payoffs (\(alice, bob) -> if alice == bob then (1, 0) else (0, 1)) -$ (a, b)
 
 -- A chance variable is retained for settlement, while the player sees only
 -- a noisy signal. Correct inference earns 3/4, rather than clairvoyant B.payoff 1.
 privateSignal :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-privateSignal = toSMC @I @(F _) \() -> SMC.do
-  truth <- B.nature coin -$ SMC.unit
+privateSignal = runSqt @I @(F _) \() -> Sqt.do
+  truth <- B.nature coin -$ Sqt.unit
   (retained, unseen) <- B.observe truth
   signal <- B.liftStochastic noisy -$ unseen
   guess <- B.decide "Guesser" [False, True] [False, True] -$ signal
@@ -294,22 +294,22 @@ sharedReturn :: (Bool, Bool) -> B.Payoff
 sharedReturn (a, b) = if a == b then (if a then 2 else 1) else 0
 
 sequentialResponses :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-sequentialResponses = toSMC @I @(F _) \() -> SMC.do
-  a <- B.choose "Leader" [False, True] -$ SMC.unit
+sequentialResponses = runSqt @I @(F _) \() -> Sqt.do
+  a <- B.choose "Leader" [False, True] -$ Sqt.unit
   (retained, seen) <- B.observe a
   b <- B.decideMixed "Follower" [False, True] [False, True] [pure False, pure True, coin] -$ seen
   B.payoffs (\ab -> (sharedReturn ab, sharedReturn ab)) -$ (retained, b)
 
 purePD :: B.Game (B.G () ()) (B.G (Bool, Bool) ())
-purePD = toSMC @I @(F _) \() -> SMC.do
-  a <- B.choose "Alice" [False, True] -$ SMC.unit
-  b <- B.choose "Bob" [False, True] -$ SMC.unit
+purePD = runSqt @I @(F _) \() -> Sqt.do
+  a <- B.choose "Alice" [False, True] -$ Sqt.unit
+  b <- B.choose "Bob" [False, True] -$ Sqt.unit
   B.payoffs pdReturns -$ (a, b)
 
 deterministicPD :: Game (G () ()) (G (Bool, Bool) ())
-deterministicPD = toSMC @I @(F _) \() -> SMC.do
-  a <- choose "Alice" [False, True] -$ SMC.unit
-  b <- choose "Bob" [False, True] -$ SMC.unit
+deterministicPD = runSqt @I @(F _) \() -> Sqt.do
+  a <- choose "Alice" [False, True] -$ Sqt.unit
+  b <- choose "Bob" [False, True] -$ Sqt.unit
   payoffs pdReturns -$ (a, b)
 
 pdReturns :: (Bool, Bool) -> (B.Payoff, B.Payoff)
@@ -483,8 +483,8 @@ bayesianTest =
         check "suboptimal custom mixture accepted" (not (B.isEquilibrium reports))
     , testProperty "finish closes a mixed game and preserves diagnostics" $ do
         let g :: B.Game (B.G () ()) (B.G () ())
-            g = toSMC @I @(F _) \() -> SMC.do
-              a <- B.chooseMixed "Player" [False, True] [coin] -$ SMC.unit
+            g = runSqt @I @(F _) \() -> Sqt.do
+              a <- B.chooseMixed "Player" [False, True] [coin] -$ Sqt.unit
               B.finish (const 4) -$ a
             c = B.context () (const ())
         expect "closed payoff" [[4]] [map B.payoff (B.evaluateStrategy s c) | s <- B.equilibria g c]

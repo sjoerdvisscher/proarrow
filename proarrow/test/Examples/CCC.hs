@@ -1,7 +1,7 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 
--- | Cartesian SMC terms: products alone, product exponentials independently of the target's
+-- | Cartesia Sequent terms: products alone, product exponentials independently of the target's
 -- tensor, and case analysis with captured variables.
 module Examples.CCC (test) where
 

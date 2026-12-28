@@ -45,8 +45,8 @@ import Proarrow.Functor qualified as PF
 import Proarrow.Optic.Getter (view)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens)
 import Proarrow.Testing (check, expect)
-import Proarrow.Tools.SMC (SYN ((:**)), liftExpr, toSMC, (-$), type F)
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (SYN ((:**)), liftExpr, runSqt, (-$), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 
 data Amount = A0 | A20 | A40 | A60 | A80 | A100 deriving (Eq, Ord, Enum, Bounded)
 
@@ -100,7 +100,7 @@ sellerChoice :: Amount -> Game (G () ()) (G Amount Payoff)
 sellerChoice reserve = selected (const (pure reserve)) (decision "Seller" [()] amounts)
 
 bidder :: Bidder -> Policy -> Game (G Amount ()) (G Amount Outcome)
-bidder who policy = cachePlay amounts returns $ toSMC @(F (G Amount ())) @(F _) \value -> SMC.do
+bidder who policy = cachePlay amounts returns $ runSqt @(F (G Amount ())) @(F _) \value -> Sqt.do
   (retained, seen) <-
     liftExpr @(F (G Amount ()) :** F (G Amount ()))
       (Game (fromFunctions (\x -> (x, x)) (const ())))
@@ -109,7 +109,7 @@ bidder who policy = cachePlay amounts returns $ toSMC @(F (G Amount ())) @(F _) 
   Game (fromMonoidalLens (behaviour pure (\(v, outcome) -> pure ((), bidderUtility who v outcome)))) -$ (retained, bid)
 
 composedBidding :: Rule -> Distribution (Amount, Amount) -> Policy -> Policy -> Game (G Amount Payoff) (G Outcome ())
-composedBidding rule prior alice bob = toSMC @(F (G Amount Payoff)) @(F _) \reserve -> SMC.do
+composedBidding rule prior alice bob = runSqt @(F (G Amount Payoff)) @(F _) \reserve -> Sqt.do
   (va, vb) <-
     liftExpr @(F (G Amount ()) :** F (G Amount ()))
       (Game (fromFunctions id (const ())) . nature prior)

@@ -32,7 +32,7 @@ import Proarrow.Profunctor.Instance.Pairing (PairingP (..))
 import Proarrow.Profunctor.Instance.Restricted (Restricted (..))
 import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..))
 import Proarrow.Promonad.Reader (Reader (..))
-import Proarrow.Tools.SMC
+import Proarrow.Tools.Sequent
   ( CoNeg
   , Consumer
   , Covalue
@@ -59,8 +59,8 @@ import Proarrow.Tools.SMC
   , type F
   , type G
   )
-import Proarrow.Tools.SMC.Internal.Model (OpModel, Rot, rotate, unRotArrow, unrotate)
-import Proarrow.Tools.SMC.Internal.Sequent (Judgement (Sequent), unSequent)
+import Proarrow.Tools.Sequent.Internal.Model (OpModel, Rot, rotate, unRotArrow, unrotate)
+import Proarrow.Tools.Sequent.Internal.Sequent (Judgement (Sequent), unSequent)
 import Prelude (Bool (..), Eq, all, const, not, (&&), (==))
 import Prelude qualified as P
 
@@ -216,7 +216,7 @@ relations = all check [FinRel (BS x ::: BS y ::: VNil) | x <- [0 .. 7], y <- [0 
     check :: FinRel (FR Nat2) (FR Nat3) -> Bool
     check f =
       let g = turn (Shift f)
-          original :: Sequent Shift 2 '[ '(0, Covalue (G (FR Nat2)))] '[ '(1, Consumer (F (FR Nat3)))]
+          original :: Sequent Shift () 2 '[ '(0, Covalue (G (FR Nat2)))] '[ '(1, Consumer (F (FR Nat3)))]
           original = Sequent (Shift f)
           rotated = opSequent original
           d = Duploid (Shift f) :: Duploid (P (FR Nat2) :: DUPLOID Shift) (N (FR Nat3))
@@ -343,7 +343,7 @@ outputs =
   let exchange = runExpr @Shift @(Dn (Up A :** Up B)) @(Dn (Up B :** Up A)) \p ->
         thunk (mu \(kb, ka) -> (ka, kb) <| force p)
       empty = runExpr @Shift @(Dn I) @I \p ->
-        mu \() -> () <| force p
+        mu @I \() -> () <| force p
       roundTrip = runExpr @Shift @A @A (\x -> doubleNegV (doubleNegInvV x))
   in roundTrip == obj @(FR Nat2)
        && exchange == swap @FINREL @(FR Nat2) @(FR Nat3)

@@ -80,15 +80,15 @@ import Proarrow.Testing
   , invmap
   )
 import Proarrow.Testing.Laws
-import Proarrow.Tools.SMC qualified as SMC
-import Proarrow.Tools.SMC.Internal.Context
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Internal.Context
   ( Local
   , merge
   , unmerge
   )
-import Proarrow.Tools.SMC.Internal.Sequent (Interface (..), Judgement (..), Single, plug)
-import Proarrow.Tools.SMC.Internal.Syntax (Form, N, P, type F, type G)
-import Proarrow.Tools.SMC.Internal.Term (force, thunk)
+import Proarrow.Tools.Sequent.Internal.Sequent (Interface (..), Judgement (..), Single, plug)
+import Proarrow.Tools.Sequent.Internal.Syntax (Form, N, P, type F, type G)
+import Proarrow.Tools.Sequent.Internal.Term (force, thunk)
 import Props.Hask ()
 
 -- Keep p abstract so these laws can only use its monad structure.
@@ -367,11 +367,11 @@ restricted =
   testGroup
     "Restricted"
     [ testProperty "the collage uses pure values and stacks" do
-        let value :: Judgement LoggedCommand 3 (Open (Local 0 (F Bool))) (Single (F Int))
+        let value :: Judgement LoggedCommand () 3 (Open (Local 0 (F Bool))) (Single (F Int))
             value = Sequent (\x -> if x then 1 else 0)
-            command :: Judgement LoggedCommand 3 (Single (F Int)) (Open (Local 2 (G Int)))
+            command :: Judgement LoggedCommand () 3 (Single (F Int)) (Open (Local 2 (G Int)))
             command = Sequent (Restricted (Id (Kleisli (Writer (\x -> (["command"], x + 1))))))
-            stack :: Judgement LoggedCommand 3 (Open (Local 2 (G Int))) (Single (G Bool))
+            stack :: Judgement LoggedCommand () 3 (Open (Local 2 (G Int))) (Single (G Bool))
             stack = Sequent (== 2)
             program = plug (plug value command) stack
             result = unSequent program
@@ -428,11 +428,11 @@ test =
     , cuts
     , kleisliPresentations
     , testProperty "with shares the Reader environment between projections" do
-        let flag :: (Bool -> Bool) -> SMC.Expr @(KleisliFree (Reader (OP Bool))) 0 '[] (F (KL Bool))
+        let flag :: (Bool -> Bool) -> Sqt.Expr @(KleisliFree (Reader (OP Bool))) () 0 '[] (F (KL Bool))
             flag f = Sequent (Kleisli (Reader (f . fst)))
-            both = SMC.with (flag id) (flag not)
-            Sequent (Kleisli (Reader l)) = SMC.exl both
-            Sequent (Kleisli (Reader r)) = SMC.exr both
+            both = Sqt.with (flag id) (flag not)
+            Sequent (Kleisli (Reader l)) = Sqt.exl both
+            Sequent (Kleisli (Reader r)) = Sqt.exr both
         expect "projections" (True, False) (l (True, ()), r (True, ()))
     , testProperty "Kleisli monoid operations introduce no effects" do
         let start = M.mempty @(KL [Bool] :: KLEISLI (Writer [String]))

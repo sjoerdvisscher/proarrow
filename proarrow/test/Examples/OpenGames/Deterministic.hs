@@ -13,7 +13,7 @@
 -- supplied context. It does not impose subgame perfection at unreached nodes.
 --
 -- Model deterministic games with ordinary Haskell and the qualified @do@
--- notation of "Proarrow.Tools.SMC", without Template Haskell or a quasiquoter.
+-- notation of "Proarrow.Tools.Sequent", without Template Haskell or a quasiquoter.
 -- A term of type @'F' ('G' x s)@ carries an observation @x@ forward and
 -- coutility @s@ backward. Bind decisions, then supply their returns together
 -- with 'payoffs' or 'finish', once all actions are in scope. The game wires
@@ -22,16 +22,16 @@
 -- For example, a two-player simultaneous game has the form
 --
 -- @
--- game = toSMC \@I \\() -> SMC.do
---   a <- choose "Alice" [Cooperate, Defect] -$ SMC.unit
---   b <- choose "Bob" [Cooperate, Defect] -$ SMC.unit
+-- game = runSqt \@I \\() -> Sqt.do
+--   a <- choose "Alice" [Cooperate, Defect] -$ Sqt.unit
+--   b <- choose "Bob" [Cooperate, Defect] -$ Sqt.unit
 --   finish (\\(a, b) -> (alicePayoff a b, bobPayoff a b)) -$ (a, b)
 -- @
 --
--- Use @OverloadedLists@ and @QualifiedDo@, import @toSMC@, 'I' (through @SYN (I)@) and @(-$)@
--- from "Proarrow.Tools.SMC", and import that module qualified as @SMC@.
+-- Use @OverloadedLists@ and @QualifiedDo@, import @runSqt@, 'I' (through @SYN (I)@) and @(-$)@
+-- from "Proarrow.Tools.Sequent", and import that module qualified as @Sequent@.
 -- The payoff lambda receives ordinary Haskell values, so it can freely reuse
--- them. At the SMC level, use 'observe' when a later decision observes an
+-- them. At the Sequent level, use 'observe' when a later decision observes an
 -- earlier action while that action must also remain available for payoffs.
 module Examples.OpenGames.Deterministic
   ( GAME
@@ -67,7 +67,7 @@ module Examples.OpenGames.Deterministic
   , reindex
   , decision
 
-    -- * SMC notation
+    -- * Sequent notation
   , choose
   , decide
   , payoffs
@@ -103,7 +103,7 @@ import Proarrow.Category.Monoidal.Strictified (Fold)
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor)
 import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
-import Proarrow.Tools.SMC (Expr, Model, SYN ((:**)), liftExpr, type F)
+import Proarrow.Tools.Sequent (Expr, Model, SYN ((:**)), liftExpr, type F)
 
 type GAME = Generic.GAME Type
 
@@ -205,11 +205,11 @@ decision name xs actions@(fallback :| _) = OpenGame policies (\policy -> Strateg
              (chosen `P.elem` choices P.&& value P.>= best)
          ]
 
--- | A decision without an observation, taking @()@ as its SMC input.
+-- | A decision without an observation, taking @()@ as its Sequent input.
 choose :: (Ord y, Show y) => String -> NonEmpty y -> Game (G () ()) (G y Payoff)
 choose name = decide name [()]
 
--- | A decision as a categorical 'Game', ready for SMC's @(-$)@.
+-- | A decision as a categorical 'Game', ready for Sequent's @(-$)@.
 -- Supply complete finite observation and action domains, as for 'decision'.
 decide :: (Ord x, Show x, Ord y, Show y) => String -> NonEmpty x -> NonEmpty y -> Game (G x ()) (G y Payoff)
 decide name xs ys = Game (decision name xs ys)
@@ -237,10 +237,10 @@ finish f = Game (fromLens (lens (P.const ()) (\(x, ()) -> f x)))
 -- @
 --
 -- This is explicit observation sharing, not a global copying or feedback
--- structure on games. Both returned wires must be used by the SMC program.
+-- structure on games. Both returned wires must be used by the Sequent program.
 observe
-  :: forall {c} {p :: Model c GAME} x s d g d'
+  :: forall {sc} {c} {p :: Model c GAME} x s d g d'
    . (Profunctor p)
-  => Expr @p d g (F (G x s))
-  -> Expr d' g (F (G x s) :** F (G x ()))
+  => Expr @p sc d g (F (G x s))
+  -> Expr sc d' g (F (G x s) :** F (G x ()))
 observe value = liftExpr @(F (G x s) :** F (G x ())) (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s)))) value

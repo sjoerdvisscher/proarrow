@@ -17,8 +17,8 @@ import Proarrow.Monoid (CocommutativeComonoid)
 import Proarrow.Profunctor.Instance.Arrow (Arr (..))
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
 import Proarrow.Tools.Kleisli (proc)
-import Proarrow.Tools.SMC ((-<), type F)
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent ((-<), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 
 -- | Mix the input with a delayed copy of the output. The delay must break the instantaneous
 -- feedback dependency. Copying the output sends it both to the delay and to the caller.
@@ -29,8 +29,8 @@ echoWith
   => p (a ** a) a
   -> p a a
   -> p a a
-echoWith mix delay = proc @(F a) @(F a) \input -> SMC.do
-  rec output <- SMC.do
+echoWith mix delay = proc @(F a) @(F a) \input -> Sqt.do
+  rec output <- Sqt.do
         wet <- Kleisli delay -< output
         Kleisli mix -< (input, wet)
   output

@@ -1,7 +1,7 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | Sequent models and rotation of their arrows and structure.
-module Proarrow.Tools.SMC.Internal.Model
+module Proarrow.Tools.Sequent.Internal.Model
   ( Model
   , SIDE
   , Base

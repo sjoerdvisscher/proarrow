@@ -56,8 +56,8 @@ import Proarrow.Testing
   )
 import Proarrow.Testing.Laws
 import Proarrow.Tools.Kleisli qualified as KP
-import Proarrow.Tools.SMC qualified as S
-import Proarrow.Tools.SMC.Internal.Sequent (Judgement (..))
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Internal.Sequent (Judgement (..))
 import Props.Hask ()
 import Props.Mat ()
 
@@ -184,10 +184,10 @@ testCuts name =
           withObRep @(Induced p) @(FR Nat2) do
             f <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "f"
             g <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "g"
-            let operation :: Induced p Unit (FR Nat2) -> S.Expr @p d '[] (S.Up (S.F (FR Nat2)))
-                operation m = S.operation (unInduced m)
-                program :: S.Expr @p 0 '[] (S.Up (S.F (FR Nat2) S.:** S.F (FR Nat2)))
-                program = S.do
+            let operation :: Induced p Unit (FR Nat2) -> Sqt.Expr @p sc d '[] (Sqt.Up (Sqt.F (FR Nat2)))
+                operation m = Sqt.operation (unInduced m)
+                program :: Sqt.Expr @p () 0 '[] (Sqt.Up (Sqt.F (FR Nat2) Sqt.:** Sqt.F (FR Nat2)))
+                program = Sqt.do
                   x <- operation f
                   y <- operation g
                   (x, y)
@@ -249,7 +249,7 @@ testInduced name =
           f <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "f"
           g <- tabulate @(Induced p) @(FR Nat2) @Unit <$> genNamed "g"
           let program :: Induced p Unit (FR Nat2 ** FR Nat2)
-              program = KP.proc @S.I @(S.F (FR Nat2) S.:** S.F (FR Nat2)) \() -> S.do
+              program = KP.proc @Sqt.I @(Sqt.F (FR Nat2) Sqt.:** Sqt.F (FR Nat2)) \() -> Sqt.do
                 x <- Kleisli f
                 y <- Kleisli g
                 (x, y)

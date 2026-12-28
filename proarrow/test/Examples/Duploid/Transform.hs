@@ -27,10 +27,10 @@ import Proarrow.Promonad.State qualified as State
 import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (expect)
 import Proarrow.Tools.Kleisli qualified as KP
-import Proarrow.Tools.SMC (SYN (..), type F, type G)
-import Proarrow.Tools.SMC qualified as S
-import Proarrow.Tools.SMC.Examples qualified as T
-import Proarrow.Tools.SMC.Internal.Sequent (Expr, Judgement (..))
+import Proarrow.Tools.Sequent (SYN (..), type F, type G)
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Examples qualified as T
+import Proarrow.Tools.Sequent.Internal.Sequent (Expr, Judgement (..))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Test.Tasty.Providers (IsTest (..), singleTest, testFailed, testPassed)
@@ -80,11 +80,11 @@ refocus = extendRep @Store
 tick :: String -> Bool -> Writer [String] () Bool
 tick label b = Writer (\() -> ([label], b))
 
-pairAction :: Expr @(KleisliForget (Writer [String])) d '[] (Up T.Bit :** Up I :** Up T.Bit)
-pairAction = S.assemble (K.Kleisli (tick "left" False) S.-< (), S.give (), K.Kleisli (tick "right" True) S.-< ())
+pairAction :: Expr @(KleisliForget (Writer [String])) sc d '[] (Up T.Bit :** Up I :** Up T.Bit)
+pairAction = Sqt.assemble (K.Kleisli (tick "left" False) Sqt.-< (), Sqt.give (), K.Kleisli (tick "right" True) Sqt.-< ())
 
 swapAction :: Writer [String] () (Bool, Bool)
-swapAction = KP.proc @I @(F (Bool, Bool)) \() -> S.do
+swapAction = KP.proc @I @(F (Bool, Bool)) \() -> Sqt.do
   (x, (), y) <- pairAction
   (y, x)
 
@@ -93,35 +93,35 @@ type Log = HaskValue [String] :: CAT Type
 logEvents :: Log a b -> [String]
 logEvents (HaskValue xs) = xs
 
-logged :: KP.TermP Log 0 '[] (T.Bit :** T.Bit)
-logged = S.do
+logged :: KP.TermP Log sc 0 '[] (T.Bit :** T.Bit)
+logged = Sqt.do
   x <- choose "first"
   y <- choose "second"
   (x, y)
   where
-    choose :: String -> KP.TermP Log d '[] T.Bit
-    choose name = S.operation $ KleisliForget (HaskValue [name])
+    choose :: String -> KP.TermP Log sc d '[] T.Bit
+    choose name = Sqt.operation $ KleisliForget (HaskValue [name])
 
 -- Unpacking, dropping a component and reusing the other one should
 -- leave the two log entries intact.
-reused :: KP.TermP Log 0 '[] (T.Bit :** T.Bit)
-reused = S.do
+reused :: KP.TermP Log sc 0 '[] (T.Bit :** T.Bit)
+reused = Sqt.do
   (x, _) <- logged
   (x, x)
 
 plain :: Log () (Bool, Bool)
-plain = KP.proc @S.I @(S.F Bool S.:** S.F Bool) \() -> S.do
+plain = KP.proc @Sqt.I @(Sqt.F Bool Sqt.:** Sqt.F Bool) \() -> Sqt.do
   x <- K.Kleisli (HaskValue ["first"] :: Log () Bool)
   y <- K.Kleisli (HaskValue ["second"] :: Log () Bool)
-  x S.** y
+  x Sqt.** y
 
 -- The effect is in the answer. Each invocation can emit a different
 -- log, even when both calls use the very same continuation.
 type SearchLog = PairingP (K.KleisliForget (Writer [String])) (K.KL [(Bool, Bool)])
 
-chooseBoth :: T.Choose SearchLog d
+chooseBoth :: T.Choose SearchLog sc d
 chooseBoth =
-  S.operation $
+  Sqt.operation $
     Pairing
       ( K.KleisliForget
           ( Writer \((), k) ->
@@ -132,9 +132,9 @@ chooseBoth =
       )
 
 -- SearchLog goes from Hask to its opposite. Keep the result polarised.
-swapped :: S.Expr @SearchLog 0 '[] (Up (T.Bit :** T.Bit))
-swapped = S.do
-  (x, y) <- S.operation @SearchLog @(Up (T.Bit :** T.Bit)) (T.twice chooseBoth)
+swapped :: Sqt.Expr @SearchLog sc 0 '[] (Up (T.Bit :** T.Bit))
+swapped = Sqt.do
+  (x, y) <- Sqt.operation @SearchLog @(Up (T.Bit :** T.Bit)) (T.twice chooseBoth)
   (y, x)
 
 type StateIO = Effect T.BitState (Kleisli IO)
@@ -154,7 +154,7 @@ instance IsTest CheckIO where
   run _ CheckIO _ = do
     ref <- newIORef []
     let flipBit = step (\s -> modifyIORef' ref (s :))
-        twice = KP.proc @I @(T.Bit :** T.Bit) \() -> S.do
+        twice = KP.proc @I @(T.Bit :** T.Bit) \() -> Sqt.do
           x <- K.Kleisli flipBit
           y <- K.Kleisli flipBit
           (x, y)
@@ -177,57 +177,57 @@ test =
     , testProperty "a cross-category computation can return a permuted pair" $ do
         let pairs = [(False, False), (True, False), (False, True), (True, True)]
             observe xy = ([show xy], [xy])
-        expect "swapped" (show <$> pairs, pairs) (S.runClosed swapped () observe)
+        expect "swapped" (show <$> pairs, pairs) (Sqt.runClosed swapped () observe)
     , testProperty "a raw profunctor maps a result without a representation" $ do
         let primitive :: Log (Int, Bool) (Bool, Int)
             primitive = HaskValue ["input"]
-            program = S.runExpr @Log @(F (Int, Bool)) @(G Int) \x -> S.liftExpr snd (S.liftExpr @(G _) primitive x)
+            program = Sqt.runExpr @Log @(F (Int, Bool)) @(G Int) \x -> Sqt.liftExpr snd (Sqt.liftExpr @(G _) primitive x)
         case program of
           HaskValue events -> expect "log" ["input"] events
     , testProperty "unit binds sequence Writer effects in statement order" $ do
-        let logUnit :: String -> KP.TermP (Writer [String]) d '[] I
-            logUnit label = S.operation $ KleisliForget (Writer (\() -> ([label], ())))
+        let logUnit :: String -> KP.TermP (Writer [String]) sc d '[] I
+            logUnit label = Sqt.operation $ KleisliForget (Writer (\() -> ([label], ())))
             program :: Writer [String] Bool Bool
-            program = KP.proc @T.Bit @T.Bit \x -> S.do
+            program = KP.proc @T.Bit @T.Bit \x -> Sqt.do
               logUnit "first"
               () <- logUnit "second"
-              K.Kleisli (Writer (["last"],)) S.-< x
-            tickT :: String -> Bool -> KP.TermP (Writer [String]) d '[] T.Bit
-            tickT label b = K.Kleisli (tick label b) S.-< ()
-            actions :: KP.TermP (Writer [String]) 0 '[] T.Bit
-            actions = S.do
-              S.operation @(KleisliForget (Writer [String])) @(Up I) $
+              K.Kleisli (Writer (["last"],)) Sqt.-< x
+            tickT :: String -> Bool -> KP.TermP (Writer [String]) sc d '[] T.Bit
+            tickT label b = K.Kleisli (tick label b) Sqt.-< ()
+            actions :: KP.TermP (Writer [String]) sc 0 '[] T.Bit
+            actions = Sqt.do
+              Sqt.operation @(KleisliForget (Writer [String])) @(Up I) $
                 KleisliForget (Writer (\() -> (["first"], ())))
               tickT "second" False
               tickT "last" True
         expect "order and captured value" (["first", "second", "last"], True) (index program True)
-        expect "unit and discarded bit" (index program True) (S.runClosed actions ())
+        expect "unit and discarded bit" (index program True) (Sqt.runClosed actions ())
     , testProperty "the Kleisli pattern swaps the values and preserves effect order" $ do
         let original = KP.proc @I @(T.Bit :** I :** T.Bit) (\() -> pairAction)
             (events, ((x, ()), y)) = index original ()
         expect "tensor order" ["left", "right"] events
         expect "swap" (events, (y, x)) (index swapAction ())
     , testProperty "a raw Kleisli result binds alone or alongside a shifted result" $ do
-        let raw :: Expr @(KleisliForget (Writer [String])) d '[] (G (K.KL Bool))
-            raw = S.operation $ KleisliForget (tick "raw" True)
+        let raw :: Expr @(KleisliForget (Writer [String])) sc d '[] (G (K.KL Bool))
+            raw = Sqt.operation $ KleisliForget (tick "raw" True)
             single :: Writer [String] () Bool
-            single = KP.proc @I @T.Bit \() -> S.do
+            single = KP.proc @I @T.Bit \() -> Sqt.do
               x <- raw
-              S.liftExpr @T.Bit not x
+              Sqt.liftExpr @T.Bit not x
             paired :: Writer [String] () (Bool, Bool)
-            paired = KP.proc @I @(T.Bit :** T.Bit) \() -> S.do
-              (x, y) <- (raw, K.Kleisli (tick "shift" False) S.-< ())
+            paired = KP.proc @I @(T.Bit :** T.Bit) \() -> Sqt.do
+              (x, y) <- (raw, K.Kleisli (tick "shift" False) Sqt.-< ())
               (x, y)
         expect "single" (["raw"], False) (index single ())
         expect "tensor" (["raw", "shift"], (True, False)) (index paired ())
-    , testProperty "a negative product returns to SMC as one reader action" $ do
-        let readBit :: (Bool -> Bool) -> KP.TermP (Reader (OP Bool)) d '[] T.Bit
-            readBit f = K.Kleisli (Reader (\(b, ()) -> f b)) S.-< ()
+    , testProperty "a negative product returns to Sequent as one reader action" $ do
+        let readBit :: (Bool -> Bool) -> KP.TermP (Reader (OP Bool)) sc d '[] T.Bit
+            readBit f = K.Kleisli (Reader (\(b, ()) -> f b)) Sqt.-< ()
             both :: Reader (OP Bool) () (Bool, Bool)
-            both = KP.proc @I @(F (Bool, Bool)) \() -> S.with (readBit id) (readBit not)
+            both = KP.proc @I @(F (Bool, Bool)) \() -> Sqt.with (readBit id) (readBit not)
             swappedProduct :: Reader (OP Bool) () (Bool, Bool)
-            swappedProduct = KP.proc @I @(F (Bool, Bool)) \() -> S.do
-              (x, y) <- S.with (readBit id) (readBit not)
+            swappedProduct = KP.proc @I @(F (Bool, Bool)) \() -> Sqt.do
+              (x, y) <- Sqt.with (readBit id) (readBit not)
               (y, x)
         case swappedProduct of
           Reader f -> expect "bound product" (True, False) (f (False, ()))

@@ -1,7 +1,7 @@
 # What should a free duploid remember?
 
-> The SMC design notes below record intermediate experiments. The current
-> [SMC guide](../../SMC.md) uses one `Expr` representation. The old `WireP`
+> The Sequent design notes below record intermediate experiments. The current
+> [Sequent guide](../../Sequent.md) uses one `Expr` representation. The old `WireP`
 > cases are now positive `Expr @(Plain Id)` terms, `TermP p` actions and
 > `Expr @p` terms at an embedded `G` result.
 > The formula kind `Form p s` determines the interpretation of `Expr d g a`.
@@ -9,7 +9,7 @@
 > The earlier examples below use the notation of their respective experiments.
 > Dialogue examples use `toPole` for values and `runExpr @(Plain Pole)` for commands.
 
-For the experiment that interprets both cuts over the current SMC
+For the experiment that interprets both cuts over the current Sequent
 representation, see [Direct-style terms and CBPV](Duploid/Direct.md).
 
 Start from a directed graph with positive and negative vertices. Give each
@@ -608,7 +608,7 @@ The adjunction has no interpretation of an arbitrary such generator.
 subtrees. Only cuts between two compiled unary arrows reduce. In
 particular, even an identity next to a primitive can remain explicit.
 
-The existing SMC dialogue implementation can combine contexts using
+The existing Sequent dialogue implementation can combine contexts using
 monoidal structure and abstract with linear distributivity. Here we
 can ask a smaller question first. Take a primitive with two outputs
 and plug a unary consumer into each. Under what hypotheses do the
@@ -684,9 +684,9 @@ This constructs a model from Dialogue. An arbitrary free adjunction
 does not supply an equivalence Vᵒᵖ ≃ C. Even the choice C = Vᵒᵖ
 does not by itself supply linDist.
 
-### Polarised syntax at the SMC boundary
+### Polarised syntax at the Sequent boundary
 
-[SMC syntax](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs) now
+[Sequent syntax](../../src/Proarrow/Tools/Sequent/Internal/Syntax.hs) now
 separates the two sorts before interpretation. Given A of kind `Form p P`,
 both `Consumer A` and `Up A` have kind `Form p N`. Given B of kind
 `Form p N`, both `Covalue B` and `Dn B` have kind `Form p P`.
@@ -699,7 +699,7 @@ The Boolean tests in [Dialogue.hs](Duploid/Dialogue.hs) check cancellation
 of both logical negations and exhibit extra computations under both
 double shifts.
 
-An `SMC.do` bind executes a term of type `Up A`. Binding a term of
+An `Sqt.do` bind executes a term of type `Up A`. Binding a term of
 type `Dn (Up A)` keeps it stored. At the pole both interpret as D D A at the
 term level. [Cbpv.hs](Cbpv.hs) tests the evaluation order.
 
@@ -711,8 +711,8 @@ of A at the pole.
 
 ### One formula, several adjunctions
 
-SMC uses
-[one grammar](../../src/Proarrow/Tools/SMC/Internal/Syntax.hs).
+Sequent uses
+[one grammar](../../src/Proarrow/Tools/Sequent/Internal/Syntax.hs).
 `POS k` and `NEG k` use `Plain Id` at positive and negative polarity.
 `DialogueForm k s` is `Form (Plain (Pole @k)) s`.
 `Interp` selects `V` or `C` according to the polarity of the formula.
@@ -752,7 +752,7 @@ provide introduction rules, elimination rules or laws for cuts.
 
 ### Terms over an adjunction
 
-[Internal.Sequent](../../src/Proarrow/Tools/SMC/Internal/Sequent.hs)
+[Internal.Sequent](../../src/Proarrow/Tools/Sequent/Internal/Sequent.hs)
 represents expressions, coexpressions and open commands with one newtype.
 
     newtype Judgement p depth (g :: Interface p i) (delta :: Interface p s)
@@ -766,8 +766,8 @@ The polarities of the two interfaces select the arrow. For a model
 and a negative coexpression stores a stack arrow of `c`. Both a negative
 expression and a positive coexpression store a command of `p`.
 
-The [SMC examples](../../src/Proarrow/Tools/SMC/Examples.hs) use
-[Internal.Term](../../src/Proarrow/Tools/SMC/Internal/Term.hs) to assemble
+The [Sequent examples](../../src/Proarrow/Tools/Sequent/Examples.hs) use
+[Internal.Term](../../src/Proarrow/Tools/Sequent/Internal/Term.hs) to assemble
 tuples and lift arrows. For example, `x |> k` assembles an expression
 and a coexpression at the same formula before calling `plug` in
 `Internal.Sequent`.
@@ -794,7 +794,7 @@ their interpretations together. `Merge g h` splits the interpreted union
 into two inputs, copying the value of a shared variable. `Thin` and
 `BindVar` use the same interpretation for discarding and binding.
 
-`toSMC` checks the result formula directly. In `proc`, an action of type
+`runSqt` checks the result formula directly. In `proc`, an action of type
 `TermP p d g a` returns a value at `a` in the Kleisli interpretation.
 `procId` selects `Id` for this promonad, as in the `throughFeedback` example.
 At the dialogue pole a computation receives a continuation. In both
@@ -860,7 +860,7 @@ In [Transform.hs](Duploid/Transform.hs), `swapped` stays in the
 cross-category interpretation `SearchLog` throughout.
 
 `liftExpr` applies a pure arrow in the current model.
-For example, `invert` uses an ordinary SMC arrow on a bound bit
+For example, `invert` uses an ordinary Sequent arrow on a bound bit
 while retaining its context and binding depth.
 
     invert = S.do
@@ -870,7 +870,7 @@ while retaining its context and binding depth.
 Keeping a as an index lets GHC infer a formula before
 interpreting it. For instance, under the identity adjunction, A and
 ↓↑A can have identical interpretations. Replacing the newtype with
-a type family returning the corresponding SMC term loses that distinction
+a type family returning the corresponding Sequent term loses that distinction
 and makes even the first bind of `twice` ambiguous.
 
 The families `V` and `C` compute the objects of v and c separately.
@@ -888,11 +888,11 @@ k in adj A B, `coindex k` is a morphism L A → B in c. Binding is
 The result B can be any negative formula. For instance, `alternatives`
 ends in a product of two computations. It pairs the transposes of its
 branches in c and transposes back. Under identity this agrees with
-ordinary SMC's `with (inl x) (inr x)`. With Boolean state each alternative
+ordinary Sequent's `with (inl x) (inr x)`. With Boolean state each alternative
 carries the state after the first operation. With Op-Op the caller
 supplies a left or right continuation to select the branch.
 
-If k also uses variables Δ, its source is Δ ⊗ A. Both SMC binders
+If k also uses variables Δ, its source is Δ ⊗ A. Both Sequent binders
 use the same sequencing operation.
 
     thenOpen :: adj Γ (L A) → adj (Δ ⊗ A) B → adj (Δ ⊗ Γ) B
@@ -912,7 +912,7 @@ Only arrows between free computations need this action. The promonad
 is `thenClosed`. Eliminating the intermediate object of `AdjMonad adj`
 by co-Yoneda gives the same representation.
 
-Binding a polarised `Up` in `SMC.do` uses `Strong Tensor (Induced adj)`.
+Binding a polarised `Up` in `Sqt.do` uses `Strong Tensor (Induced adj)`.
 The strength must preserve identity and composition. We check these
 laws alongside the strength laws in `Props.FinRel` for three models.
 
@@ -931,7 +931,7 @@ pairing the captured environment with a value over R L.
       (x, y)
 
 The first result is captured across the second operation. The bind at
-`Up Bit` needs a negative continuation. SMC infers the tuple's positive
+`Up Bit` needs a negative continuation. Sequent infers the tuple's positive
 formula first and applies `give` to the whole tuple. A continuation
 already returning a negative formula needs no shift. Giving True
 twice returns (True, True). Reading and flipping a bit twice from False
@@ -940,7 +940,7 @@ continuation on both booleans returns all four ordered pairs.
 
 ### Ordinary dialogue binds
 
-In ordinary SMC a computation m and its body k are stored as wires.
+In ordinary Sequent a computation m and its body k are stored as wires.
 
     m :: Γ → Dual (Dual A)
     k :: Δ ⊗ A → Dual Y
@@ -962,7 +962,7 @@ uses wire patterns. When a wire bind ends in a polarised term, it
 binds against the underlying wire and retains the result formula.
 The `mixed` example uses all three in one block under the identity
 adjunction. The two interpretations share a pattern matcher. Ordinary
-SMC can also run a computation nested in a tensor pattern.
+Sequent can also run a computation nested in a tensor pattern.
 
 ### Indexed dialogue terms
 
@@ -996,7 +996,7 @@ introduces the variables and constructs the wiring
     Δ ⊗ V A → H
 
 where Δ is what remains after removing the pattern variables from H.
-A variable uses SMC's `BindVar`, the unit pattern uses the right
+A variable uses Sequent's `BindVar`, the unit pattern uses the right
 unitor, and a pair composes the two wirings using the associator.
 Only leaves that bind a variable need a fresh id. Nested pairs work
 directly and tuples through arity six associate to the left.
@@ -1014,7 +1014,7 @@ In particular, a component of type `Dn b` remains a thunk until
 
 Polarity selects these two rules before any matching takes place.
 The choice of variable or tuple pattern still uses an incoherent
-default for a single variable, as in ordinary SMC. The polarised
+default for a single variable, as in ordinary Sequent. The polarised
 binder works on explicit `I` and `:**` formulas. Both interpretations
 can match embedded units and tensors when the component objects can be
 inferred.
@@ -1067,7 +1067,7 @@ a right adjoint nor a distributive law is required for sequencing.
   wraps the original action p Γ A. At the boundary, `proc`
   unwraps the action. An open bind uses `act` to carry Δ through the action.
   The two logged steps in the test use the non-representable promonad
-  `HaskValue [String]` and agree with `SMC.proc`.
+  `HaskValue [String]` and agree with `Sqt.proc`.
 * For Boolean state, L A is (Bool, A). The transformed arrow agrees
   with `runStateT`. Taking p to be `Kleisli IO` gives a program from
   (Bool, A) to IO (Bool, B). The same `twice` program records both
@@ -1083,7 +1083,7 @@ requires products in the new negative category, now the Kleisli
 category of p. Neither operation follows from a bare promonad.
 The open bind needs no monoidal structure on the transformed promonad.
 
-`SMC.with` pairs values at the positive formula `a :&& b` and offers
+`Sqt.with` pairs values at the positive formula `a :&& b` and offers
 a product of computations at the negative formula `a :&& b`.
 For a corepresentable promonad, two arrows out of Γ transpose to
 maps out of `p %% Γ`. Pairing those maps gives the Kleisli product
@@ -1139,7 +1139,7 @@ positive atom interpreted by a. The two formulas give four ports.
 | Negative ¬A | `F (Dual a)` | `F (OP a)` |
 
 The rows use the existing duploid endpoint maps. Each row describes
-the matching ends of one logical cut. The SMC expressions in a column
+the matching ends of one logical cut. The Sequent expressions in a column
 alone cannot recover polarity. For example, a negative input of
 `Neg A` and a positive input of `Dn (Neg A)` both give `F (Dual a)`.
 A cut selected by polarity must therefore retain the logical formula
@@ -1153,7 +1153,7 @@ the order formula and R for the receipt.
     A = Name ⊗ Credit ⊗ ↓(¬R)
     Ports = ↓(↑A) ⊗ ↓(¬A)
 
-In SMC this gives `type Ports = Thunk Buy :** Receiver Buy`.
+In Sequent this gives `type Ports = Thunk Buy :** Receiver Buy`.
 The buyer supplies a suspended computation of an order. The seller
 supplies a stored consumer of orders. At the pole the two ports
 therefore denote D D A and D A, as in the original par encoding.
@@ -1222,7 +1222,7 @@ The two foci match at logical A. Their physical ports are dual.
 **Variables.** At positive A, the variable denotes η_A : A → D D A
 and the covariable denotes id on D A. At negative Bᵒᵖ the variable
 denotes id on D B and the covariable denotes η_B. Uncurrying gives
-the evaluation wire in each case. Thus an ordinary SMC variable id
+the evaluation wire in each case. Thus an ordinary Sequent variable id
 at A enters the positive expression judgement via η_A.
 
 **Cuts.** In both cases `cutOpen` takes the checkable premise first.
@@ -1255,13 +1255,13 @@ This checks the judgement shapes, binders and cuts. It does not fix a
 sequencing policy for tensor introduction with two effectful expressions,
 interpret arbitrary subtyping or prove a full operational semantics.
 
-### System L on ordinary SMC terms
+### System L on ordinary Sequent terms
 
 The [relay](Duploid/Dialogue.hs), [broker](Sessions.hs) and
 [Jermaine](Duploid/Jermaine.hs) examples express the four judgements
-directly in SMC. Each logical variable or covariable
+directly in Sequent. Each logical variable or covariable
 is a Haskell binder. Both allocate from one depth counter. Thus the
-one SMC context contains all the free ports, with distinct ids by
+one Sequent context contains all the free ports, with distinct ids by
 construction. This works when building a program from binders. It
 does not give a procedure for merging independently numbered open
 sequents.
@@ -1367,7 +1367,7 @@ It does not provide a general interpretation of recursive codata.
 
 These research notes describe the retired open-sequent prototype.
 The names and code fragments below record its design. The current
-SMC API uses a single context. [Props.SMC](../Props/SMC.hs) tests
+Sequent API uses a single context. [Props.Sequent](../Props/Sequent.hs) tests
 the effect order of the underlying tensor pairing.
 
 In the prototype, `Sequent p d g h` keeps the variable ids in both
@@ -1383,8 +1383,8 @@ The result types of `termToSequent` and `cotermToSequent` supply the original
 contexts, since the tensor alone cannot recover their ids.
 
 A singleton context contributes just its object. With one output,
-the sequent carries the same arrow as an SMC term. The experiment
-uses its own `Sequent` wrapper so SMC can represent the result of a
+the sequent carries the same arrow as a Sequent term. The experiment
+uses its own `Sequent` wrapper so Sequent can represent the result of a
 term directly. A coterm has one anonymous input. In the stream example
 the output category is Vᵒᵖ, so a coterm is an ordinary arrow of V
 going the other way.
@@ -1484,7 +1484,7 @@ Since `Pairing R` is a profunctor, `letOut` still substitutes for a
 free covariable. One test abstracted an input and rewired a remaining
 output. Another abstracted an output and supplied the last free output
 with `letOut`. With the output context empty, `asInputTerm` supplies
-the right tensor unit to recover an ordinary SMC consumer with the
+the right tensor unit to recover an ordinary Sequent consumer with the
 original input ids. We can then use `cut` directly.
 
 ### Consumers as coterms with effects
@@ -1633,7 +1633,7 @@ When both outer profunctors are hom, the whole interaction reduces to
 one `Pole`. Compiling `give` with `cbpv` gives the universal
 element of the pole. In an open sequent the experimental cut uses
 that element while keeping the output scope separate. The ordinary
-SMC cut combines two input scopes.
+Sequent cut combines two input scopes.
 
     x Q.|> k = lmapT corepUniv x |- k
 
@@ -1724,8 +1724,8 @@ local cut with Haskell lambdas.
     boundedNamed :: Q.Sequent Pole 2 Args Exits
     boundedNamed =
       connect
-        (\next -> SMC.lmapT parse (var @0 @(Input Char)) Q.|- Q.coTensor next failureExit)
-        (\n -> SMC.lmapT validate (n SMC.** var @1 @(Input Int)) Q.|- Q.coTensor successExit failureExit)
+        (\next -> Sqt.lmapT parse (var @0 @(Input Char)) Q.|- Q.coTensor next failureExit)
+        (\n -> Sqt.lmapT validate (n Sqt.** var @1 @(Input Int)) Q.|- Q.coTensor successExit failureExit)
 
 `connect` gives the first callback a coterm for OP (¬A) and the
 second a term for A. Each callback builds a command one level deeper.
@@ -2297,7 +2297,7 @@ gives linDist. In particular the computation function from a value A
 to a computation B can be written as `Consumer a :** b`. Its argument is
 the first component of the output covalue. This works without Closed.
 
-In SMC, `lamC` uses `boundExpr` to isolate the argument while retaining
+In Sequent, `lamC` uses `boundExpr` to isolate the argument while retaining
 X. Application with `applyC` uses the forward associator,
 then supplies the argument using `merge` on the two input contexts.
 For a fresh variable the two transformations cancel by the associator

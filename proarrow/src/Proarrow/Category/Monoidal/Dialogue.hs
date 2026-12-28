@@ -5,7 +5,7 @@
 -- *-autonomous category, double negation @'Dual' ('Dual' a) ~> a@ need not exist: only its inverse
 -- 'doubleNegInv' does, which 'tripleNeg' undoes on a dual. Any closed category with a chosen
 -- answer object is one, with @'Dual' a = a ~~> r@, which is why the continuation passing
--- reading of System L in "Proarrow.Tools.SMC" needs no more than this.
+-- reading of System L in "Proarrow.Tools.Sequent" needs no more than this.
 --
 -- The *-autonomous categories of "Proarrow.Category.Monoidal.StarAutonomous" are the dialogue
 -- categories whose double negation is an isomorphism.
@@ -115,9 +115,9 @@ linDistDefault f = withOb2 @k @b @c (curryDual @k @a @(b ** c) (uncurryDual @c f
 
 linDistInvDefault :: forall {k} (a :: k) b c. (Dialogue k, Ob a, Ob b, Ob c) => (a ~> Dual (b ** c)) -> a ** b ~> Dual c
 linDistInvDefault f =
-  withOb2 @k @a @b
-    $ withOb2 @k @b @c
-    $ curryDual @k @(a ** b) @c (uncurryDual @(b ** c) f . associator @k @a @b @c)
+  withOb2 @k @a @b $
+    withOb2 @k @b @c $
+      curryDual @k @(a ** b) @c (uncurryDual @(b ** c) f . associator @k @a @b @c)
 
 dualObj :: forall {k} (a :: k). (Dialogue k, Ob a) => Obj (Dual a)
 dualObj = withObDual @k @a id
@@ -137,7 +137,7 @@ transpose :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> Dual b) ->
 transpose f = dual f . doubleNegInv @k @b
 
 -- | Triple negation elimination: a dual is a retract of its double negation, with 'doubleNegInv' as
--- the section, @'tripleNeg' . 'doubleNegInv' = 'id'@. For the computations of "Proarrow.Tools.SMC"
+-- the section, @'tripleNeg' . 'doubleNegInv' = 'id'@. For the computations of "Proarrow.Tools.Sequent"
 -- it runs a computation of a computation into one, like @join@. It is an isomorphism only in a
 -- *-autonomous category: in 'Data.Kind.Type' with answer object 'Prelude.Bool', @Dual ()@ has two
 -- elements and @Dual (Dual (Dual ()))@ sixteen.
@@ -146,7 +146,7 @@ tripleNeg = dual (doubleNegInv @k @a)
 
 -- | The Kleisli extension of the double negation monad at a dual: a morphism out of @a@ into a dual,
 -- extended to double negations of @a@. This is the bind of the continuation reading of System L in
--- "Proarrow.Tools.SMC". It moves @a@ to the other side of the hom, @g ** y ~> Dual a@, and dualizes.
+-- "Proarrow.Tools.Sequent". It moves @a@ to the other side of the hom, @g ** y ~> Dual a@, and dualizes.
 {-# INLINE bindDual #-}
 bindDual
   :: forall {k} (g :: k) a y
@@ -154,11 +154,11 @@ bindDual
   => g ** a ~> Dual y
   -> Dual (Dual a) ** g ~> Dual y
 bindDual f =
-  withObDual @k @a
-    $ withObDual @k @(Dual a)
-    $ linDistInv @k @(Dual (Dual a)) @g @y
-    $ dual
-    $ linDistInv @k @g @y @a (dual (swap @k @y @a) . linDist @k @g @a @y f)
+  withObDual @k @a $
+    withObDual @k @(Dual a) $
+      linDistInv @k @(Dual (Dual a)) @g @y $
+        dual $
+          linDistInv @k @g @y @a (dual (swap @k @y @a) . linDist @k @g @a @y f)
 
 linDistS
   :: forall {k} (a :: k) (b :: k) c. (Dialogue k, Ob c) => '[a, b] ~> '[Dual c] -> '[a] ~> '[Dual (b ** c)]
@@ -223,9 +223,9 @@ weakDistR =
 -- syntax free of the coherence redex introduced by expanding 'linDist'.
 dualityUnitSA :: forall {k} (a :: k). (Dialogue k, Ob a) => Unit ~> Dual (Dual a ** a)
 dualityUnitSA =
-  withObDual @k @a
-    $ withOb2 @k @(Dual a) @a
-    $ curryDual @k @Unit @(Dual a ** a) (applyDual @k @a . leftUnitor @k @(Dual a ** a))
+  withObDual @k @a $
+    withOb2 @k @(Dual a) @a $
+      curryDual @k @Unit @(Dual a ** a) (applyDual @k @a . leftUnitor @k @(Dual a ** a))
 
 -- | Evaluation at the tensorial pole.
 dualityCounitSA :: forall {k} (a :: k). (Dialogue k, Ob a) => Dual a ** a ~> Dual Unit
@@ -327,10 +327,10 @@ instance Laws DialogueStructures where
     bijection
       "curryDual"
       ( \ @(a :: k) @b mor ->
-          withOb2 @_ @a @b
-            $ withObDual @k @Unit
-            $ withObDual @_ @b
-            $ Bijection (mor @(a ** b) @(Dual Unit) "p") (mor @a @(Dual b) "q") (curryDual @_ @a @b) (uncurryDual @b)
+          withOb2 @_ @a @b $
+            withObDual @k @Unit $
+              withObDual @_ @b $
+                Bijection (mor @(a ** b) @(Dual Unit) "p") (mor @a @(Dual b) "q") (curryDual @_ @a @b) (uncurryDual @b)
       )
       P.++ [ Law "applyDual unit" \ @(_ :: k) _ ->
                withObDual @k @Unit (applyDual @k @Unit === rightUnitor @k @(Dual Unit))

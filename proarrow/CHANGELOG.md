@@ -2,17 +2,28 @@
 
 ## Unreleased
 
-### SMC and CCC
+### Sequent and CCC
 
+* Renamed `Proarrow.Tools.SMC` to `Proarrow.Tools.Sequent` and
+  `toSMC` and `toSMC1` to `runSqt` and `runSqt1`. The examples use
+  `import Proarrow.Tools.Sequent qualified as Sqt` for `Sqt.do`.
+* Each Sequent, CCC and Kleisli runner introduces a fresh scope. A nested
+  runner can no longer capture a port from the surrounding program.
+  Term types take a scope before their depth, as in `Expr sc d g a`.
+  Helpers passed to `runClosed` must work in any scope.
+* Runner patterns accept flat and nested tuples. A variable binds a
+  whole tensor as one port. `Root a t h body` includes the initial
+  `Match` constraint for wrappers around the runners. For a constant
+  result in an abstract category use `assemble @_ @P c` or its stack dual.
 * `absorb`, `absurd`, `inl` and `inr` get object evidence for the supplied
   result from its arrow. Only the missing summand of an injection or
   the target of `absurd` still requires `KnownObj`.
-* SMC now distinguishes explicit sums from embedded sums and recursive
+* Sequent now distinguishes explicit sums from embedded sums and recursive
   variables from tuple patterns directly in the `Sum` and `AnyDepth`
   instance heads. Neither class needs incoherent instance selection.
   Tuple `Assemble` instances now use ordinary selection. Only the fallback
   for constants needs `INCOHERENT` when the base category is abstract.
-* `SMC.do` now binds coexpressions. Ordinary stacks use right strength
+* `Sqt.do` now binds coexpressions. Ordinary stacks use right strength
   at the computation endpoint. Binding a command at `Dn b` introduces a
   stack pattern at `b` and carries captured outputs on the right.
   Cobinding at `Dn` and `coLoop` insert `receive` for a stack or tuple of
@@ -27,7 +38,7 @@
 * `DuploidChirality adj` gives `Dialogue`, `Closed` and `StarAutonomous` for
   `DUPLOID adj`. The internal hom uses `ExpSA` with polarity-reversing
   negation. The existing restriction on associativity still applies.
-* **Breaking**. SMC takes a profunctor `p :: Model c v`, shorthand for
+* **Breaking**. Sequent takes a profunctor `p :: Model c v`, shorthand for
   `c +-> v`. Values and stacks are ordinary morphisms in `v` and `c`.
   Commands are arrows of `p`. Pass them directly to `liftExpr` or
   `liftCoexpr`. The two runners return the corresponding arrows directly.
@@ -36,10 +47,10 @@
 * Import `proc` and `TermP` from `Proarrow.Tools.Kleisli`. For a promonad
   arrow `f`, write `Kleisli f -< x` in a `proc` body. The dual application
   in the free model is `k >- Kleisli f`.
-* **Breaking**. Ordinary SMC and CCC use the identity interpretation.
+* **Breaking**. Ordinary Sequent and CCC use the identity interpretation.
   Use `toPole` or `toPole1` for dialogue programs that previously used
-  `toSMC` or `toSMC1`, and `unitV` for the unit in that model.
-  `Term` is a positive `Expr @Id`. In `toSMC`, use `x <- c -$ unit`
+  `runSqt` or `runSqt1`, and `unitV` for the unit in that model.
+  `Term` is a positive `Expr @Id`. In `runSqt`, use `x <- c -$ unit`
   for a standalone constant. Use `procId` for `rec` and `loop` in a traced
   category. It unwraps an identity command.
 * With `Representable p`, `runClosed` interprets a closed command at
@@ -47,17 +58,17 @@
 * Function formulas use closure in the selected category. In a right
   closed value category use `lam @(F a) @(F b)` and `(!)`. Use a thunk
   as the result to abstract over a computation.
-* CCC uses the positive fragment of `toSMC` over `PROD k` and shares SMC’s
+* CCC uses the positive fragment of `runSqt` over `PROD k` and shares Sequent’s
   `POS`, `Context`, `Term`, `unit`, `recast` and `lam`. Both modules drop `Ctx k`.
   Use `[(Nat, POS k)]` for an explicit ordinary context kind, or let the
-  formula in `Term d g a` determine it. For an explicit argument
+  formula in `Term sc d g a` determine it. For an explicit argument
   formula, write `lam @(F a)` in place of `lam @_ @_ @(F a)`.
 * Function application and index notation support effectful value arrows.
   `(!)`, `delta`, `(*^)` and `(^*)` pair their operands in the same order as
   `(**)`.
   The scalar operators obtain object evidence from the expression, so
   neither requires `KnownObj a`. `sumOver` now binds the monoid unit
-  with ordinary SMC bind, requiring the corresponding
+  with ordinary Sequent bind, requiring the corresponding
   `Bind` instance.
 * Logical negation uses `Negation p` and shifts use `p`.
 * With `Chirality p`, use `lamC` and `applyC` to abstract
@@ -65,8 +76,8 @@
   Application uses the strength of the value promonad to carry captured inputs.
   When no outputs remain, `cont` and `cut` work directly with `Consumer a` and
   commands at the negative unit `I`.
-* Replaced the SMC term aliases `Consumer d g a` and `Command d g` with
-  `Expr d g (Consumer a)` and `Expr d g (I :: Form p N)`, respectively.
+* Replaced the Sequent term aliases `Consumer d g a` and `Command d g` with
+  `Expr sc d g (Consumer a)` and `Expr sc d g (I :: Form p N)`, respectively.
 * `mu` binds a stack pattern without requiring `Chirality`. Use
   `k <| m` to send a computation to a stack. For a first-class
   covalue use `doubleNegC (cont body)` and `cutN m k` instead.
@@ -75,10 +86,10 @@
   `doubleNegV` and `doubleNegC` eliminate logical double negation on each
   side. Their inverses are `doubleNegInvV` and `doubleNegInvC`. The first
   visible type argument of all four functions is now the model, e.g. `@q`.
-* SMC's `(-<)` changes from `infixr 0` to `infixr 2` so it binds more
+* Sequent's `(-<)` changes from `infixr 0` to `infixr 2` so it binds more
   tightly than both `<|` and `|>`. For a command of `p` returning
   `b`, use `liftExpr @(Up b) f x`.
-* `Proarrow.Tools.SMC.Examples` demonstrates CBPV with Boolean state and
+* `Proarrow.Tools.Sequent.Examples` demonstrates CBPV with Boolean state and
   continuation-based search. Try `index (twice flipBit) () False` and
   `index (twice both) () (: [])` to compare the two interpretations.
 * `liftExpr` (formerly `liftAs`) postcomposes an expression and `liftCoexpr`
@@ -86,11 +97,11 @@
   computation morphism. Both take the new formula first. `contraLiftAs`
   uses negation to reverse an arrow inside an expression. Reversing a
   base map now requires the destination endpoint to be a promonad.
-  `ContraArrow`, `contraLiftAs` and `(##)` live in `SMC.Internal.Dialogue`.
-* SMC adds `append` and `empty` for stacks, dual to `dup` and `drop` for
+  `ContraArrow`, `contraLiftAs` and `(##)` live in `Sqt.Internal.Dialogue`.
+* Sequent adds `append` and `empty` for stacks, dual to `dup` and `drop` for
   values. Explicit `append` preserves input order and requires only a
   monoid. Sharing a covariable still requires a commutative monoid.
-* SMC adds `(>>)` for bare statements in qualified `do`. Unit, tuples and
+* Sequent adds `(>>)` for bare statements in qualified `do`. Unit, tuples and
   pure constants can be used directly in arguments and binder results.
   Bare statements no longer allocate a variable or advance the binding
   depth. They discard unused values with the counit and supply unused
@@ -98,10 +109,10 @@
   `Bind m t cont r` drops its leading profunctor parameter. Tuple binds
   work for expressions and coexpressions. Constants may occur in any
   position. If all components are constants, the result determines the side.
-* In `Proarrow.Tools.SMC.Internal.Sequent`, `Judgement` stores a value arrow
+* In `Proarrow.Tools.Sequent.Internal.Sequent`, `Judgement` stores a value arrow
   (P to P), a command of `p` (P to N), or a stack (N to N). Values and
   stacks can carry the effects of their respective categories.
-  `Sequent p d g delta` has two open interfaces. An `Expr` has a single
+  `Sequent p sc d g delta` has two open interfaces. An `Expr` has a single
   focused output and a `Coexpr` has a single focused input.
   A `Coexpr` with a negative input is a stack.
   `Arrow` wraps `Collage` with patterns `Value`, `Command` and `Stack`.
@@ -114,17 +125,17 @@
   interfaces and depth while preserving the model, polarities and endpoint
   objects. It replaces the expression-specific `Denote` alias.
 * `collageUniv` now works at any optic constraint, including its previous
-  `Iso'` type. This keeps the collage independent of the SMC-based optics.
+  `Iso'` type. This keeps the collage independent of the Sequent-based optics.
 * `plug f k` checks that the sequent interfaces match. Composition in the
   collage requires `Profunctor p` even for two values or two stacks.
   Value binds, stack binds and `caseOf` use the same `compose` operation on
   `Arrow` as `plug` does.
   Write `f |> k` or `k <| f` to connect an expression
   and a coexpression at either polarity. Both operators accept tuples.
-  **Breaking change.** SMC now exports both operators from the collage.
+  **Breaking change.** Sequent now exports both operators from the collage.
   For a dialogue consumer `k`, replace `x |> k` with `cut k x`.
-* In open commands, use `x <- SMC.output f` to bind the returned value
-  of an `Out` or `k <- SMC.input g` to bind the stack of an `In`.
+* In open commands, use `x <- Sqt.output f` to bind the returned value
+  of an `Out` or `k <- Sqt.input g` to bind the stack of an `In`.
   The focus has no port id. Pair open commands with `(**)` to merge
   their inputs and collect their outputs, including shared covariables.
 * **Breaking:** Replace `(x, k) <- produce` with `(x, k) <- create` for the
@@ -132,7 +143,7 @@
   In an open command, `x <- produce \next -> ...` introduces a fresh
   output and binds the returned value. Dually, `k <- consume \q -> ...`
   introduces a fresh input and binds the stack.
-* `Proarrow.Tools.SMC.Internal.Pattern` exports the sequent binders
+* `Proarrow.Tools.Sequent.Internal.Pattern` exports the sequent binders
   `muTilde` and `mu`. Both use `Match` for tuples and units. Positive
   patterns supply pure values and negative patterns supply pure stacks.
   Neither binder needs symmetry to expose a port.
@@ -140,7 +151,7 @@
   stacks, `give` to return a value as a computation and `receive` to feed a
   suspended computation to a stack or tuple of stacks. Like `give`,
   `receive` can be used at any depth.
-* In `Proarrow.Tools.SMC.Internal.Sequent`,
+* In `Proarrow.Tools.Sequent.Internal.Sequent`,
   `cutPositive` connects a focused `Up a` output to an `a` input.
   `cutNegative` connects `b` to `Dn b`. Both cuts combine the remaining
   contexts with `Union`. The internal `var` and `covar` are the positive
@@ -165,7 +176,7 @@
   flips variance with `Flip`. Use `OpSyn (ToOp a)` to rotate a direct port
   into another direct port.
   Signatures polymorphic in both model and polarity may need to
-  name the latter, as in `Expr @p d g (a :: Form p s)`.
+  name the latter, as in `Expr @p sc d g (a :: Form p s)`.
   `V` and `C` specialise `Interp` to positive
   and negative formulas. `Interp` now distributes over tensor, internal hom,
   products and coproducts even when the polarity is abstract. `KnownObj I`
@@ -180,7 +191,7 @@
 * `I`, `:**`, `:->`, `:->>`, `:<-`, `:<<-`, `Top`, `:&&`, `Zero` and `:||` work at either polarity.
   `OpSyn` exchanges right and left closure while flipping variance. At a
   direct port this gives the opposite-handed coclosure without symmetry.
-  Use `I` and `:**` in place of the SMC aliases `Bottom` and `:##`.
+  Use `I` and `:**` in place of the Sequent aliases `Bottom` and `:##`.
   Where the polarity is ambiguous, write `I :: Form p N`.
   In dialogue models the negative tensor is par. `with` builds products
   at either polarity using corepresentability. For the dialogue pole a negative
@@ -194,7 +205,7 @@
 * `pairP` in `Proarrow.Limit.BinaryProduct` pairs corepresentable profunctor
   arrows with a shared input. Its dual `copairP` in
   `Proarrow.Colimit.BinaryCoproduct` copairs representable arrows with a shared
-  output. SMC, Kleisli and Duploid use both operations.
+  output. Sequent, Kleisli and Duploid use both operations.
 * `runCoexpr @p @a @b` binds an output pattern at `b`. A positive input
   gives a command of `p` and a negative input gives a stack arrow.
 * `runExpr1 @p` abbreviates `runExpr @p @(F _) @(F _)` for value morphisms.
@@ -202,13 +213,13 @@
   Positive results give morphisms in the value category and negative results
   give arrows of `p`. Both `runExpr` and `give` accept tuples of values, as in
   `\(x, y) -> (y, x)` and `\(x, y) -> give (y, x)`. A tuple of values can also
-  be bound directly in `SMC.do`, preserving the formulas of stored computations.
+  be bound directly in `Sqt.do`, preserving the formulas of stored computations.
 * After binding a computation at `Up a`, the continuation can
-  return a value, `()` or a tuple directly. SMC inserts `give` for positive
+  return a value, `()` or a tuple directly. Sequent inserts `give` for positive
   results and passes negative results through unchanged. Use `thunk` and
   `force` to suspend and resume computations. A bound suspension can be
   forced again under later binders without adjusting its depth by hand.
-* Added `OpModel`, `OpSyn`, `Mirrored` and `opSequent` to SMC. Turning a command
+* Added `OpModel`, `OpSyn`, `Mirrored` and `opSequent` to Sequent. Turning a command
   around exchanges the endpoint categories, preserves port ids and
   exchanges positive and negative cuts. `Mirrored` applies `OpSyn (ToOp a)`
   to each formula `a`, preserving the variance conversion in the syntax.
@@ -228,7 +239,7 @@
   outputs using a commutative monoid. Feedback inputs remain disjoint.
   The kind of `Mirror s` supplies the rotated endpoint even for abstract
   polarities, so `Unmerge` no longer needs `Mirrorable`.
-  Removed the unused `HeadId` family from `Proarrow.Tools.SMC.Internal.Context`.
+  Removed the unused `HeadId` family from `Proarrow.Tools.Sequent.Internal.Context`.
 * `(**)` pairs expressions, stacks and open commands. The input and
   output interfaces determine how to combine each side independently.
   `ToExpr` is now a constraint synonym for the
@@ -238,7 +249,7 @@
   a tuple of terms at depth `d` with context `g` and result formula `a`.
   Kleisli computation tuples run left to right using strength, even when
   `p` has a different tensor order or lacks a `MonoidalProfunctor` instance.
-  SMC uses `premon` to pair values, commands and stacks.
+  Sequent uses `premon` to pair values, commands and stacks.
   Computation binds preserve shifts and tensor patterns when the result
   object equals the corresponding `Up` object. Other results can bind
   when their object determines an embedded return value, including
@@ -257,7 +268,7 @@
 * `f -< x` now always produces a computation `Up (F b)` via `liftUp`.
   Use `lift @(F b :** F u) h (a, u)` for a structured result.
   Dually, `k >- f` uses `liftDn` and expects `Dn (G a)`. At the identity model, `procId` can use `f -< x` directly.
-  For pure applications in `toSMC`, replace `f -< x` with `f -$ x`
+  For pure applications in `runSqt`, replace `f -< x` with `f -$ x`
   and `lift` with `liftExpr`. The pure stack counterpart is `k $- f`.
   The assembled input and result now determine the model together.
   A corepresentable model can also accept a stack arrow between shifted
@@ -277,15 +288,15 @@
   GHC now rejects unsupported `Up` binds such as those in `KleisliFree ReadBit` that
   previously looped through the fallback instance.
   A bind that carries inputs in `proc` uses `Strong Tensor p` alongside `Promonad p`.
-  `SMC.do` supports bare CBPV statements. Ordinary unit binds now follow
+  `Sqt.do` supports bare CBPV statements. Ordinary unit binds now follow
   statement order even if the tensor of `p` runs effects in reverse.
-* SMC feedback uses the induced and coinduced promonads of the model.
+* Sequent feedback uses the induced and coinduced promonads of the model.
   `loop` closes the right wire with `Costrong RightTensor (Induced p)`.
   Dually, `coLoop @u @a` binds a feedback output on the left using
   `Costrong Tensor (Coinduced p)`. Neither requires symmetry.
   Symmetric models can derive either direction from the other with
   `trace` or `traceL` in `Proarrow.Category.Monoidal.Strength`.
-* `SMC.do` supports `rec` on stacks. A `Dn` binding feeds back on the
+* `Sqt.do` supports `rec` on stacks. A `Dn` binding feeds back on the
   right using strength and costrength on `Coinduced p`. Sharing a recursive
   destination uses its commutative monoid. `OpModel` now rotates each
   strength and costrength independently, exchanging left and right.
@@ -294,15 +305,15 @@
   In `proc`, both come from the underlying promonad. A `rec` block
   that uses none of its own bindings runs directly, avoiding a loop
   through the unit in lazy models.
-* Removed `thenClosed` and `thenOpen` from SMC. Use `SMC.do` for sequencing.
-* Ordinary `SMC.do` binds at `Up a` use `Corepresentable p` and
+* Removed `thenClosed` and `thenOpen` from Sequent. Use `Sqt.do` for sequencing.
+* Ordinary `Sqt.do` binds at `Up a` use `Corepresentable p` and
   `Strong Tensor (Induced p)`. Cobinds at `Dn b` use `Representable p`
   and `Strong RightTensor (Coinduced p)`. The helpers `bindP` and
   `bindN` live in `Proarrow.Profunctor.Instance.Induced`.
   `Rep f :: c +-> Type` now has a positive action for monoidal `c` when
   `Rep f` is an adjunction. This covers the continuation example in `twice`.
-  See [SMC on one page](SMC.md) and the
-  [API inventory](SMC-API.md).
+  See [Sequent on one page](Sequent.md) and the
+  [API inventory](Sequent-API.md).
 
 ### Adjunctions and profunctors
 
@@ -433,7 +444,7 @@
   and orient overlaps at literal or opaque boundary extensions and across repeated
   or nested whole-arrow captures, with symbolic sorts and bounded completion via
   `completeSubgraphs`.
-* An interaction combinator example compiles SMC terms to open hypergraphs through
+* An interaction combinator example compiles Sequent terms to open hypergraphs through
   `IntConstruction`, with package copying and erasing and a captured closure that
   is used twice.
 * `Proarrow.Tools.HypergraphRewrite.Laws` instantiates named categorical laws as
@@ -520,7 +531,7 @@
   for each law.
 * `testMonStrong` and `testFreyd` use `genSomeSmall` for auxiliary objects to
   keep triple tensors manageable. The profunctor element generator is unchanged.
-* The test suite compiles the largest SMC examples without optimization to
+* The test suite compiles the largest Sequent examples without optimization to
   reduce compile time and peak heap usage. Library optimization is unchanged.
 
 ### Squares

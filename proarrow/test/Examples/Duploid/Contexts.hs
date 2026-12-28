@@ -3,7 +3,7 @@
 {-# LANGUAGE RecursiveDo #-}
 {-# OPTIONS_GHC -O0 #-}
 
--- | How much of ordinary SMC can we recover by choosing an adjunction?
+-- | How much of ordinary Sequent can we recover by choosing an adjunction?
 module Examples.Duploid.Contexts where
 
 import Data.Kind (Type)
@@ -22,49 +22,49 @@ import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (expect)
 import Proarrow.Tools.Kleisli qualified as KP
-import Proarrow.Tools.SMC (SYN (..), (-$), (-<), type F, type G, type (:&&))
-import Proarrow.Tools.SMC qualified as S
-import Proarrow.Tools.SMC.Examples (Bit, BitState, flipBit)
-import Proarrow.Tools.SMC.Internal.Sequent (Expr, reindexTerm)
+import Proarrow.Tools.Sequent (SYN (..), (-$), (-<), type F, type G, type (:&&))
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Examples (Bit, BitState, flipBit)
+import Proarrow.Tools.Sequent.Internal.Sequent (Expr, reindexTerm)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude (Bool (..), Either, String, const, not, snd, ($))
 
-type Suspended = S.Thunk Bit
+type Suspended = Sqt.Thunk Bit
 type Input = '[ '(0, Suspended)]
 
 -- The same context over Hask and Hask, with two different interpretations.
-plain :: S.Env (Input :: S.Context (->)) :~: Bool
+plain :: Sqt.Env (Input :: Sqt.Context (->)) :~: Bool
 plain = Refl
 
-state :: S.Env (Input :: S.Context BitState) :~: (Bool -> (Bool, Bool))
+state :: Sqt.Env (Input :: Sqt.Context BitState) :~: (Bool -> (Bool, Bool))
 state = Refl
 
 -- Down after up stores the computation returned by the chosen adjunction.
-freeShift :: S.V @(Free.Command s) (Dn (Up (F a))) :~: Free.Thunk (Free.Return a)
+freeShift :: Sqt.V @(Free.Command s) (Dn (Up (F a))) :~: Free.Thunk (Free.Return a)
 freeShift = Refl
 
 -- State keeps the ordinary Hask connectives on the negative side.
-stateWith :: S.C @BitState (Atom a :&& Atom b) :~: (a, b)
+stateWith :: Sqt.C @BitState (Atom a :&& Atom b) :~: (a, b)
 stateWith = Refl
 
-statePlus :: S.C @BitState (Atom a :|| Atom b) :~: Either a b
+statePlus :: Sqt.C @BitState (Atom a :|| Atom b) :~: Either a b
 statePlus = Refl
 
-stateFunction :: S.C @BitState (G a :-> G b) :~: (a -> b)
+stateFunction :: Sqt.C @BitState (G a :-> G b) :~: (a -> b)
 stateFunction = Refl
 
-statePar :: S.C @BitState (G a :** I) :~: (a, ())
+statePar :: Sqt.C @BitState (G a :** I) :~: (a, ())
 statePar = Refl
 
 -- Even the context of a dialogue term can contain an explicit negation.
-dialogue :: forall {k} (a :: k). S.Env @Pole '[ '(0, CoNeg (Neg (F a)))] :~: a
+dialogue :: forall {k} (a :: k). Sqt.Env @Pole '[ '(0, CoNeg (Neg (F a)))] :~: a
 dialogue = Refl
 
 carryPure
   :: forall {k} (a :: k) b c
    . (SymMonoidal k, Ob a, Ob b, Ob c) => (a ~> b) -> (b ~> a) -> a ** c ~> a ** c
-carryPure f g = S.toSMC @(F a :** F c) @(F a :** F c) \(x, z) -> S.do
+carryPure f g = Sqt.runSqt @(F a :** F c) @(F a :** F c) \(x, z) -> Sqt.do
   y <- f -$ x
   w <- g -$ y
   (w, z)
@@ -74,93 +74,94 @@ type ReadBit = Reader (OP Bool) :: CAT Type
 -- Both the feedback path and the result keep their thunk formulas.
 -- Only the continuation forces the returned computation.
 throughFeedback :: Bool -> Bool
-throughFeedback = S.procId @Bit @Bit \x -> S.do
-  rec (answer, later) <- S.give @Id @(Suspended :** Suspended) (later, S.thunk (S.give x))
-  S.force answer
+throughFeedback = Sqt.procId @Bit @Bit \x -> Sqt.do
+  rec (answer, later) <- Sqt.give @Id @(Suspended :** Suspended) (later, Sqt.thunk (Sqt.give x))
+  Sqt.force answer
 
 -- Even with a computation category, a positive result is a pure arrow.
 swapBits :: (Bool, Bool) -> (Bool, Bool)
-swapBits = S.runExpr @(KleisliForget ReadBit) @(Bit :** Bit) \(x, y) -> (y, x)
+swapBits = Sqt.runExpr @(KleisliForget ReadBit) @(Bit :** Bit) \(x, y) -> (y, x)
 
 -- A variable of thunk type is a function from the reader environment.
 resume :: KleisliForget ReadBit (Bool -> Bool) (KL Bool)
-resume = S.runExpr @(KleisliForget ReadBit) @Suspended S.force
+resume = Sqt.runExpr @(KleisliForget ReadBit) @Suspended Sqt.force
 
 resumeProc :: ReadBit (Bool -> Bool) Bool
-resumeProc = KP.proc @Suspended @Bit S.force
+resumeProc = KP.proc @Suspended @Bit Sqt.force
 
 -- Passing a thunk to a wire exposes its underlying reader function.
 applyReader :: ReadBit (Bool -> Bool) Bool
-applyReader = KP.proc @Suspended @Bit \k -> Kleisli (Reader (\(b, f) -> f b)) S.-< k
+applyReader = KP.proc @Suspended @Bit \k -> Kleisli (Reader (\(b, f) -> f b)) Sqt.-< k
 
 -- Quantify only the use depth. The binder id and formula stay fixed.
-newtype Variable n a = Variable (forall d. Expr d (S.Local n a) a)
+newtype Variable sc n a = Variable (forall d. Expr sc d (Sqt.Local n a) a)
 
-variable :: Expr d (S.Local n a) a -> Variable n a
+variable :: Expr sc d (Sqt.Local n a) a -> Variable sc n a
 variable k = Variable (reindexTerm k)
 
-pattern Var :: (forall d. Expr d (S.Local n a) a) -> Expr depth (S.Local n a) a
+pattern Var :: (forall d. Expr sc d (Sqt.Local n a) a) -> Expr sc depth (Sqt.Local n a) a
 pattern Var k <- (variable -> Variable k)
 {-# COMPLETE Var #-}
 
 -- State has the same category on both sides of the adjunction.
 exchangeBit :: BitState Bool (Bool, Bool)
-exchangeBit = S.runExpr @BitState @Bit @(Up Bit) \x -> S.liftExpr @(Up Bit) swapState x
+exchangeBit = Sqt.runExpr @BitState @Bit @(Up Bit) \x -> Sqt.liftExpr @(Up Bit) swapState x
   where
     swapState :: BitState Bool (Bool, Bool)
     swapState = Costar \(s, b) -> (b, s)
 
 -- The inner block still gets its starting depth from thunk.
 storeTwice :: (Bool -> (Bool, Bool)) -> Bool -> (Bool, (Bool, Bool))
-storeTwice = S.runExpr @BitState @Suspended \(Var k) ->
-  S.thunk
-    ( S.do
-        x <- S.force k
-        y <- S.force k
+storeTwice = Sqt.runExpr @BitState @Suspended \(Var k) ->
+  Sqt.thunk
+    ( Sqt.do
+        x <- Sqt.force k
+        y <- Sqt.force k
         (x, y)
     )
 
 -- The same suspended input occurs in both contexts of the tensor.
 copyThunk :: KleisliForget ReadBit (Bool -> Bool) (KL (Bool, Bool))
-copyThunk = S.runExpr @(KleisliForget ReadBit) @Suspended \k -> S.do
+copyThunk = Sqt.runExpr @(KleisliForget ReadBit) @Suspended \k -> Sqt.do
   (f, g) <- (k, k)
-  x <- S.force f
-  y <- S.force g
+  x <- Sqt.force f
+  y <- Sqt.force g
   (x, y)
 
 -- Use an open variable across an effectful bind, then return a tensor.
-keep :: S.Expr @(KleisliForget ReadBit) 2 (S.Local 0 Bit) Bit -> KP.TermP ReadBit 1 (S.Local 0 Bit) (Bit :** Bit)
-keep x = S.do
+keep
+  :: Sqt.Expr @(KleisliForget ReadBit) sc 2 (Sqt.Local 0 Bit) Bit -> KP.TermP ReadBit sc 1 (Sqt.Local 0 Bit) (Bit :** Bit)
+keep x = Sqt.do
   y <- ask
   (x, y)
 
-ask :: KP.TermP ReadBit d '[] Bit
-ask = S.operation (KleisliForget readBit)
+ask :: KP.TermP ReadBit sc d '[] Bit
+ask = Sqt.operation (KleisliForget readBit)
 
 readBit :: ReadBit () Bool
 readBit = Reader \(b, ()) -> b
 
 ordinary :: ReadBit Bool (Bool, Bool)
-ordinary = KP.proc @Bit @(Bit :** Bit) \x -> S.do
+ordinary = KP.proc @Bit @(Bit :** Bit) \x -> Sqt.do
   y <- Kleisli readBit
   (y, x)
 
 native :: ReadBit Bool (Bool, Bool)
-native = KP.proc @Bit @(Bit :** Bit) \x -> S.do
+native = KP.proc @Bit @(Bit :** Bit) \x -> Sqt.do
   y <- ask
   z <- Kleisli (Reader snd :: ReadBit Bool Bool) -< x
   (y, z)
 
 -- Finish a constant bind with an explicit return.
 mixed :: ReadBit Bool (Bool, Bool)
-mixed = KP.proc @Bit @(F (Bool, Bool)) \x -> S.do
+mixed = KP.proc @Bit @(F (Bool, Bool)) \x -> Sqt.do
   y <- Kleisli readBit
-  S.give (y, x)
+  Sqt.give (y, x)
 
 -- The tensor remains visible to the pattern, even though its two
 -- components have the same object interpretation as an embedded pair.
 exchange :: KleisliForget ReadBit Bool (KL (Bool, Bool))
-exchange = S.runExpr @(KleisliForget ReadBit) @Bit \input -> S.do
+exchange = Sqt.runExpr @(KleisliForget ReadBit) @Bit \input -> Sqt.do
   (x, y) <- keep input
   (y, x)
 
@@ -176,15 +177,15 @@ finish = Writer (["finish"],)
 right :: Log () Bool
 right = Writer (\() -> (["right"], True))
 
-rightT :: KP.TermP Log d '[] Bit
+rightT :: KP.TermP Log sc d '[] Bit
 rightT = Kleisli right -< ()
 
 bareOrder, nativeOrder :: Log Bool Inputs
-bareOrder = KP.proc @Bit @(F Inputs) \x -> S.do
+bareOrder = KP.proc @Bit @(F Inputs) \x -> Sqt.do
   r <- Kleisli right
   l <- Kleisli (tick "left") -< x
   Kleisli finish -< ((l, x), ((), r))
-nativeOrder = KP.proc @Bit @(F Inputs) \x -> S.do
+nativeOrder = KP.proc @Bit @(F Inputs) \x -> Sqt.do
   r <- rightT
   l <- Kleisli (tick "left") -< x
   Kleisli finish -< ((l, x), ((), r))
@@ -192,18 +193,18 @@ nativeOrder = KP.proc @Bit @(F Inputs) \x -> S.do
 type Triple = ((Bool, Bool), Bool)
 
 bareTriple, nativeTriple, nativeTuple :: Log Bool Triple
-bareTriple = KP.proc @Bit @(Bit :** Bit :** Bit) \x -> S.do
+bareTriple = KP.proc @Bit @(Bit :** Bit :** Bit) \x -> Sqt.do
   z <- Kleisli (tick "last") -< x
   y <- Kleisli right
   (y, x, z)
-nativeTriple = KP.proc @Bit @(Bit :** Bit :** Bit) \x -> S.do
+nativeTriple = KP.proc @Bit @(Bit :** Bit :** Bit) \x -> Sqt.do
   z <- Kleisli (tick "last") -< x
   y <- rightT
   (y, x, z)
-nativeTuple = KP.proc @Bit @(F Triple) \x -> S.do
+nativeTuple = KP.proc @Bit @(F Triple) \x -> Sqt.do
   z <- Kleisli (tick "last") -< x
   y <- Kleisli right
-  S.give (y, x, z)
+  Sqt.give (y, x, z)
 
 -- Strength suffices to pair the computations. Representability lets us
 -- suspend the pair, which also needs evidence for the tensor object.
@@ -211,9 +212,10 @@ suspendedPair
   :: forall (p :: CAT Type)
    . (Freyd p, Representable p)
   => p Bool Bool -> p Bool Bool -> p Bool (Bool, Bool)
-suspendedPair f g = KP.proc @Bit @(Bit :** Bit) \x -> S.do
-  m <- S.thunk (reindexTerm ((Kleisli f -< x) S.** (Kleisli g -< x)) :: KP.TermP p 1 (S.Local 0 Bit) (Bit :** Bit))
-  (y, z) <- S.force m
+suspendedPair f g = KP.proc @Bit @(Bit :** Bit) \ @sc x -> Sqt.do
+  m <-
+    Sqt.thunk (reindexTerm ((Kleisli f -< x) Sqt.** (Kleisli g -< x)) :: KP.TermP p sc 1 (Sqt.Local 0 Bit) (Bit :** Bit))
+  (y, z) <- Sqt.force m
   (z, y)
 
 test :: TestTree
@@ -236,23 +238,23 @@ test =
             expect "argument" (f False) (h False)
     , testProperty "binding a computation once shares its result" $ do
         let once, twice :: Log () (Bool, Bool)
-            once = KP.proc @I @(Bit :** Bit) \() -> S.do
+            once = KP.proc @I @(Bit :** Bit) \() -> Sqt.do
               x <- Kleisli right
               (x, x)
-            twice = KP.proc @I @(F (Bool, Bool)) \() -> S.do
+            twice = KP.proc @I @(F (Bool, Bool)) \() -> Sqt.do
               x <- Kleisli right
               y <- Kleisli right
-              S.give (x, y)
+              Sqt.give (x, y)
         case (once, twice) of
           (Writer f, Writer g) -> do
             expect "once" (["right"], (True, True)) (f ())
             expect "twice" (["right", "right"], (True, True)) (g ())
     , testProperty "an argument can include a pure constant and six components" $ do
         let six :: Log Bool (((((Bool, Bool), ()), Bool), Bool), Bool)
-            six = KP.proc @Bit @(F (((((Bool, Bool), ()), Bool), Bool), Bool)) \x -> S.do
+            six = KP.proc @Bit @(F (((((Bool, Bool), ()), Bool), Bool), Bool)) \x -> Sqt.do
               z <- Kleisli (tick "last") -< x
               y <- Kleisli right
-              S.give (x, y, (), (\() -> False) :: () -> Bool, z, x)
+              Sqt.give (x, y, (), (\() -> False) :: () -> Bool, z, x)
         case six of
           Writer f -> expect "six" (["last", "right"], (((((True, True), ()), False), False), True)) (f True)
     , testProperty "a suspended tuple runs left to right even when its results are swapped" $
@@ -260,18 +262,18 @@ test =
           Writer f -> expect "order and result" (["left", "right"], (False, True)) (f False)
     , testProperty "an explicit tensor runs before the continuation" $ do
         let program :: Log Bool (Bool, Bool)
-            program = KP.proc @Bit @(Bit :** Bit) \x -> S.do
-              (y, z) <- (Kleisli (tick "left") -< x) S.** (Kleisli right -< ())
+            program = KP.proc @Bit @(Bit :** Bit) \x -> Sqt.do
+              (y, z) <- (Kleisli (tick "left") -< x) Sqt.** (Kleisli right -< ())
               w <- Kleisli (tick "after") -< y
               (z, w)
         case program of
           Writer f -> expect "order and result" (["left", "right", "after"], (True, False)) (f False)
     , testProperty "a value used as an argument survives a bind" $ do
         let program :: Log Bool ((Bool, Bool), (Bool, Bool))
-            program = KP.proc @Bit @((Bit :** Bit) :** F (Bool, Bool)) \x -> S.do
+            program = KP.proc @Bit @((Bit :** Bit) :** F (Bool, Bool)) \x -> Sqt.do
               y <- Kleisli (tick "first") -< x
               r <- Kleisli right
-              z <- S.give (x, r)
+              z <- Sqt.give (x, r)
               w <- Kleisli (tick "second") -< x
               (w, y, z)
         case program of
@@ -279,7 +281,7 @@ test =
     , testProperty "a positive tensor result compiles to a pure arrow" $
         expect "swap" (True, False) (swapBits (False, True))
     , testProperty "an embedded negative result needs no Up shift" $
-        case S.runExpr @(KleisliForget ReadBit) @I @(G (KL Bool)) (\() -> S.operation (KleisliForget readBit)) of
+        case Sqt.runExpr @(KleisliForget ReadBit) @I @(G (KL Bool)) (\() -> Sqt.operation (KleisliForget readBit)) of
           KleisliForget (Reader f) -> expect "read" True (f (True, ()))
     , testProperty "a suspended computation in the context reads the environment" $
         case (resume, resumeProc, applyReader) of
@@ -292,18 +294,18 @@ test =
     , testProperty "a bare arrow binds at the shifted unit of the state model" $ do
         let flipState :: (Bool, ()) -> (Bool, Bool)
             flipState (s, ()) = (not s, s)
-            run = S.runExpr @BitState @I @(Up (Bit :** Bit)) \() -> S.do
+            run = Sqt.runExpr @BitState @I @(Up (Bit :** Bit)) \() -> Sqt.do
               x <- flipState
               y <- flipState
               (x, y)
         expect "observe both states" (False, (False, True)) (unCostar run (False, ()))
     , testProperty "a variable can be forced at successive depths inside a thunk" $
-        expect "flip twice" (False, (False, True)) (storeTwice (S.runClosed flipBit ()) False)
+        expect "flip twice" (False, (False, True)) (storeTwice (Sqt.runClosed flipBit ()) False)
     , testProperty "merging contexts copies the suspended reader" $
         case copyThunk of
           KleisliForget (Reader f) -> expect "copy" (False, False) (f (True, not))
     , testProperty "a Kleisli bind carries the free input across an action" $
-        case S.runExpr @(KleisliForget ReadBit) @Bit keep of
+        case Sqt.runExpr @(KleisliForget ReadBit) @Bit keep of
           KleisliForget (Reader f) -> expect "pair" (False, True) (f (True, False))
     , testProperty "a Kleisli tensor can be matched before returning" $
         case exchange of

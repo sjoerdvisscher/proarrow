@@ -1,6 +1,6 @@
 # Direct-style terms and CBPV
 
-[Direct.hs](Direct.hs) exercises both duploid cuts with the ordinary SMC
+[Direct.hs](Direct.hs) exercises both duploid cuts with the ordinary Sequent
 binder. Positive cuts bind computations. Negative cuts bind suspended
 computations. Both use the same `Expr` type.
 
@@ -55,11 +55,11 @@ keeps positive formulas and applies `Dn` to negative ones. The output
 translation applies `Up` to positive formulas and keeps negative ones.
 
 The output in either case is a negative CBPV formula. For a direct
-positive result `a` use `Monadic d g a`, which is `Expr d g (Up a)`.
-For a direct negative result `b` use `Expr d g b`. Their representations
+positive result `a` use `Monadic sc d g a`, which is `Expr sc d g (Up a)`.
+For a direct negative result `b` use `Expr sc d g b`. Their representations
 can coincide. The syntax of the cut retains the distinction.
 
-[Internal.Sequent](../../../src/Proarrow/Tools/SMC/Internal/Sequent.hs) stores
+[Internal.Sequent](../../../src/Proarrow/Tools/Sequent/Internal/Sequent.hs) stores
 all three kinds of arrows in `Judgement`. Each interface has a
 single polarity. The two polarities select the homs of the
 [collage](../../../src/Proarrow/Category/Instance/Collage.hs) of `p :: Model c v`.
@@ -77,9 +77,9 @@ has one focused input and any number of computation outputs.
 
 ~~~haskell
 type Single a = Focused a '[]
-type Sequent p d g delta = Judgement p d (Open g) (Open delta)
-type Expr   @p d g a     = Judgement p d (Open g) (Single a)
-type Coexpr @p d delta a = Judgement p d (Single a) (Open delta)
+type Sequent p sc d g delta = Judgement p sc d (Open g) (Open delta)
+type Expr   @p sc d g a     = Judgement p sc d (Open g) (Single a)
+type Coexpr @p sc d delta a = Judgement p sc d (Single a) (Open delta)
 ~~~
 
 For an open sequent, annotate an empty input as `'[] :: Context p` and an empty output as `'[] :: CoContext p`.
@@ -94,7 +94,7 @@ has the stack arrow `Kleisli g` as its cotranspose.
 
 ### Ordinary composition in the collage
 
-[Internal.Sequent](../../../src/Proarrow/Tools/SMC/Internal/Sequent.hs)
+[Internal.Sequent](../../../src/Proarrow/Tools/Sequent/Internal/Sequent.hs)
 composes sequents using the four cases of composition in `COLLAGE p`.
 Positive ports map to `L a` and negative ports to `R b`. Values and stacks
 compose in their respective categories. A value before a command
@@ -113,7 +113,7 @@ Both `plug x m |> k` and `plug m k <| x` compose the same three arrows.
 For a value `x`, command `m` and stack `k`, this computes
 `dimap x k m`.
 In [Jermaine](Jermaine.hs), `liftCoexpr` extends the stack and the final
-`<|` applies it to the stream producer. SMC exports `mu`, `<|` and `|>`.
+`<|` applies it to the stream producer. Sequent exports `mu`, `<|` and `|>`.
 Import `plug` from `Internal.Sequent` for composition at a general interface.
 Use `cut k x` to supply a value to a dialogue consumer.
 
@@ -166,7 +166,7 @@ For the first line the producer ends at `L A` and the body expects
 duploid implementation. The identity at a positive atom is
 `corepUniv`, and the one at a negative atom is `repUniv`.
 
-The [SMC bind instances](../../../src/Proarrow/Tools/SMC/Internal/Do.hs) handle both open cuts.
+The [Sequent bind instances](../../../src/Proarrow/Tools/Sequent/Internal/Do.hs) handle both open cuts.
 
 | Cut | Right-hand side passed to `S.>>=` | Mechanism |
 | --- | --- | --- |
@@ -179,7 +179,7 @@ object `Y`, the positive cut starts with `p G (L A)` and
 `p (X ** G) (L (X ** A))`. Now the closed positive cut applies.
 For a negative cut, `index f :: G ~> R B` can be tensored with
 `id @X` directly and used to precompose `p (X ** R B) Y`. In either
-case SMC's `Merge` supplies the two contexts and handles sharing.
+case Sequent's `Merge` supplies the two contexts and handles sharing.
 
 This explains the asymmetry in constraints. Open positive cuts need
 corepresentability and strength for `Induced p`. Negative cuts use
@@ -191,8 +191,8 @@ requires both halves.
 
 ### Binding both sides of a sequent
 
-In `Proarrow.Tools.SMC.Internal.Pattern`, `muTilde` exposes one fresh
-input. It uses the same `Match` and `boundSequent` as ordinary SMC
+In `Proarrow.Tools.Sequent.Internal.Pattern`, `muTilde` exposes one fresh
+input. It uses the same `Match` and `boundSequent` as ordinary Sequent
 abstraction. The pattern supplies pure values to the body, which can
 have any number of positive or negative outputs of one polarity.
 For instance, this swaps two values and matches a unit.
@@ -227,7 +227,7 @@ The body is just the pair of stacks that will receive the purchases.
 
 ~~~haskell
 route = S.runCoexpr @(->) @(Purchase :** Purchase) @((G String :** G String) :** G Cents)
-  \(first, second, till) -> ((first, till), (second, till))
+  \((first, second), till) -> ((first, till), (second, till))
 ~~~
 
 `checkoutCut` checks the same wiring by connecting a producer explicitly.
@@ -296,7 +296,7 @@ We can also recurse directly inside a sequent program.
 foldDo :: forall m. (CommutativeMonoid m) => [m] -> m
 foldDo xs = S.runClosed (go xs) ()
   where
-    go :: [m] -> S.Monadic @(->) d '[] (F m)
+    go :: [m] -> S.Monadic @(->) sc d '[] (F m)
     go [] = mu \_ -> () <| S.operation (S.plain P.id)
     go (y : ys) = mu \k -> S.do
       rest <- S.output (go ys)
@@ -340,17 +340,18 @@ Here is the same three-stage computation with each possible outer cut.
 ~~~haskell
 boundCuts f g h = (observeResult outer, observeResult inner)
   where
+    outer, inner :: Expr sc 0 '[] Query
     outer = mu \done -> S.do
-      k <- S.input (S.liftCoexpr @(Dn Query) (S.plain (Costar h)) done)
+      k <- S.input (S.liftCoexpr @(Dn Query) (Costar h) done)
       x <- S.output (produceBit f)
       ask g x |> k
 
     inner = mu \done -> S.do
       x <- S.output (produceBit f)
-      k <- S.input (S.liftCoexpr @(Dn Query) (S.plain (Costar h)) done)
+      k <- S.input (S.liftCoexpr @(Dn Query) (Costar h) done)
       ask g x |> k
 
-    observeResult :: Expr 0 '[] Query -> [Bool]
+    observeResult :: (forall sc. Expr sc 0 '[] Query) -> [Bool]
     observeResult m = [S.runClosed m () s | s <- bits]
 ~~~
 
@@ -363,7 +364,7 @@ a state. The exhaustive test compares both orders with `outside` and
 `inside` and with the duploid compositions.
 
 A cut connects the focused output of the first judgement to the focused input of the second.
-The depth in `Sequent p depth gamma delta` supplies the fresh id.
+The depth in `Sequent p sc depth gamma delta` supplies the fresh id.
 Each variable or covariable advances the depth by one. Input patterns
 count from the left and output patterns from the right. A unit pattern uses no ids. In the example above, `mu` binds
 `done` at depth 0. The first cut is at depth 1 and the second at depth 2.
@@ -378,7 +379,7 @@ inputs = mu \done -> S.do
   S.give x |> done
 ~~~
 
-As in SMC patterns, `BindVar` looks only at the newest entry on that
+As in Sequent patterns, `BindVar` looks only at the newest entry on that
 side. It removes the entry if present. An unused input requires a
 comonoid to discard the value, and an unused output requires a monoid
 to supply its unit. The cut still runs. Sharing goes through the usual
@@ -452,7 +453,7 @@ carry residual ports while preserving those choices.
 
 The following construction is available separately in the category
 library. It assumes both endpoints of `p` have the form `KLEISLI q`.
-SMC no longer imposes this restriction.
+Sequent no longer imposes this restriction.
 An ordinary category `k` enters as `KLEISLI (Id :: CAT k)`. Its arrows
 are `Kleisli (Id f)` for `f :: a ~> b` in `k`. Each model below stores
 one command directly.
@@ -524,7 +525,7 @@ structural cut laws alone imply all the strength laws.
 
 ### Wiring a sequent
 
-The [sequent cuts](../../../src/Proarrow/Tools/SMC/Internal/Sequent.hs)
+The [sequent cuts](../../../src/Proarrow/Tools/Sequent/Internal/Sequent.hs)
 use `connect` to combine input contexts and output contexts. Structural
 maps act directly on `p` through `dimap`. In particular a command with two
 open interfaces stores `p (Env g) (Env delta)`. Values and stacks compose
@@ -588,7 +589,7 @@ Two examples use only identity and external naturality.
   the original `r`, and naturality for constant inputs forces the
   composite to return that supplied bit.
 
-The one-sided SMC bind above avoids this interchange requirement.
+The one-sided Sequent bind above avoids this interchange requirement.
 Its captured variables are carried by strength, with no arbitrary
 Kleisli map on a residual output.
 
@@ -722,12 +723,12 @@ incoming state and returns its own state. The [direct tests](Direct.hs)
 check that the ordinary profunctor tensor gives this same pair.
 A positive cut at the unit would need to supply a state.
 
-SMC pairs the commands with `premon` and precomposes with the input wiring. The collage tells
+Sequent pairs the commands with `premon` and precomposes with the input wiring. The collage tells
 us which hom or profunctor to use. It gives no guarantee that a map
 inside a Kleisli category commutes with an independent command. The
 actions above still restrict the maps that cross a command.
 
-### Binding one output in SMC
+### Binding one output in Sequent
 
 The `withOutput` example binds the last port of a producer. Its first
 output bypasses the body, while the body captures an input from outside.
@@ -756,7 +757,7 @@ withOutput = P.dimap swap swap
   (orderedCut @W @Bool @Bool @Bool (P.rmap swap producePair) (P.lmap swap compareBits))
 ~~~
 
-In SMC an open cut would need to carry a separate output in the
+In Sequent an open cut would need to carry a separate output in the
 computation category. A noncommutative Writer has no lawful monoidal
 tensor for this wiring. Binding the returned pair keeps `kept` in the
 value context instead. Both versions log `produce` before `compare`.
@@ -787,7 +788,7 @@ A direct context containing `x : a` positive and `k : b` negative can use
 the existing positive context with entries `x : a` and `k : Dn b`.
 Its environment is `V a ** R (C b)` in binding order. A negative variable
 is available as a suspension. Its identity as a negative term is recovered
-by forcing that variable, since `tabulate id = repUniv`. The SMC
+by forcing that variable, since `tabulate id = repUniv`. The Sequent
 variable itself has formula `Dn b`. This encoding makes no distinction
 between a named negative input and an explicitly supplied thunk after
 that translation.
@@ -814,12 +815,12 @@ can belong to either slot. The two separate results differ, but both
 combined results are `(["tick"], (True, True))`. The combination has
 lost which component logged the entry.
 
-Both the positive duploid tensor and the negative SMC tensor for
+Both the positive duploid tensor and the negative Sequent tensor for
 `KleisliForget (Writer [String])` sequence the left computation first
 and produce `["left", "right"]`. Writer's profunctor tensor appends
 the logs in the same order as sequencing via strength.
 
-Bound variables form ordinary SMC tuples. Combining two effectful
+Bound variables form ordinary Sequent tuples. Combining two effectful
 expressions needs a choice of evaluation order or evidence that the order
 is irrelevant. The [Freyd structure in §4](https://arxiv.org/pdf/2502.13033#page=15)
 explains why strength supplies action on one side at a time and why
@@ -940,7 +941,7 @@ which are computation morphisms and therefore give linear consumers.
 Compare one with a consumer that captures a value and chooses how to
 resume its input. Check against the current `mu` and `<|` implementation
 before deciding whether explicit stack variables would improve the
-example. This tests the missing direction without requiring all of SMC
+example. This tests the missing direction without requiring all of Sequent
 to assume a dialogue structure.
 
 Run the executable comparisons from the repository root with

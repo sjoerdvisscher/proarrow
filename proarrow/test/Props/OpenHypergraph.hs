@@ -87,7 +87,7 @@ import Proarrow.Testing.Laws
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
 import Proarrow.Tools.Diagrams.Svg qualified as Svg
 import Proarrow.Tools.Einsum (einsum)
-import Proarrow.Tools.SMC.Examples (hadamardT, matMulT, traceIdxT)
+import Proarrow.Tools.Sequent.Examples (hadamardT, matMulT, traceIdxT)
 import Props.Einsum (name)
 import Props.Mat ()
 import Props.OpenHypergraph.Generated qualified as Generated

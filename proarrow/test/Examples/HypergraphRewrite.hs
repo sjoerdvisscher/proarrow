@@ -113,8 +113,8 @@ import Proarrow.Tools.Laws
   , withSides
   , (===)
   )
-import Proarrow.Tools.SMC qualified as SMC
-import Proarrow.Tools.SMC.Examples (snakeDualT)
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Examples (snakeDualT)
 
 -- A discrete base, restricted to the objects with runtime type evidence.
 type data TYPES = TY Type
@@ -380,10 +380,10 @@ cccSwap =
   CCC.toCCC @(CCC.F PairWire) @(CCC.F CharWire CCC.:** CCC.F IntWire)
     (\p -> (CCC.liftF snd p, CCC.liftF fst p))
 
-smcSwap :: (IntWire ** CharWire) ~> (CharWire ** IntWire)
-smcSwap =
-  SMC.toSMC @(SMC.F IntWire SMC.:** SMC.F CharWire) @(SMC.F CharWire SMC.:** SMC.F IntWire)
-    (\ds -> SMC.lam (\(a, b) -> (b, a)) SMC.! ds)
+sqtSwap :: (IntWire ** CharWire) ~> (CharWire ** IntWire)
+sqtSwap =
+  Sqt.runSqt @(Sqt.F IntWire Sqt.:** Sqt.F CharWire) @(Sqt.F CharWire Sqt.:** Sqt.F IntWire)
+    (\ds -> Sqt.lam (\(a, b) -> (b, a)) Sqt.! ds)
 
 fromInt :: IntWire ~> BoolWire
 fromInt = namedArrow "fromInt"
@@ -519,9 +519,9 @@ test =
               any (isomorphic (graph crossedRhs) . snd) (rewritesCompiled compiledLearned (graph crossed))
             compiled <- either testFailed pure (compileReducingRules (zip [0 :: Int ..] (learned ++ rules)))
             checkNormalisation compiled cccSwap (snd &&& fst)
-        , testProperty "SMC applied swap reduces with decreasing box count" $ do
+        , testProperty "Sequent applied swap reduces with decreasing box count" $ do
             compiled <- either testFailed pure (closedRuleSet >>= compileReducingRules)
-            checkNormalisation compiled smcSwap (swap @Syntax @IntWire @CharWire)
+            checkNormalisation compiled sqtSwap (swap @Syntax @IntWire @CharWire)
         , testProperty "beta and eta simplify with products and terminal objects" $ do
             compiled <- either testFailed pure compiledClosedRules
             checkNormalisation compiled closedExpression closedNormalForm
@@ -606,7 +606,7 @@ test =
                 expect "identity prefix enables no rewrite" 0 (length (rewrites learned identityCase))
               _ -> testFailed "expected an unorientable curry naturality fork"
         ]
-    , testProperty "compact-closed laws remove zigzags in free and SMC expressions" $ do
+    , testProperty "compact-closed laws remove zigzags in free and Sequent expressions" $ do
         compact <- either testFailed pure (freeLawRules @CompactClosedStructures @Structures)
         coherence <- either testFailed pure coherenceRules
         compiled <- either testFailed pure (compileRules (compact ++ coherence))

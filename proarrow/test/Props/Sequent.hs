@@ -4,8 +4,8 @@
 {-# LANGUAGE RecursiveDo #-}
 {-# OPTIONS_GHC -O0 #-}
 
--- | Binding, effects and index notation in "Proarrow.Tools.SMC".
-module Props.SMC (test) where
+-- | Binding, effects and index notation in "Proarrow.Tools.Sequent".
+module Props.Sequent (test) where
 
 import Control.Arrow qualified as A
 import Control.Monad.Fix (MonadFix)
@@ -15,7 +15,7 @@ import Data.Kind (Type)
 import Data.Type.Nat (Nat (..), Nat2, Nat3)
 import Data.Vec.Lazy (Vec (..))
 import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..))
-import Props.SMC.Dual qualified as Dual
+import Props.Sequent.Dual qualified as Dual
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, mappend, mempty, (**), (.))
@@ -42,14 +42,14 @@ import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Kleisli qualified as KP
-import Proarrow.Tools.SMC
+import Proarrow.Tools.Sequent
   ( Dn
   , SYN (..)
   , delta
   , ifThenElse
+  , runSqt
+  , runSqt1
   , sumOver
-  , toSMC
-  , toSMC1
   , (*^)
   , (-$)
   , (-<)
@@ -57,9 +57,9 @@ import Proarrow.Tools.SMC
   , type F
   , type G
   )
-import Proarrow.Tools.SMC qualified as SMC
-import Proarrow.Tools.SMC.Examples (hadamardT, matMulT, traceIdxT)
-import Proarrow.Tools.SMC.Internal.Sequent (Judgement (..))
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Examples (hadamardT, matMulT, traceIdxT)
+import Proarrow.Tools.Sequent.Internal.Sequent (Judgement (..))
 import Props.FinRel ()
 import Props.Mat ()
 
@@ -72,20 +72,20 @@ type M3 = M Nat3 :: MatK Int
 
 -- | The transpose in index notation: the entry at @j@ and @i@ is the entry of @f@ at @i@ and @j@.
 transposeT :: Mat M2 M3 -> Mat M3 M2
-transposeT f = SMC.toSMC1 \j -> sumOver @(F M2) \i -> delta (SMC.liftExpr f i) j *^ i
+transposeT f = Sqt.runSqt1 \j -> sumOver @(F M2) \i -> delta (Sqt.liftExpr f i) j *^ i
 
 -- Constants need no copying structure, even when used more than once.
 constantPairT :: forall {k} (b :: k). (Monoidal k, Ob b) => (Unit ~> b) -> Unit ~> b ** b
-constantPairT c = toSMC @I @(F b :** F b) \() -> (c, c)
+constantPairT c = runSqt @I @(F b :** F b) \() -> Sqt.assemble @_ @Sqt.P (c, c)
 
 constantResultT :: forall {k} (b :: k). (Monoidal k, Ob b) => (Unit ~> b) -> Unit ~> b
-constantResultT c = toSMC @I @(F b) \() -> c
+constantResultT c = runSqt @I @(F b) \() -> Sqt.assemble @_ @Sqt.P c
 
 -- The target promonad can remain abstract when lifting a base-category constant.
 pureConstantT
-  :: forall {k} (p :: CAT k) (b :: k) d
-   . (Promonad p) => (Unit ~> b) -> KP.TermP p d '[] (F b)
-pureConstantT = SMC.give
+  :: forall {sc} {k} (p :: CAT k) (b :: k) d
+   . (Promonad p) => (Unit ~> b) -> KP.TermP p sc d '[] (F b)
+pureConstantT = Sqt.give
 
 -- Reuse both the input and a bound value across later binds, then mix all their depths.
 reuseAcrossBindsT
@@ -94,21 +94,21 @@ reuseAcrossBindsT
   -> arr Int Int
   -> arr (Int, Int) Int
   -> arr Int ((Int, Int), (Int, Int))
-reuseAcrossBindsT first second combine = unArr $ KP.proc @(F Int) @(F ((Int, Int), (Int, Int))) \n -> SMC.do
+reuseAcrossBindsT first second combine = unArr $ KP.proc @(F Int) @(F ((Int, Int), (Int, Int))) \n -> Sqt.do
   x <- Kleisli (Arr first) -< n
   y <- Kleisli (Arr second) -< x
   z <- Kleisli (Arr combine) -< (x, n)
   ((n, x), (y, z))
 
 injectLeftT :: (A.Arrow arr) => arr Int Int -> arr Int (Either Int Bool)
-injectLeftT f = unArr $ KP.proc @(F Int) @(F Int :|| F Bool) \x -> SMC.do
+injectLeftT f = unArr $ KP.proc @(F Int) @(F Int :|| F Bool) \x -> Sqt.do
   y <- Kleisli (Arr f) -< x
-  SMC.inl @_ @(F Bool) y
+  Sqt.inl @_ @(F Bool) y
 
 injectRightT :: (A.Arrow arr) => arr Bool Bool -> arr Bool (Either Int Bool)
-injectRightT f = unArr $ KP.proc @(F Bool) @(F Int :|| F Bool) \x -> SMC.do
+injectRightT f = unArr $ KP.proc @(F Bool) @(F Int :|| F Bool) \x -> Sqt.do
   y <- Kleisli (Arr f) -< x
-  SMC.inr @(F Int) y
+  Sqt.inr @(F Int) y
 
 -- The signature checks that feedback needs ArrowLoop without ArrowApply or ArrowChoice.
 arrowLoopT
@@ -117,9 +117,9 @@ arrowLoopT
   -> arr (Int, [Int]) (Int, [Int])
   -> arr Int Int
   -> arr Int Int
-arrowLoopT before body after = unArr $ KP.proc @(F Int) @(F Int) \n -> SMC.do
+arrowLoopT before body after = unArr $ KP.proc @(F Int) @(F Int) \n -> Sqt.do
   x <- Kleisli (Arr before) -< n
-  y <- SMC.loop @(F [Int]) @(F Int) \u -> Kleisli (Arr body) -< (x, u)
+  y <- Sqt.loop @(F [Int]) @(F Int) \u -> Kleisli (Arr body) -< (x, u)
   Kleisli (Arr after) -< y
 
 arrowRecT
@@ -128,23 +128,23 @@ arrowRecT
   -> arr (Int, [Int]) (Int, [Int])
   -> arr Int Int
   -> arr Int Int
-arrowRecT before body after = unArr $ KP.proc @(F Int) @(F Int) \n -> SMC.do
+arrowRecT before body after = unArr $ KP.proc @(F Int) @(F Int) \n -> Sqt.do
   x <- Kleisli (Arr before) -< n
   rec (y, u) <- Kleisli (Arr body) -< (x, u)
   Kleisli (Arr after) -< y
 
 arrowRecCopyT :: (A.ArrowLoop arr) => arr (Int, [Int]) ([Int], [Int]) -> arr Int ([Int], [Int])
-arrowRecCopyT body = unArr $ KP.proc @(F Int) @(F ([Int], [Int])) \n -> SMC.do
+arrowRecCopyT body = unArr $ KP.proc @(F Int) @(F ([Int], [Int])) \n -> Sqt.do
   rec (ys, u) <- Kleisli (Arr body) -< (n, u)
   B.second (take 3) -$ (ys, u)
 
 arrowRecDropT :: (A.ArrowLoop arr) => arr (Int, [Int]) (Int, [Int]) -> arr Int [Int]
-arrowRecDropT body = unArr $ KP.proc @(F Int) @(F [Int]) \n -> SMC.do
+arrowRecDropT body = unArr $ KP.proc @(F Int) @(F [Int]) \n -> Sqt.do
   rec (_ignored, u) <- Kleisli (Arr body) -< (n, u)
   take 3 -$ u
 
 arrowRecDiscardT :: (A.ArrowLoop arr) => arr Int Int -> arr Int () -> arr Int ()
-arrowRecDiscardT body after = unArr $ KP.proc @(F Int) @(F ()) \n -> SMC.do
+arrowRecDiscardT body after = unArr $ KP.proc @(F Int) @(F ()) \n -> Sqt.do
   rec _ignored <- Kleisli (Arr body) -< n
   Kleisli (Arr after) -< n
 
@@ -158,9 +158,9 @@ starLoopT
 starLoopT before body after =
   unPrelude
     . unStar
-      ( KP.proc @(F Int) @(F Int) \n -> SMC.do
+      ( KP.proc @(F Int) @(F Int) \n -> Sqt.do
           x <- Kleisli (Star (Prelude . before)) -< n
-          y <- SMC.loop @(F [Int]) @(F Int) \u -> Kleisli (Star (Prelude . body)) -< (x, u)
+          y <- Sqt.loop @(F [Int]) @(F Int) \u -> Kleisli (Star (Prelude . body)) -< (x, u)
           Kleisli (Star (Prelude . after)) -< y
       )
 
@@ -174,7 +174,7 @@ starRecT
 starRecT before body after =
   unPrelude
     . unStar
-      ( KP.proc @(F Int) @(F Int) \n -> SMC.do
+      ( KP.proc @(F Int) @(F Int) \n -> Sqt.do
           x <- Kleisli (Star (Prelude . before)) -< n
           rec (y, u) <- Kleisli (Star (Prelude . body)) -< (x, u)
           Kleisli (Star (Prelude . after)) -< y
@@ -184,31 +184,39 @@ type NumV = F (C Int :: CPS Int)
 
 type Logged = (HaskValue [String] :*: Cps) :: CAT (CPS Int)
 
-runLogged :: (SMC.Env g ~ C a) => SMC.Expr @Logged d g (G (C (() -> Int))) -> a -> ([String], Int)
+runLogged :: (Sqt.Env g ~ C a) => Sqt.Expr @Logged sc d g (G (C (() -> Int))) -> a -> ([String], Int)
 runLogged (Sequent m) x = case m of HaskValue events :*: f -> (events, unCps f x ())
 
-closed :: p Unit b -> KP.TermP p d '[] (F b)
-closed f = SMC.operation (KleisliForget f)
+closed :: p Unit b -> KP.TermP p sc d '[] (F b)
+closed f = Sqt.operation (KleisliForget f)
 
 -- `\_ -> ()` binds a summed index that is not used, which is what is tested.
 {- HLINT ignore test "Use const" -}
 test :: TestTree
 test =
   testGroup
-    "SMC"
+    "Sequent"
     [ Dual.test
-    , testProperty "ordinary SMC interprets both shifts by identity" $ do
-        let suspend = toSMC @(F Int) @(SMC.Thunk (F Int)) \x -> SMC.thunk (SMC.give x)
-            resume = toSMC @(SMC.Thunk (F Int)) @(SMC.Thunk (F Int)) \m -> SMC.thunk SMC.do
-              x <- SMC.force m
-              SMC.give ((+ 1) -$ x)
+    , testProperty "nested runners allocate independent ports at the same depths" $ do
+        let program = runSqt @(F Bool) @(F Bool :** F Bool) \x -> Sqt.do
+              y <- not -$ x
+              let inner = runSqt1 @Bool @Bool \z -> Sqt.do
+                    w <- not -$ z
+                    Sqt.recast @(F Bool) @(F Bool) w
+              (y, inner -$ y)
+        expect "inner input comes from the explicit application" (True, False) (program False)
+    , testProperty "ordinary Sequent interprets both shifts by identity" $ do
+        let suspend = runSqt @(F Int) @(Sqt.Thunk (F Int)) \x -> Sqt.thunk (Sqt.give x)
+            resume = runSqt @(Sqt.Thunk (F Int)) @(Sqt.Thunk (F Int)) \m -> Sqt.thunk Sqt.do
+              x <- Sqt.force m
+              Sqt.give ((+ 1) -$ x)
         expect "suspend" 42 (suspend 42)
         expect "resume" 43 (resume 42)
     , testProperty "explicit unit binds run in written order" $ do
-        let run = SMC.toPole @(SMC.Thunk I :** SMC.Thunk I :** Dn I) @(Dn (I :: SMC.DialogueForm (CPS Int) SMC.N)) \(m, n, k) -> SMC.thunk SMC.do
-              () <- SMC.force m
-              () <- SMC.force n
-              SMC.force k
+        let run = Sqt.toPole @(Sqt.Thunk I :** Sqt.Thunk I :** Dn I) @(Dn (I :: Sqt.DialogueForm (CPS Int) Sqt.N)) \((m, n), k) -> Sqt.thunk Sqt.do
+              () <- Sqt.force m
+              () <- Sqt.force n
+              Sqt.force k
             first k = k () + 1
             second k = k () * 2
         expect "first wraps second" 7 (unCps run ((first, second), const 3) ())
@@ -216,10 +224,10 @@ test =
     , testProperty "computation abstraction preserves a captured value and a negative output" $ do
         let p :: Pole @(CPS Int) (C (Int, (Int, Int))) (OP (C Int))
             p = Pole (Cps (\((x, (y, z)), k) () -> x - y + z * k))
-            fun = SMC.runExpr @Pole @NumV @(SMC.Consumer (NumV :** NumV) :** SMC.Consumer NumV) \x ->
-              SMC.lamC @(NumV :** NumV) \(y, z) -> SMC.liftExpr @(SMC.Consumer NumV) p (x, (y, z))
-            app = SMC.runExpr @Pole @(NumV :** (NumV :** NumV)) @(SMC.Consumer NumV) \(x, (y, z)) ->
-              SMC.applyC (SMC.liftExpr @(SMC.Consumer (NumV :** NumV) :** SMC.Consumer NumV) fun x) (y, z)
+            fun = Sqt.runExpr @Pole @NumV @(Sqt.Consumer (NumV :** NumV) :** Sqt.Consumer NumV) \x ->
+              Sqt.lamC @(NumV :** NumV) \(y, z) -> Sqt.liftExpr @(Sqt.Consumer NumV) p (x, (y, z))
+            app = Sqt.runExpr @Pole @(NumV :** (NumV :** NumV)) @(Sqt.Consumer NumV) \(x, (y, z)) ->
+              Sqt.applyC (Sqt.liftExpr @(Sqt.Consumer (NumV :** NumV) :** Sqt.Consumer NumV) fun x) (y, z)
         input@(x, yz) <- genNamed @(Int, (Int, Int)) "input"
         k <- genNamed @Int "output"
         let expected = unCps (index p) input k
@@ -227,11 +235,11 @@ test =
         expect "supply the pair" expected (unCps (index app) input k)
     , testProperty "giving a value is the universal element of the pole" $ do
         let wire :: Pole @(CPS Int) (C Int) (OP (C (Int -> Int)))
-            wire = SMC.runExpr @Pole @(F (C Int)) SMC.give
-            applied = SMC.runExpr @Pole @NumV \x -> SMC.liftExpr @(Up NumV) wire x
-            viaTerm = SMC.toPole @(F (C Int :: CPS Int)) @(SMC.Thunk (F (C Int))) \n -> SMC.thunk (SMC.give n)
+            wire = Sqt.runExpr @Pole @(F (C Int)) Sqt.give
+            applied = Sqt.runExpr @Pole @NumV \x -> Sqt.liftExpr @(Up NumV) wire x
+            viaTerm = Sqt.toPole @(F (C Int :: CPS Int)) @(Sqt.Thunk (F (C Int))) \n -> Sqt.thunk (Sqt.give n)
             viaProc :: Reader (OP (C Bool :: CPS Int)) (C Int) (C ((Int -> Int) -> Int))
-            viaProc = KP.proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> SMC.liftExpr @(F _) viaTerm n
+            viaProc = KP.proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> Sqt.liftExpr @(F _) viaTerm n
         x <- genNamed @Int "input"
         expect "dialogue wire" (unCps (index wire) x (+ 1)) (unCps viaTerm x (+ 1))
         case viaProc of
@@ -243,71 +251,71 @@ test =
         let bump :: Reader (OP (C Bool :: CPS Int)) (C Int) (C Int)
             bump = Reader (Cps (\(flag, n) -> bool n (n + 1) flag))
             mixed :: Reader (OP (C Bool :: CPS Int)) (C Int) (C ((Int -> Int) -> Int))
-            mixed = KP.proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> SMC.do
+            mixed = KP.proc @(F (C Int)) @(F (C ((Int -> Int) -> Int))) \n -> Sqt.do
               m <- Kleisli bump -< n
-              SMC.liftExpr @(F (C ((Int -> Int) -> Int))) (doubleNegInv @_ @(C Int)) m
+              Sqt.liftExpr @(F (C ((Int -> Int) -> Int))) (doubleNegInv @_ @(C Int)) m
         x <- genNamed @Int "input"
         case mixed of
           Reader f -> do
             expect "unchanged" (2 * x) (unCps f (False, x) (* 2))
             expect "incremented" (2 * (x + 1)) (unCps f (True, x) (* 2))
     , testProperty "tensoring the consumer first preserves the log order" $ do
-        let t :: SMC.Expr @Logged 2 '[ '(0, F (C Int))] (G (C Int))
+        let t :: Sqt.Expr @Logged () 2 '[ '(0, F (C Int))] (G (C Int))
             t = Sequent (HaskValue ["term"] :*: Cps (+ 1))
-            k :: SMC.Expr @Logged 2 '[ '(1, F (C Int))] (G (C (Int -> Int)))
+            k :: Sqt.Expr @Logged () 2 '[ '(1, F (C Int))] (G (C (Int -> Int)))
             k = Sequent (HaskValue ["coterm"] :*: Cps (\y x -> x - y))
         x <- genNamed @Int "x"
         y <- genNamed @Int "y"
         expect
           "consumer first"
           (["coterm", "term"], x + 1 - y)
-          (runLogged (SMC.liftExpr @(G _) (dualityCounitSA @(C Int)) (k SMC.** t)) (x, y))
+          (runLogged (Sqt.liftExpr @(G _) (dualityCounitSA @(C Int)) (k Sqt.** t)) (x, y))
     , testProperty "a suspended computation cuts against its continuation" $ do
-        let t :: SMC.Expr @Logged 1 '[ '(0, F (C Int))] (G (C ((Int -> Int) -> Int)))
+        let t :: Sqt.Expr @Logged () 1 '[ '(0, F (C Int))] (G (C ((Int -> Int) -> Int)))
             t = Sequent (HaskValue ["computation"] :*: Cps (\x reply -> reply (x + 1)))
-            k :: SMC.Expr @Logged 1 '[] (G (C (Int -> Int)))
+            k :: Sqt.Expr @Logged () 1 '[] (G (C (Int -> Int)))
             k = Sequent (HaskValue ["continuation"] :*: Cps (\() n -> 2 * n))
         x <- genNamed @Int "x"
-        let stored :: SMC.Expr @Pole 1 (SMC.Local 0 (F (C Int :: CPS Int))) (SMC.Thunk (F (C Int)))
+        let stored :: Sqt.Expr @Pole () 1 (Sqt.Local 0 (F (C Int :: CPS Int))) (Sqt.Thunk (F (C Int)))
             stored = Sequent (Cps (\n k1 -> k1 (n + 1)))
-            reply :: SMC.Expr @Pole 1 '[] (SMC.Covalue (Up (F (C Int :: CPS Int))))
+            reply :: Sqt.Expr @Pole () 1 '[] (Sqt.Covalue (Up (F (C Int :: CPS Int))))
             reply = Sequent (Cps (\() n -> 2 * n))
-            command :: SMC.Expr @Pole 1 (SMC.Local 0 (F (C Int :: CPS Int))) (I :: SMC.DialogueForm (CPS Int) SMC.N)
-            command = SMC.cutN (SMC.force stored) reply
+            command :: Sqt.Expr @Pole () 1 (Sqt.Local 0 (F (C Int :: CPS Int))) (I :: Sqt.DialogueForm (CPS Int) Sqt.N)
+            command = Sqt.cutN (Sqt.force stored) reply
         case command of
           Sequent f -> expect "stored wire" (2 * (x + 1)) (unCps (index f) x ())
         expect
           "apply"
           (["computation", "continuation"], 2 * (x + 1))
-          (runLogged (SMC.liftExpr @(G _) (dualityCounitSA @(C (Int -> Int))) (t SMC.** k)) x)
+          (runLogged (Sqt.liftExpr @(G _) (dualityCounitSA @(C (Int -> Int))) (t Sqt.** k)) x)
     , testProperty "expressions and coexpressions compose the same three arrows" $ do
-        let forward = SMC.runExpr @(->) @(F Int) @(G Int) \x ->
-              SMC.liftExpr @(G Int) (subtract 3) $
-                SMC.liftExpr @(G Int) (* 2) $
-                  SMC.liftExpr @(F Int) (+ 1) x
-            backward = SMC.runCoexpr @(->) @(F Int) @(G Int) \k ->
-              SMC.liftCoexpr @(F Int) (+ 1) $
-                SMC.liftCoexpr @(F Int) (* 2) $
-                  SMC.liftCoexpr @(G Int) (subtract 3) k
+        let forward = Sqt.runExpr @(->) @(F Int) @(G Int) \x ->
+              Sqt.liftExpr @(G Int) (subtract 3) $
+                Sqt.liftExpr @(G Int) (* 2) $
+                  Sqt.liftExpr @(F Int) (+ 1) x
+            backward = Sqt.runCoexpr @(->) @(F Int) @(G Int) \k ->
+              Sqt.liftCoexpr @(F Int) (+ 1) $
+                Sqt.liftCoexpr @(F Int) (* 2) $
+                  Sqt.liftCoexpr @(G Int) (subtract 3) k
         x <- genNamed @Int "x"
         expect "forward" ((x + 1) * 2 - 3) (forward x)
         expect "backward" (forward x) (backward x)
     , testProperty "polarised patterns exchange values and handle unit boundaries" $ do
         let exchange :: (Int, Bool) -> (Bool, Int)
-            exchange = SMC.runExpr @(->) @(F Int :** F Bool) \(n, b) -> (b, n)
+            exchange = Sqt.runExpr @(->) @(F Int :** F Bool) \(n, b) -> (b, n)
             source :: () -> Int
-            source = SMC.runExpr @(->) @I \() -> SMC.liftExpr @(F Int) (const 42) ()
+            source = Sqt.runExpr @(->) @I \() -> Sqt.liftExpr @(F Int) (const 42) ()
             sink :: Int -> ()
-            sink = SMC.runExpr @(->) @(F Int) \_ -> ()
+            sink = Sqt.runExpr @(->) @(F Int) \_ -> ()
         expect "exchange" (True, 7) (exchange (7, True))
         expect "unit input" 42 (source ())
         expect "unit output" () (sink 7)
     , testProperty "polarised patterns support nesting and structural weakening" $ do
         let nested :: ((Int, Char), Bool) -> (Bool, (Char, Int))
-            nested = SMC.runExpr @(->) @((F Int :** F Char) :** F Bool) \((n, c), b) ->
+            nested = Sqt.runExpr @(->) @((F Int :** F Char) :** F Bool) \((n, c), b) ->
               (b, (c, n))
             weaken :: (Int, Bool) -> Int
-            weaken = SMC.runExpr @(->) @(F Int :** F Bool) P.fst
+            weaken = Sqt.runExpr @(->) @(F Int :** F Bool) P.fst
         expect "nested" (True, ('x', 7)) (nested ((7, 'x'), True))
         expect "discard input" 7 (weaken (7, True))
     , testProperty "reuse across binds preserves variable identities and runs each effect once" $ do
@@ -319,11 +327,11 @@ test =
             run = A.runKleisli (reuseAcrossBindsT first second combine)
         expect "values and effects" (["first", "second", "combine"], ((n, n + 1), (2 * (n + 1), 1))) (run n)
     , testProperty "inputs and bound wires stay pure in an effectful proc" $ do
-        let step :: (Profunctor p) => SMC.Expr @(p :: SMC.Model c Type) d g (F Int) -> SMC.Expr @p d g (F Int)
-            step x = (+ 1) SMC.-$ x
+        let step :: (Profunctor p) => Sqt.Expr @(p :: Sqt.Model c Type) sc d g (F Int) -> Sqt.Expr @p sc d g (F Int)
+            step x = (+ 1) Sqt.-$ x
             action = Arr (A.Kleisli (\x -> (["run"], (x, x + 10))))
             run :: Int -> ([String], (Int, Int))
-            run = A.runKleisli $ unArr $ KP.proc @(F Int) @(F (Int, Int)) \input -> SMC.do
+            run = A.runKleisli $ unArr $ KP.proc @(F Int) @(F (Int, Int)) \input -> Sqt.do
               (x, y) <- Kleisli action -< step input
               z <- step x
               Kleisli (Arr (A.Kleisli (["finish"],))) -< (step z, step y)
@@ -332,39 +340,39 @@ test =
         let c = Arr (A.Kleisli (\() -> (["constant"], 7 :: Int)))
             lastConstant = Arr (A.Kleisli (\() -> (["last"], 9 :: Int)))
             independent :: () -> ([String], (Int, Int))
-            independent = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> (Kleisli c -< ()) SMC.** (Kleisli c -< ())
+            independent = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> (Kleisli c -< ()) Sqt.** (Kleisli c -< ())
             ordered :: Int -> ([String], ((Int, Int), Int))
-            ordered = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), Int)) \x -> SMC.do
+            ordered = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), Int)) \x -> Sqt.do
               y <- Kleisli c
               z <- Kleisli lastConstant
-              SMC.give ((y, x), z)
+              Sqt.give ((y, x), z)
             tupleBody :: Int -> ([String], (((Int, (Int, Int)), ()), Int))
             tupleBody = A.runKleisli $
               unArr $
-                KP.proc @(F Int) @(((F Int :** (F Int :** F Int)) :** I) :** F Int) \input -> SMC.do
+                KP.proc @(F Int) @(((F Int :** (F Int :** F Int)) :** I) :** F Int) \input -> Sqt.do
                   next <- (+ 1) -$ input
                   y <- Kleisli c
                   z <- Kleisli lastConstant
                   ((y, (input, next)), (), z)
             tensor :: () -> ([String], (Int, Int))
-            tensor = A.runKleisli $ unArr $ KP.proc @I @(F Int :** F Int) \() -> SMC.do
+            tensor = A.runKleisli $ unArr $ KP.proc @I @(F Int :** F Int) \() -> Sqt.do
               x <- Kleisli c
               y <- Kleisli c
-              x SMC.** y
+              x Sqt.** y
             bindTensor :: Int -> ([String], ((Int, Int), Int))
-            bindTensor = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), Int)) \input -> SMC.do
-              (x, y) <- closed c SMC.** closed lastConstant
+            bindTensor = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), Int)) \input -> Sqt.do
+              (x, y) <- closed c Sqt.** closed lastConstant
               ((y, input), x)
             recursive :: () -> ([String], (Int, Int))
-            recursive = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> SMC.do
+            recursive = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> Sqt.do
               rec x <- Kleisli c
-              SMC.give (x, x)
+              Sqt.give (x, x)
             shared :: () -> ([String], (Int, Int))
-            shared = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> SMC.do
+            shared = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> Sqt.do
               x <- Kleisli c
-              SMC.give (x, x)
+              Sqt.give (x, x)
             final :: () -> ([String], Int)
-            final = A.runKleisli $ unArr $ KP.proc @I @(F Int) \() -> SMC.do
+            final = A.runKleisli $ unArr $ KP.proc @I @(F Int) \() -> Sqt.do
               Kleisli c
               Kleisli lastConstant -< ()
         expect "independent occurrences" (["constant", "constant"], (7, 7)) (independent ())
@@ -383,7 +391,7 @@ test =
             pureConstant () = 7
             effect = Arr (A.Kleisli (\() -> (["effect"], 9 :: Int)))
             before = Arr (A.Kleisli (\n -> (["before"], n + 1 :: Int)))
-            wire = SMC.toSMC @I @(F Int) (\() -> pureConstant -$ ())
+            wire = Sqt.runSqt @I @(F Int) (\() -> pureConstant -$ ())
             pureBody :: () -> ([String], Int)
             pureBody = A.runKleisli $ unArr $ KP.proc @I @(F Int) \() -> pureConstant
             abstractBody :: () -> ([String], Int)
@@ -391,18 +399,18 @@ test =
             starBody :: () -> ([String], Int)
             starBody = unPrelude . unStar (KP.proc @I @(F Int) (\() -> pureConstant))
             mixed :: Int -> ([String], ((Int, Int), (Int, Int)))
-            mixed = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), (Int, Int))) \input -> SMC.do
+            mixed = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), (Int, Int))) \input -> Sqt.do
               x <- Kleisli before -< input
-              y <- SMC.assemble @_ @SMC.P pureConstant
+              y <- Sqt.assemble @_ @Sqt.P pureConstant
               z <- Kleisli effect
-              SMC.give ((x, y), (pureConstant, z))
+              Sqt.give ((x, y), (pureConstant, z))
             tupleBind :: () -> ([String], (Int, Int))
-            tupleBind = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> SMC.do
+            tupleBind = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> Sqt.do
               z <- Kleisli effect
               (x, y) <- (z, pureConstant)
-              SMC.give (x, y)
+              Sqt.give (x, y)
             leadingConstant :: () -> ([String], (Int, Int))
-            leadingConstant = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> SMC.do
+            leadingConstant = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> Sqt.do
               z <- Kleisli effect
               (x, y) <- (pureConstant, z)
               (x, y)
@@ -418,21 +426,21 @@ test =
             second = Arr (A.Kleisli (\n -> (["second"], n * 2 :: Int)))
             constant = Arr (A.Kleisli (\() -> (["constant"], 7 :: Int)))
             run :: Int -> ([String], ((Int, Int), (Int, Int)))
-            run = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), (Int, Int))) \n -> SMC.do
+            run = A.runKleisli $ unArr $ KP.proc @(F Int) @(F ((Int, Int), (Int, Int))) \n -> Sqt.do
               x <- Kleisli first -< n
-              (y, z) <- (Kleisli second -< n) SMC.** (Kleisli constant -< ())
+              (y, z) <- (Kleisli second -< n) Sqt.** (Kleisli constant -< ())
               ((x, x), (y, z))
             afterUnits :: () -> ([String], (Int, Int))
-            afterUnits = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> SMC.do
-              v <- closed constant SMC.** closed constant
+            afterUnits = A.runKleisli $ unArr $ KP.proc @I @(F (Int, Int)) \() -> Sqt.do
+              v <- closed constant Sqt.** closed constant
               (((), ()), (x, y)) <- (((), ()), v)
               (x, y)
             six :: () -> ([String], (((((Int, Int), ()), Int), Int), Int))
-            six = A.runKleisli $ unArr $ KP.proc @I @(F (((((Int, Int), ()), Int), Int), Int)) \() -> SMC.do
+            six = A.runKleisli $ unArr $ KP.proc @I @(F (((((Int, Int), ()), Int), Int), Int)) \() -> Sqt.do
               v <- Kleisli constant
               values <- (v, v, (), v, v, v)
               (a, b, (), c, d, e) <- values
-              SMC.give (a, b, (), c, d, e)
+              Sqt.give (a, b, (), c, d, e)
         expect "effects and shared input" (["first", "second", "constant"], ((4, 4), (6, 7))) (run 3)
         expect "nested units before a value" (["constant", "constant"], (7, 7)) (afterUnits ())
         expect "six components" (["constant"], (((((7, 7), ()), 7), 7), 7)) (six ())
@@ -441,10 +449,10 @@ test =
         let left = Arr (A.Kleisli (\(x, v) -> (["left"], (take 3 v, x : v))))
             right = Arr (A.Kleisli (\(x, u) -> (["right"], (take 3 u, (x + 1) : u))))
             run :: Int -> ([String], ([Int], [Int]))
-            run = A.runKleisli $ unArr $ KP.proc @(F Int) @(F [Int] :** F [Int]) \input -> SMC.do
+            run = A.runKleisli $ unArr $ KP.proc @(F Int) @(F [Int] :** F [Int]) \input -> Sqt.do
               rec ((a, u), (b, v)) <-
                     (Kleisli left -< (input, v))
-                      SMC.** (Kleisli right -< (input, u))
+                      Sqt.** (Kleisli right -< (input, u))
               (a, b)
         expect "feedback values and effects" (["left", "right"], ([n + 1, n, n + 1], [n, n + 1, n])) (run n)
     , testGroup
@@ -457,7 +465,7 @@ test =
                 run =
                   unPrelude
                     . unStar
-                      ( KP.proc @((F (Either Int Bool) :** F Int) :** F Int) @(F Int) \((tag, n), m) -> SMC.do
+                      ( KP.proc @((F (Either Int Bool) :** F Int) :** F Int) @(F Int) \((tag, n), m) -> Sqt.do
                           s <- Kleisli select -< tag
                           if s
                             then \x -> Kleisli left -< (x, n)
@@ -478,22 +486,22 @@ test =
         n <- genNamed @Int "input"
         let body :: (Int, [Int]) -> (Int, [Int])
             body (x, u) = (sum (take 3 u), x : u)
-            explicit = SMC.runExpr @(->) @(F Int) @(Up (F Int)) \x ->
-              SMC.loop @(F [Int]) @(F Int) \u ->
-                SMC.liftExpr @(Up (F Int :** F [Int])) body (x, u)
-            recursive = SMC.runExpr @(->) @(F Int) @(G Int) \x -> SMC.do
-              rec (y, u) <- SMC.liftExpr @(Up (F Int :** F [Int])) body (x, u)
-              SMC.liftExpr @(G Int) (uncurry (+)) (x, y)
+            explicit = Sqt.runExpr @(->) @(F Int) @(Up (F Int)) \x ->
+              Sqt.loop @(F [Int]) @(F Int) \u ->
+                Sqt.liftExpr @(Up (F Int :** F [Int])) body (x, u)
+            recursive = Sqt.runExpr @(->) @(F Int) @(G Int) \x -> Sqt.do
+              rec (y, u) <- Sqt.liftExpr @(Up (F Int :** F [Int])) body (x, u)
+              Sqt.liftExpr @(G Int) (uncurry (+)) (x, y)
         expect "loop" (3 * n) (explicit n)
         expect "rec with captured input" (4 * n) (recursive n)
     , testProperty "a recursive variable can be used at different depths inside and after the block" $ do
         -- The input and feedback reserve ids 0 and 1. Binding x advances
         -- the body to depth 3, while the continuation starts at depth 2.
-        let atDepth3 :: SMC.Expr @p 3 g (a :: SMC.Form p s) -> SMC.Expr @p 3 g a
+        let atDepth3 :: Sqt.Expr @p sc 3 g (a :: Sqt.Form p s) -> Sqt.Expr @p sc 3 g a
             atDepth3 = P.id
             stream :: Int -> [Int]
-            stream = unArr $ KP.proc @(F Int) @(F [Int]) \n -> SMC.do
-              rec xs <- SMC.do
+            stream = unArr $ KP.proc @(F Int) @(F [Int]) \n -> Sqt.do
+              rec xs <- Sqt.do
                     x <- Kleisli (Arr (succ @Int)) -< n
                     Kleisli (Arr (uncurry ((:) @Int))) -< (x, atDepth3 xs)
               xs
@@ -549,61 +557,61 @@ test =
         [ testProperty "application of a lifted exponential agrees with uncurrying" $ do
             f <- genNamed @((F2 ** F3) ~> F4) "f"
             let curried = Closed.curry @_ @F2 @F3 @F4 f
-                actual = SMC.toSMC @(F F2 :** F F3) @(F F4) \(x, y) -> (curried -$ x) SMC.! y
+                actual = Sqt.runSqt @(F F2 :** F F3) @(F F4) \(x, y) -> (curried -$ x) Sqt.! y
             expect "apply lifted function" f actual
         , testProperty "computation functions agree with the star-autonomous exponential" $ do
             f <- genNamed @((F2 ** F3) ~> F4) "f"
-            let fun = SMC.runExpr @Pole @(F F2) @(SMC.Consumer (F F3) :** Up (F F4)) \x ->
-                  SMC.lamC @(F F3) \y -> SMC.give (SMC.liftExpr @(F F4) f (x, y))
-                app = SMC.runExpr @Pole @(F F2 :** F F3) @(Up (F F4)) \(x, y) ->
-                  SMC.applyC (SMC.liftExpr @(SMC.Consumer (F F3) :** Up (F F4)) fun x) y
+            let fun = Sqt.runExpr @Pole @(F F2) @(Sqt.Consumer (F F3) :** Up (F F4)) \x ->
+                  Sqt.lamC @(F F3) \y -> Sqt.give (Sqt.liftExpr @(F F4) f (x, y))
+                app = Sqt.runExpr @Pole @(F F2 :** F F3) @(Up (F F4)) \(x, y) ->
+                  Sqt.applyC (Sqt.liftExpr @(Sqt.Consumer (F F3) :** Up (F F4)) fun x) y
             expect "currySA" (Closed.curry @_ @F2 @F3 @F4 f) (index fun)
             expect "application" (doubleNegInv @_ @F4 . f) (index app)
         , testProperty "arrow application assembles tensor inputs" $ do
             f <- genNamed @(F2 ~> F3) "f"
             g <- genNamed @(F3 ~> F4) "g"
-            let actual = toSMC @(F F2 :** F F3) @(F (F3 ** F4)) \(x, y) ->
+            let actual = runSqt @(F F2 :** F F3) @(F (F3 ** F4)) \(x, y) ->
                   (f ** g) -$ (x, y)
             expect "tensor application" (f ** g) actual
-            expect "term application" f (toSMC1 (\x -> f -$ x))
-            let pipeline = toSMC1 \x -> SMC.do
+            expect "term application" f (runSqt1 (\x -> f -$ x))
+            let pipeline = runSqt1 \x -> Sqt.do
                   y <- f -$ x
                   g -$ y
             expect "inferred intermediate result" (g . f) pipeline
         , testProperty "arrow application accepts the empty tuple as the unit" $ do
             f <- genNamed @(Unit @FINREL ~> F2) "f"
             scalar <- genNamed @(Unit @FINREL ~> Unit @FINREL) "scalar"
-            expect "empty tuple input" f (SMC.procId @I @(F F2) (\() -> f -< ()))
-            expect "scalar input" scalar (SMC.procId @I @(F (Unit @FINREL)) (\() -> scalar -< ()))
+            expect "empty tuple input" f (Sqt.procId @I @(F F2) (\() -> f -< ()))
+            expect "scalar input" scalar (Sqt.procId @I @(F (Unit @FINREL)) (\() -> scalar -< ()))
         , testProperty "tuple bodies recursively convert their components" $ do
             c <- genNamed @(Unit @FINREL ~> F3) "c"
-            expect "empty tuple body" (obj @(Unit @FINREL)) (toSMC @I @I (\() -> ()))
+            expect "empty tuple body" (obj @(Unit @FINREL)) (runSqt @I @I (\() -> ()))
             expect
               "nested tuple body"
               ((obj @F2 ** (rightUnitorInv . c)) . rightUnitorInv)
-              (toSMC @(F F2) @(F F2 :** (F F3 :** I)) (,(c, ())))
+              (runSqt @(F F2) @(F F2 :** (F F3 :** I)) (,(c, ())))
         , testProperty "constant arrows mix with variables without unit applications" $ do
             c <- genNamed @(Unit @FINREL ~> F3) "c"
             f <- genNamed @((F2 ** F3) ~> F4) "f"
             expect
               "constant argument"
               (f . (obj @F2 ** c) . rightUnitorInv)
-              (toSMC1 @F2 @F4 (\x -> f -$ (x, c)))
+              (runSqt1 @F2 @F4 (\x -> f -$ (x, c)))
             expect "constant body" c (constantResultT c)
             expect "independent constant tensor" ((c ** c) . leftUnitorInv) (constantPairT c)
             expect
               "tuple with constant"
               ((obj @F2 ** c) . rightUnitorInv)
-              (toSMC @(F F2) @(F F2 :** F F3) (,c))
+              (runSqt @(F F2) @(F F2 :** F F3) (,c))
         , testProperty "arrow application accepts empty tuples nested with variables" $ do
             f <- genNamed @(((Unit @FINREL ** F2) ** Unit @FINREL) ~> F3) "f"
-            let actual = toSMC @(F F2) @(F F3) \x -> f -$ (((), x), ())
+            let actual = runSqt @(F F2) @(F F3) \x -> f -$ (((), x), ())
             expect "nested unit inputs" (f . rightUnitorInv . leftUnitorInv) actual
         , testProperty "arrow application binds tensor results" $ do
             f <- genNamed @(F2 ~> (F2 ** F3)) "f"
             g <- genNamed @(F2 ~> F4) "g"
             h <- genNamed @(F3 ~> F2) "h"
-            let actual = toSMC @(F F2) \z -> SMC.do
+            let actual = runSqt @(F F2) \z -> Sqt.do
                   (x, y) <- f -$ z
                   u <- g -$ x
                   v <- h -$ y
@@ -621,17 +629,17 @@ test =
             g <- genNamed @(F2 ~> F3) "g"
             check "differs" (hadamardT f g == mappend @F3 . (f ** g) . comult @F2)
         , testProperty "an index used twice from a sum is the cup (3)" $
-            check "differs from cup" (SMC.toSMC @I @(F F3 :** F F3) (\() -> sumOver @(F F3) \j -> j SMC.** j) == cup @F3)
+            check "differs from cup" (Sqt.runSqt @I @(F F3 :** F F3) (\() -> sumOver @(F F3) \j -> j Sqt.** j) == cup @F3)
         , testProperty "an unused summed index is the counit after the unit (3)" $
-            check "differs" (SMC.toSMC @I @I (\() -> sumOver @(F F3) \_ -> ()) == counit @F3 . mempty @F3)
+            check "differs" (Sqt.runSqt @I @I (\() -> sumOver @(F F3) \_ -> ()) == counit @F3 . mempty @F3)
         ]
     , testGroup
         "Mat Int"
         [ testProperty "embedded unit results act as scalars on either side" $ do
             s <- genNamed @((Unit :: MatK Int) ~> Unit) "scalar"
             f <- genNamed @(M2 ~> M3) "f"
-            let left = SMC.toSMC1 \x -> s *^ SMC.liftExpr @(F _) f x
-                right = SMC.toSMC1 \x -> SMC.liftExpr @(F _) f x ^* s
+            let left = Sqt.runSqt1 \x -> s *^ Sqt.liftExpr @(F _) f x
+                right = Sqt.runSqt1 \x -> Sqt.liftExpr @(F _) f x ^* s
             expect "left scalar" (unMat (leftUnitor . (s ** f) . leftUnitorInv)) (unMat left)
             expect "right scalar" (unMat (rightUnitor . (f ** s) . rightUnitorInv)) (unMat right)
         , testProperty "matrix multiplication is composition (2, 3, 2)" $ do

@@ -58,8 +58,20 @@ import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
 import Proarrow.Tools.Kleisli qualified as KP
 import Proarrow.Tools.Optic (OPTICS, optic, opticLegs, runOptics)
-import Proarrow.Tools.SMC (Receiver, SYN ((:**)), annihilate, create, lift, liftExpr, toSMC1, (**), (-$), (-<), type F)
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent
+  ( Receiver
+  , SYN ((:**))
+  , annihilate
+  , create
+  , lift
+  , liftExpr
+  , runSqt1
+  , (**)
+  , (-$)
+  , (-<)
+  , type F
+  )
+import Proarrow.Tools.Sequent qualified as Sqt
 import Props.Mat ()
 
 data Gate = First | Second deriving (Eq, Show)
@@ -114,13 +126,13 @@ encoded = do
   let (nodes, ins, outs, boxes) = hypergraphParts graph
   openHypergraph nodes ins outs boxes
 
--- Backward wires carry stored consumers. SMC supplies their duality bends.
+-- Backward wires carry stored consumers. Sequent supplies their duality bends.
 running :: Either String Running
 running = do
   graph <- encoded
-  pure $ SMC.toPole @(F (Wires '[AF]) :** Receiver (F (Wires '[CB])))
+  pure $ Sqt.toPole @(F (Wires '[AF]) :** Receiver (F (Wires '[CB])))
     @(F (Wires '[CF]) :** Receiver (F (Wires '[AB])))
-    \(a, dc) -> SMC.do
+    \(a, dc) -> Sqt.do
       (da, da') <- create @(F (Wires '[AB]))
       (c, dc') <- liftExpr @(F (Wires '[CF]) :** F (Wires '[CB])) graph (a, da)
       annihilate dc dc'
@@ -139,7 +151,7 @@ expected =
     , Box (Backward First) [6, 3] [1]
     ]
 
--- The same computation written as an SMC program, with the backward pass in reverse order.
+-- The same computation written as a Sequent program, with the backward pass in reverse order.
 scheduled :: Running
 scheduled =
   unId $
@@ -157,7 +169,7 @@ composePasses
    . (SymMonoidal k, Freyd p, Ob c, Ob dc, Ob m, Ob n)
   => p a (b ** m) -> p b (c ** n) -> p (m ** db) da -> p (n ** dc) db -> p (a ** dc) (c ** da)
 composePasses forward1@Objs forward2@Objs backward1@Objs backward2@Objs =
-  KP.proc @(F a :** F dc) @(F c :** F da) \(a, dc) -> SMC.do
+  KP.proc @(F a :** F dc) @(F c :** F da) \(a, dc) -> Sqt.do
     (b, m) <- lift @(F b :** F m) (Kleisli forward1) a
     (c, n) <- lift @(F c :** F n) (Kleisli forward2) b
     db <- Kleisli backward2 -< (n, dc)
@@ -191,7 +203,7 @@ runDerivative =
           (Star (\(cosZ, dy) -> Functor.Prelude (["sin backward"], cosZ * dy)))
       )
 
--- The source program uses ordinary SMC composition. Its optic primitives supply the residuals;
+-- The source program uses ordinary Sequent composition. Its optic primitives supply the residuals;
 -- runOptics builds and substitutes the graph, then reads the numerical computation back.
 derivativeFunction :: Either String ((Double, Double) -> (Double, Double))
 derivativeFunction = runOptics derivativeProgram
@@ -205,16 +217,16 @@ sine :: Number ~> Number
 sine = opticLegs @Double (\x -> (cos x, sin x)) (uncurry (*))
 
 parallel :: Number ** Number ~> Number ** Number
-parallel = SMC.toSMC @(F Number :** F Number) \(x, y) -> (square -$ x, sine -$ y)
+parallel = Sqt.runSqt @(F Number :** F Number) \(x, y) -> (square -$ x, sine -$ y)
 
--- Keep both branches visible in the SMC example.
+-- Keep both branches visible in the Sequent example.
 {- HLINT ignore parallel "Use bimap" -}
 
 type Logged = KLEISLI (Star (Functor.Prelude ((,) [String])))
 type LoggedWire = Wires '[ '(KL Double, KL Double)] :: OPTICS Logged
 
 loggedProgram :: LoggedWire ~> LoggedWire
-loggedProgram = toSMC1 \x -> g -$ f -$ x
+loggedProgram = runSqt1 \x -> g -$ f -$ x
   where
     logged :: String -> (a -> b) -> (KL a :: Logged) ~> KL b
     logged name f' = Kleisli (Star (\a -> Functor.Prelude ([name], f' a)))
@@ -223,7 +235,7 @@ loggedProgram = toSMC1 \x -> g -$ f -$ x
     g = opticLegs @(KL Double) (logged "sin" (\x -> (cos x, sin x))) (logged "sin backward" (uncurry (*)))
 
 derivativeProgram :: Number ~> Number
-derivativeProgram = toSMC1 \x -> sine -$ square -$ x
+derivativeProgram = runSqt1 \x -> sine -$ square -$ x
 
 reference :: Diff.Diff (Diff.DF '[1]) (Diff.DF '[1])
 reference = Diff.pointwise @1 sin cos . Diff.pointwise @1 (\x -> x * x) (2 *)
@@ -264,7 +276,7 @@ test =
     "Optic diagrams"
     [ testProperty "substitution agrees with the hand-built composite" $
         either testFailed (check "different wiring" . isomorphic expected) running
-    , testProperty "substitution agrees with the SMC computation" $
+    , testProperty "substitution agrees with the Sequent computation" $
         either testFailed (check "different wiring" . isomorphic scheduled) running
     , testProperty "compiling optics agrees with extracting the composite's legs" $ do
         let first :: Optic (Prostrong (ActFl Tensor)) (Wires '[AF] :: Target) (Wires '[AB]) (Wires '[BF]) (Wires '[BB])
@@ -303,8 +315,8 @@ test =
           "each primitive once, backward in reverse order"
           ["square", "sin", "sin backward", "square backward"]
           calls
-        check "graph forward agrees with the SMC schedule" (close y graphY)
-        check "graph backward agrees with the SMC schedule" (close dx graphDx)
+        check "graph forward agrees with the Sequent schedule" (close y graphY)
+        check "graph backward agrees with the Sequent schedule" (close dx graphDx)
         check "forward value" (close (sin (x * x)) y)
         check "chain rule" (close (2 * x * cos (x * x) * dy) dx)
         check "Diff forward" (close (SV.head (Diff.coordinates referenceY)) y)
@@ -350,7 +362,7 @@ test =
           testFailed
           (\picture -> check "missing boxes" (all (`isInfixOf` picture) ["f forward", "g forward", "f backward", "g backward"]))
           compositionPicture
-    , testProperty "parallel SMC primitives keep both backward wires in order" $ do
+    , testProperty "parallel Sequent primitives keep both backward wires in order" $ do
         i <- genNamed @Int "x"
         j <- genNamed @Int "z"
         f <- either testFailed pure (runOptics parallel)
@@ -367,10 +379,10 @@ test =
         expect "order and multiplicity" ["square", "sin", "sin backward", "square backward"] calls
         expect "value" (sin 4) y
         check "derivative" (abs (12 * cos 4 - dx) < 1e-12)
-    , testProperty "multi-output primitive supplies an SMC tuple pattern" $ do
+    , testProperty "multi-output primitive supplies a Sequent tuple pattern" $ do
         let duplicate :: Number ~> Number ** Number
             duplicate = opticLegs @() (\x -> ((), (x, x))) (\((), (dx, dy)) -> dx + dy)
-            program = SMC.toSMC @(F Number) \x -> SMC.do
+            program = Sqt.runSqt @(F Number) \x -> Sqt.do
               (u, v) <- duplicate -$ x
               a <- square -$ u
               b <- sine -$ v

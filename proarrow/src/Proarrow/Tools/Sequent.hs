@@ -1,4 +1,4 @@
--- | A HOAS front end for building morphisms in any symmetric monoidal category, with
+-- | A HOAS front end for building morphisms in monoidal categories, with
 -- "Proarrow.Tools.CCC" as its cartesian specialization. It grows with the structure of the target: traces,
 -- duals, additives, and the polarised System L reading of inputs and outputs in a dialogue
 -- category. An 'Expr' is indexed by its context, the variables it uses, so a variable is the
@@ -7,10 +7,10 @@
 -- a 'Proarrow.Monoid.CocommutativeComonoid' on its type, and one that its binder's body does not use is discarded,
 -- which needs a 'Proarrow.Monoid.Comonoid'. So the types ask for copying and discarding only where a term does it.
 --
--- 'toSMC' uses @Id@ and returns a base arrow. Its variables
--- have type @'Term' d g a@. "Proarrow.Tools.Kleisli" runs a promonad program, and 'procId'
+-- 'runSqt' uses @Id@ and returns a base arrow. Its variables
+-- have type @'Term' sc d g a@. "Proarrow.Tools.Kleisli" runs a promonad program, and 'procId'
 -- specialises it to the identity promonad for feedback.
--- A helper on embedded values can accept @'Expr' d g ('F' a)@ for any @p@.
+-- A helper on embedded values can accept @'Expr' sc d g ('F' a)@ for any @p@.
 --
 -- Copying a variable copies the value it stands for. A Haskell function that uses its argument
 -- twice uses the term it is given twice, so in a category where copying is not natural, a term to
@@ -26,14 +26,40 @@
 -- constructor, so patterns can determine its shape without inverting the target's @**@ type family.
 --
 -- Patterns allocate consecutive ids from left to right for inputs and
--- right to left for outputs. At depth 0, the input pattern @(x, (), (y, z))@
+-- right to left for outputs. At depth 0, the input pattern @((x, ()), (y, z))@
 -- gives @x@ id 0, @y@ id 1 and @z@ id 2. Both contexts list ids in
 -- descending order. 'Env' puts the newest input last and newest output first.
 -- Merging compares ids, so it only reduces where the depths are known, which is
 -- the case for terms built directly inside 'runExpr'. A reusable piece is compiled on its own with
--- 'toSMC' and used with '(-$)' or 'liftExpr'; a piece without inputs takes 'unit'. 'runExpr' starts again at depth 0, so it
--- must not be used inside another term: a variable of that term used in it could be taken for one
--- of its own. Inside a term, bind with @do@ notation instead.
+-- 'runSqt' and used with '(-$)' or 'liftExpr'; a piece without inputs takes 'unit'.
+--
+-- Each runner introduces a fresh scope @sc@. Two nested runners can both
+-- allocate port 0. The inner program can use its own ports and closed
+-- helpers. To use an outer variable, pass it to the resulting arrow.
+--
+-- >>> import Prelude (Bool (..), not)
+-- >>> runSqt1 @Bool @Bool (\x -> runSqt1 @Bool @Bool (\y -> not -$ y) -$ x) True
+-- False
+--
+-- Capturing the outer variable directly would confuse two ports.
+--
+-- >>> runSqt1 @Bool @Bool (\x -> runSqt1 @Bool @Bool (\_ -> x) -$ x) True
+-- ...
+-- ...Couldn't match type...
+-- ...
+--
+-- The same restriction applies to covariables and to binders inside
+-- a closed computation.
+--
+-- >>> runCoexpr @(->) @(G Bool) @(G Bool) (\k -> k $- runCoexpr @(->) @(G Bool) @(G Bool) (\_ -> k)) True
+-- ...
+-- ...Couldn't match type...
+-- ...
+--
+-- >>> runExpr1 @(->) @Bool @Bool (\x -> runClosed @(->) @(Up (F Bool :-> F Bool)) (give (lam @(F Bool) \_ -> x)) () -$ x) True
+-- ...
+-- ...Couldn't match type...
+-- ...
 --
 -- The module also provides @do@ notation, for use with @QualifiedDo@, and with @RecursiveDo@ a
 -- @rec@ block traces a computation or its stack-side dual. For values in @q@, feedback uses
@@ -42,16 +68,16 @@
 -- base category. Composition in "Proarrow.Category.Instance.IntConstruction"
 -- feeds the two morphisms the wires each needs from the other.
 --
--- > import Proarrow.Tools.SMC (SYN (..), type F, lift, procId)
--- > import Proarrow.Tools.SMC qualified as SMC
+-- > import Proarrow.Tools.Sequent (SYN (..), type F, lift, procId)
+-- > import Proarrow.Tools.Sequent qualified as Sqt
 -- >
 -- > Int @bp @bm @cp @cm f . Int @ap @am g =
--- >   Int $ procId @(F ap :** F cm) @(F am :** F cp) \(ap, cm) -> SMC.do
+-- >   Int $ procId @(F ap :** F cm) @(F am :** F cp) \(ap, cm) -> Sqt.do
 -- >     rec ((am, bp), (bm, cp)) <-
 -- >           (lift @(F am :** F bp) g (ap, bm), lift @(F bm :** F cp) f (bp, cm))
 -- >     (am, cp)
 --
--- The same @SMC.do@ accepts polarised terms ('Expr').
+-- The same @Sqt.do@ accepts polarised terms ('Expr').
 -- A positive formula binds a value by substitution. An explicit 'Up' sequences
 -- a computation and binds its returned value. At the dialogue pole, a curried
 -- result is positive and binds as a value.
@@ -68,9 +94,9 @@
 --
 -- The module is inspired by Bernardy and Spiwack,
 -- [Evaluating Linear Functions to Symmetric Monoidal Categories](https://arxiv.org/abs/2103.06195), whose
--- @P k r a@ ports correspond to positive 'Expr' terms, @encode@ to 'liftExpr', @decode@ to 'toSMC', @(!:)@ to
+-- @P k r a@ ports correspond to positive 'Expr' terms, @encode@ to 'liftExpr', @decode@ to 'runSqt', @(!:)@ to
 -- '(**)' and @split@ to a pair pattern. The context stays thinned throughout the computation.
-module Proarrow.Tools.SMC
+module Proarrow.Tools.Sequent
   ( -- * Types
     SYN (..)
   , Variance (..)
@@ -104,8 +130,8 @@ module Proarrow.Tools.SMC
 
     -- ** Symmetric monoidal categories
   , Term
-  , toSMC
-  , toSMC1
+  , runSqt
+  , runSqt1
   , toPole
   , toPole1
   , procId
@@ -243,19 +269,21 @@ module Proarrow.Tools.SMC
   , produce
   , consume
   , Match
+  , Scoped
+  , Root
   , Next
   ) where
 
-import Proarrow.Tools.SMC.Internal.Additive
-import Proarrow.Tools.SMC.Internal.Closed
-import Proarrow.Tools.SMC.Internal.Context
-import Proarrow.Tools.SMC.Internal.Dialogue
-import Proarrow.Tools.SMC.Internal.Do
-import Proarrow.Tools.SMC.Internal.Frobenius
-import Proarrow.Tools.SMC.Internal.Pattern
-import Proarrow.Tools.SMC.Internal.Sequent
-import Proarrow.Tools.SMC.Internal.Syntax
-import Proarrow.Tools.SMC.Internal.Term
+import Proarrow.Tools.Sequent.Internal.Additive
+import Proarrow.Tools.Sequent.Internal.Closed
+import Proarrow.Tools.Sequent.Internal.Context
+import Proarrow.Tools.Sequent.Internal.Dialogue
+import Proarrow.Tools.Sequent.Internal.Do
+import Proarrow.Tools.Sequent.Internal.Frobenius
+import Proarrow.Tools.Sequent.Internal.Pattern
+import Proarrow.Tools.Sequent.Internal.Sequent
+import Proarrow.Tools.Sequent.Internal.Syntax
+import Proarrow.Tools.Sequent.Internal.Term
 
 -- $cbpv
 -- Choose @p :: Model c v@, a profunctor @c +-> v@. Values are morphisms
@@ -281,7 +309,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- binds the stack at the focused @Dn b@ input of an 'In'. The other ports stay in scope.
 -- The first statement gives the outer cut, so order can affect the result.
 --
--- > example = SMC.do
+-- > example = Sqt.do
 -- >   x <- output start
 -- >   k <- input finish
 -- >   k <| middle x
@@ -306,7 +334,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- > swapBits = runExpr @State @(F Bool :** F Bool) \(x, y) -> (y, x)
 -- > swapAndReturn = runExpr @State @(F Bool :** F Bool) \(x, y) -> give (y, x)
 --
--- With @QualifiedDo@ and this module imported as @SMC@, the same term
+-- With @QualifiedDo@ and this module imported as @Sequent@, the same term
 -- can sequence state updates or explore alternatives in CPS.
 -- After binding an @'Up' a@ computation, a continuation returning a
 -- value (including a tuple of values) gets an implicit 'give'. A negative result passes
@@ -316,9 +344,9 @@ import Proarrow.Tools.SMC.Internal.Term
 -- type Bit = F Bool
 -- twice
 --   :: forall {c} (p :: c +-> Type). (Corepresentable p, Strong Tensor (Induced p))
---   => (forall d. Monadic @p d '[] Bit)
+--   => (forall sc d. Monadic @p sc d '[] Bit)
 --   -> p () (C @p (Up (Bit :** Bit)))
--- twice choose = runExpr @p @I \() -> SMC.do
+-- twice choose = runExpr @p @I \() -> Sqt.do
 --   x <- choose
 --   y <- choose
 --   (x, y)
@@ -329,16 +357,20 @@ import Proarrow.Tools.SMC.Internal.Term
 --
 -- For a closed computation, 'runClosed' indexes @p@ to give a base
 -- morphism from the tensor unit.
--- With an input pattern, write @toSMC \@a \@(Dn b) \x -> thunk (f x)@
+-- With an input pattern, write @runSqt \@a \@(Dn b) \x -> thunk (f x)@
 -- to obtain a value morphism. A negative Kleisli result can finish @proc@
 -- directly or be bound with @<-@. For example, @G (KL a)@ binds a value
 -- of formula @F a@. An @Up a@ result keeps the original formula @a@.
 
 -- $patterns
--- Wherever a function on terms receives an input, that is the function given to 'runExpr', 'lam',
--- 'loop' and 'cont', the alternatives of 'with' and 'caseOf', and the left of a bind in @do@
--- notation, the input arrives through a pattern: a variable, @()@, or a tuple of patterns. A
--- variable stands for the whole input, whatever its type, and is discarded if it is not used. @()@
+-- At a runner boundary 'I' supplies @()@. A variable binds a whole
+-- tensor as one port. To bind its components separately, match
+-- @a ':**' b ':**' c@ with @(x, y, z)@ or @((x, y), z)@.
+-- An embedded product @'F' (a ** b)@ arrives as one term.
+-- To split it, bind it in @do@.
+--
+-- Local binders such as 'lam', 'mu' and @do@ allow a choice of pattern.
+-- A variable stands for the whole input, whatever its type. @()@
 -- matches the unit 'I'. A pair matches a tensor @a ':**' b@ and binds its two sides, and a tuple
 -- of three to six is pairs nested to the left, as @a ':**' b ':**' c@ is. Patterns only match values.
 -- To run a stored computation @m@ of type @'Dn' ('Up' (a ':**' b))@,
@@ -356,8 +388,8 @@ import Proarrow.Tools.SMC.Internal.Term
 -- result as a pair, since its object agrees with that of @Up (a :** b)@.
 -- The empty tuple @()@ is a value. Use @give ()@ for a computation returning unit.
 -- @g -< (x, ())@ supplies a variable alongside a unit.
--- A tuple can also be returned directly from a binder: @toSMC \@(F _ :** F _) \(x, y) -> (y, x)@.
--- On the right of @<-@, SMC assembles the entire tuple
+-- A tuple can also be returned directly from a binder: @runSqt \@(F _ :** F _) \(x, y) -> (y, x)@.
+-- On the right of @<-@, Sequent assembles the entire tuple
 -- before binding it. A pure constant can appear on either side of a term.
 -- In @rec@, bind an 'Up' computation or a 'Dn' coexpression. Give a closed action a
 -- @TermP@ signature if its model is ambiguous.
@@ -368,7 +400,9 @@ import Proarrow.Tools.SMC.Internal.Term
 -- and has the embedded type @'F' a@. In 'procId', @y <- c@ computes the constant
 -- once and binds its result. Each unbound occurrence computes it independently.
 -- A bare bind applies a stack arrow to the shifted unit.
--- In 'toSMC', use @x <- c -$ unit@ for a pure constant.
+-- When returning a constant in an abstract category, use
+-- @assemble \@_ \@P c@ for an expression or @assemble \@_ \@N c@ for a stack.
+-- In 'runSqt', use @x <- c -$ unit@ for a pure constant.
 -- @c -< ()@ uses the model determined by the result.
 -- The operator '(**)' takes concrete terms, giving their types directly when inference needs help.
 --
@@ -380,7 +414,7 @@ import Proarrow.Tools.SMC.Internal.Term
 --
 -- can be written as
 --
--- > proc @(F _ :** F _) \(x, y) -> SMC.do
+-- > proc @(F _ :** F _) \(x, y) -> Sqt.do
 -- >   z <- Kleisli f -< x
 -- >   (z, y)
 --
@@ -403,7 +437,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- For pure value and stack arrows use @f -$ x@ and @k $- f@ respectively.
 -- To specify a pure tensor result use 'liftExpr'.
 --
--- > toSMC @(F _) \z -> SMC.do
+-- > runSqt @(F _) \z -> Sqt.do
 -- >   (x, y) <- liftExpr @(F _ :** F _) f z
 -- >   (y, x)
 --
@@ -445,7 +479,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- value, which is how a morphism lifted onto an index is tied to another index: in "Proarrow.Category.Instance.Mat",
 -- @'delta' ('liftExpr' f i) j@ is the entry of @f@ at @i@ and @j@. A term of type 'I' is a scalar, and
 -- @(*^)@ and @(^*)@ multiply a term by one. An output index is a summed index that the term also
--- returns, so matrix multiplication is 'Proarrow.Tools.SMC.Examples.matMulT':
+-- returns, so matrix multiplication is 'Proarrow.Tools.Sequent.Examples.matMulT':
 --
 -- > \i -> sumOver \k -> sumOver \j -> delta (liftExpr f i) j *^ delta (liftExpr g j) k *^ k
 --
@@ -521,7 +555,7 @@ import Proarrow.Tools.SMC.Internal.Term
 -- turns a command at negative 'I' into a value at positive 'I'. 'unmix' goes back.
 -- A command in statement position uses 'mix' automatically.
 --
--- > cont \(a, b) -> SMC.do
+-- > cont \(a, b) -> Sqt.do
 -- >   cutN (give a) ka
 -- >   cutN (give b) kb
 --

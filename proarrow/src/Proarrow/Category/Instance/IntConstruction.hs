@@ -18,8 +18,8 @@ import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
 import Proarrow.Category.Monoidal.Strength (TracedMonoidal)
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), dimapDefault, obj, (\\))
-import Proarrow.Tools.SMC (SYN ((:**)), lift, liftExpr, procId, toSMC, type F)
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (SYN ((:**)), lift, liftExpr, procId, runSqt, type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 
 data INT k = I k k
 
@@ -39,7 +39,7 @@ isoToInt :: forall {k} (a :: k) b. (TracedMonoidal k) => (a ~> b) -> (b ~> a) ->
 isoToInt f g = Int (swap @k @b @a . (f M.** g)) \\ f \\ g
 
 fromInt :: forall {k} (a :: k) b m. (TracedMonoidal k) => (I a m ~> I b m) -> a ~> b
-fromInt (Int f) = procId @(F a) @(F b) \a -> SMC.do
+fromInt (Int f) = procId @(F a) @(F b) \a -> Sqt.do
   rec (m, b) <- lift @(F m :** F b) f (a, m)
   b
 
@@ -49,7 +49,7 @@ instance (TracedMonoidal k) => Profunctor (IntConstruction :: CAT (INT k)) where
 instance (TracedMonoidal k) => Promonad (IntConstruction :: CAT (INT k)) where
   id @a = Int (swap @k @(IntPlus a) @(IntMinus a))
   Int @bp @bm @cp @cm f . Int @ap @am g =
-    Int $ procId @(F ap :** F cm) @(F am :** F cp) \(ap, cm) -> SMC.do
+    Int $ procId @(F ap :** F cm) @(F am :** F cp) \(ap, cm) -> Sqt.do
       rec ((am, bp), (bm, cp)) <-
             (lift @(F am :** F bp) g (ap, bm), lift @(F bm :** F cp) f (bp, cm))
       (am, cp)
@@ -65,7 +65,7 @@ instance (TracedMonoidal k) => MonoidalProfunctor (IntConstruction :: CAT (INT k
   Int @ap @am @bp @bm f ** Int @cp @cm @dp @dm g =
     withOb2 @(INT k) @(I ap am) @(I cp cm) $
       withOb2 @(INT k) @(I bp bm) @(I dp dm) $
-        Int $ toSMC @((F ap :** F cp) :** (F bm :** F dm)) @((F am :** F cm) :** (F bp :** F dp)) \((ap, cp), (bm, dm)) -> SMC.do
+        Int $ runSqt @((F ap :** F cp) :** (F bm :** F dm)) @((F am :** F cm) :** (F bp :** F dp)) \((ap, cp), (bm, dm)) -> Sqt.do
           (am, bp) <- liftExpr @(F am :** F bp) f (ap, bm)
           (cm, dp) <- liftExpr @(F cm :** F dp) g (cp, dm)
           ((am, cm), (bp, dp))

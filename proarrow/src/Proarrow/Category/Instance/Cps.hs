@@ -3,7 +3,7 @@
 -- | A closed symmetric monoidal category with a chosen answer object @r@ is a dialogue category,
 -- with @'Dual' a = a '~~>' r@. 'CPS' wraps the category to say which object. The morphisms are
 -- those of the category itself, so with @r@ an object of effects, as @IO ()@ in 'Data.Kind.Type',
--- a morphism is pure and a term of @'Proarrow.Tools.SMC.Up' a@ is a computation
+-- a morphism is pure and a term of @'Proarrow.Tools.Sequent.Up' a@ is a computation
 -- @(a -> IO ()) -> IO ()@: call by push value, with the effects in the computations only.
 --
 -- @CPS r@ is isomix exactly when @r@ is the unit ('answerUnit'), and *-autonomous only in

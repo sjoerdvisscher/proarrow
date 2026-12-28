@@ -13,7 +13,7 @@ import Proarrow.Profunctor.Instance.Day (Day (..), DayUnit (..))
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
 import Proarrow.Profunctor.Instance.Terminal (TerminalProfunctor (..))
 import Proarrow.Testing (expect)
-import Proarrow.Tools.SMC
+import Proarrow.Tools.Sequent
   ( SYN (..)
   , Top
   , absorb
@@ -30,7 +30,7 @@ import Proarrow.Tools.SMC
   , type F
   , type (:&&)
   )
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent qualified as Sqt
 import Test.Tasty (TestTree)
 import Test.Tasty.Falsify (testProperty)
 import Prelude (Int, const, id, mapM_, show, zip, ($), (+), (-))
@@ -62,7 +62,7 @@ min = runExpr @(ModelAt Type) @(N :** N) @N \(m, n) ->
       \pn ->
         step $
           with
-            ( SMC.do
+            ( Sqt.do
                 ((), ()) <- (exl pm, exl pn)
                 unitV
             )
@@ -70,9 +70,9 @@ min = runExpr @(ModelAt Type) @(N :** N) @N \(m, n) ->
   where
     recurse = Prof \pair -> unProf min pair
 
-    unroll :: SMC.Expr @(ModelAt Type) d g N -> SMC.Expr d g Layer
+    unroll :: Sqt.Expr @(ModelAt Type) sc d g N -> Sqt.Expr sc d g Layer
     unroll = liftExpr (Prof unFin)
-    roll :: SMC.Expr @(ModelAt Type) d g Layer -> SMC.Expr d g N
+    roll :: Sqt.Expr @(ModelAt Type) sc d g Layer -> Sqt.Expr sc d g N
     roll = liftExpr (Prof Fin)
     zero x = roll (inl (absorb x))
     step x = roll (inr x)

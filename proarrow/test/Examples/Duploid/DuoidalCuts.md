@@ -35,7 +35,7 @@ At `Type`, a terminal profunctor carries no information, while a
 The zero branches use `absorb` to consume the remaining inputs. In the
 successor branch, both alternatives of `with` must consume both predecessors.
 The first projects out the two tensor units and matches them with
-`((), ())` in `SMC.do`. The second recurses on the two tails. Replacing
+`((), ())` in `Sqt.do`. The second recurses on the two tails. Replacing
 the first alternative with just `unitV` would leave the predecessors unused.
 
 The resulting arrow `Day Fin Fin → Fin` selects the diagonal of a matrix.
@@ -185,7 +185,7 @@ At 1 these give opposite answers. This also explains why using SUBCAT
 requires a law on computation arrows. Allowing h as a computation arrow
 would invalidate the free–forgetful bijection and positive naturality.
 
-The two `SMC.do` programs differ only in the order of the binds. The
+The two `Sqt.do` programs differ only in the order of the binds. The
 first bind encloses the remainder of the block, so it selects the
 **outer** cut. Both programs are well typed.
 

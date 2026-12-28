@@ -34,9 +34,9 @@ import Proarrow.Profunctor.Corepresentable (Corep (..))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Representable (Rep (..))
-import Proarrow.Tools.SMC.Internal.Closed (lam, (!))
-import Proarrow.Tools.SMC.Internal.Pattern (toSMC)
-import Proarrow.Tools.SMC.Internal.Syntax (SYN (..), type F)
+import Proarrow.Tools.Sequent.Internal.Closed (lam, (!))
+import Proarrow.Tools.Sequent.Internal.Pattern (runSqt)
+import Proarrow.Tools.Sequent.Internal.Syntax (SYN (..), type F)
 
 -- | A grate is a "residual lens" whose residual @m@ sits under an exponential instead of a
 -- tensor: @s ~> (m ~~> a)@ and @(m ~~> b) ~> t@. Unlike a 'Proarrow.Optic.Traversal.Traversal',
@@ -56,7 +56,7 @@ flipExp
   :: forall {k} (x :: k) m a
    . (RightClosed k, SymMonoidal k, Ob x, Ob m, Ob a)
   => (x ~~> (m ~~> a)) ~> (m ~~> (x ~~> a))
-flipExp = toSMC @(F x :-> F m :-> F a) @(F m :-> F x :-> F a) \f -> lam \m -> lam \x -> f ! x ! m
+flipExp = runSqt @(F x :-> F m :-> F a) @(F m :-> F x :-> F a) \f -> lam \m -> lam \x -> f ! x ! m
 
 instance
   (RightClosed k, SymMonoidal k, HasCoproducts k, CocommutativeComonoid m)

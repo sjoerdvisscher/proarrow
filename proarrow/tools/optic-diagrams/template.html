@@ -26,12 +26,12 @@ cos z on m_g. Each forward box occurs once and the backward boxes use these save
 <figure><figcaption>Source function</figcaption><img src="derivative-source.svg" alt="Square followed by sine"></figure>
 <figure><figcaption>Value and reverse derivative</figcaption><img src="derivative.svg" alt="Square and sine forward, then their reverse derivatives using saved values"></figure>
 </main>
-<p>The matching SMC program is tested numerically against the chain rule, finite differences,
+<p>The matching Sequent program is tested numerically against the chain rule, finite differences,
 and Proarrow.Category.Instance.Diff. A writer records exactly one call to each primitive,
 in forward-then-backward order. The translated graph also executes directly as a Haskell function through the symmetric
-monoidal read-back; its numerical results agree with the SMC schedule. The SVG uses the
+monoidal read-back; its numerical results agree with the Sequent schedule. The SVG uses the
 hypergraph read-back.</p>
 <p>Generated from Examples.OpticDiagrams. Tests compare the substituted graph with a hand-built
-composite and an SMC program. Construction follows §10 of
+composite and a Sequent program. Construction follows §10 of
 <a href="https://arxiv.org/abs/2305.01041">Wilson and Zanasi, Data-Parallel Algorithms for String Diagrams</a>.</p>
 </html>

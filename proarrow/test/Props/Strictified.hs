@@ -29,8 +29,8 @@ import Proarrow.Testing
   , oneOfTotal
   )
 import Proarrow.Testing.Laws (testCategory, testMonoidal_, testSymMonoidal_)
-import Proarrow.Tools.SMC (toSMC, (-$), type F)
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (runSqt, (-$), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 import Props.FinRel ()
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
@@ -115,11 +115,11 @@ test =
     , testProperty "empty tensor identities introduce no unitors" $ do
         check "right identity" (show (unStr (f ** id @Strictified @'[])) == "f")
         check "left identity" (show (unStr (id @Strictified @'[] ** f)) == "f")
-    , testProperty "linear SMC binds introduce no base structural arrows" $
-        let arrow = unStr $ toSMC @(F '[A]) @(F _) \x -> SMC.do
+    , testProperty "linear Sequent binds introduce no base structural arrows" $
+        let arrow = unStr $ runSqt @(F '[A]) @(F _) \x -> Sqt.do
               y <- f -$ x
               f -$ y
-        in check "SMC did not lower to composition" (show arrow == show (unStr f . unStr f))
+        in check "Sequent did not lower to composition" (show arrow == show (unStr f . unStr f))
     , testProperty "nonempty identity carries its wire" $
         check "wire lost" (show (unStr (f ** id @Strictified @'[A])) == "f ** id")
     , testProperty "Str view exposes recorded identities" $

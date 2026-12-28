@@ -32,8 +32,8 @@ import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..))
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), liftExpr, toSMC, (*^), type F)
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (SYN (..), liftExpr, runSqt, (*^), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 
 -- * Programs
 
@@ -51,7 +51,7 @@ data Prims b = Prims
 -- | The test of the paper's running example on a patient: positive with probability 0.99 when the
 -- patient has the disease, and with probability 0.02 when not. Each call flips its own coins.
 diseaseTest :: forall {k} (b :: k). (CopyDiscard k, Ob b) => Prims b -> b ~> b
-diseaseTest p = SMC.toSMC1 \z ->
+diseaseTest p = Sqt.runSqt1 \z ->
   let positive = liftExpr @(F _) (andP p) (z, flipP p 0.99)
       falsePositive = liftExpr @(F _) (andP p) (liftExpr @(F _) (notP p) z, flipP p 0.02)
   in liftExpr @(F _) (orP p) (positive, falsePositive)
@@ -59,7 +59,7 @@ diseaseTest p = SMC.toSMC1 \z ->
 -- | Whether a patient has the disease, which one in ten thousand have, given one positive and one
 -- negative test.
 hasDisease :: forall {k} (b :: k). (CopyDiscard k, Ob b) => Prims b -> Unit ~> b
-hasDisease p = toSMC @I @(F b) \() -> SMC.do
+hasDisease p = runSqt @I @(F b) \() -> Sqt.do
   x <- liftExpr @(F _) (flipP p 1e-4) ()
   let testPatient = liftExpr @(F _) (diseaseTest p) x
   liftExpr @(F _) (observeP p) (liftExpr @(F _) (andP p) (testPatient, liftExpr @(F _) (notP p) testPatient)) *^ x
@@ -68,8 +68,8 @@ hasDisease p = toSMC @I @(F b) \() -> SMC.do
 -- conjunction of two calls of @f n@, so it is true with probability @2^-2^(n+1)@. Each @f n@ is a
 -- function of its own, compiled once and called twice.
 family :: forall {k} (b :: k). (CopyDiscard k, Ob b) => Prims b -> Int -> Unit ~> b
-family p 0 = toSMC @I @(F b) \() -> liftExpr @(F _) (andP p) (flipP p 0.5, flipP p 0.5)
-family p n = let f = family p (n - 1) in toSMC @I @(F b) \() -> liftExpr @(F _) (andP p) (f, f)
+family p 0 = runSqt @I @(F b) \() -> liftExpr @(F _) (andP p) (flipP p 0.5, flipP p 0.5)
+family p n = let f = family p (n - 1) in runSqt @I @(F b) \() -> liftExpr @(F _) (andP p) (f, f)
 
 -- * Inference
 

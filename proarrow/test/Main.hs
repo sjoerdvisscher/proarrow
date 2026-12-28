@@ -76,7 +76,7 @@ import Props.Paths qualified as Paths
 import Props.PointedHask qualified as PointedHask
 import Props.Probability qualified as Probability
 import Props.Pure qualified as Pure
-import Props.SMC qualified as SMC
+import Props.Sequent qualified as Sqt
 import Props.Sheaf qualified as Sheaf
 import Props.Sheaf.Chain qualified as SheafChain
 import Props.Sheaf.Collage qualified as SheafCollage
@@ -133,7 +133,7 @@ main =
           , Simplex.test
           , Simulator.test
           , EinsumProps.test
-          , SMC.test
+          , Sqt.test
           , Strictified.test
           , Squares.test
           , Span.test

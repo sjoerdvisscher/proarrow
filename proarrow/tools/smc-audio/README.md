@@ -1,4 +1,4 @@
-# Hear an SMC program
+# Hear a Sequent program
 
 From the repository root:
 
@@ -12,8 +12,8 @@ repeating echoes. `echo.svg` draws the network that produces them.
 The program is the feedback connection itself:
 
 ```haskell
-echoWith mix delay = proc @(F a) @(F a) \input -> SMC.do
-  rec output <- SMC.do
+echoWith mix delay = proc @(F a) @(F a) \input -> Sqt.do
+  rec output <- Sqt.do
         wet <- delay -< output
         mix -< (input, wet)
   output
@@ -30,7 +30,7 @@ an arrow combinator.
 
 `echoWith` is interpreted twice: `Arr SF` uses Yampa to process audio, and `Svg` draws the
 mixer, delay and feedback wire. The implementation is shared; only the supplied boxes change.
-Yampa is wrapped with `Arr`, which supplies SMC's promonad and feedback instances from
+Yampa is wrapped with `Arr`, which supplies Sequent's promonad and feedback instances from
 `Arrow` and `ArrowLoop`.
 
 The executable samples five seconds at 44,100 Hz and writes mono, 16-bit PCM WAV files using

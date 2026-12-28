@@ -26,9 +26,9 @@ import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.HaskValue (HaskValue (..))
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
 import Proarrow.Profunctor.Representable (Representable (..))
-import Proarrow.Tools.SMC (cont, cut, give, thunk)
-import Proarrow.Tools.SMC qualified as S
-import Proarrow.Tools.SMC.Internal.Sequent (Judgement (..))
+import Proarrow.Tools.Sequent (cont, cut, give, thunk)
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Internal.Sequent (Judgement (..))
 import Prelude (Bool (..), all, not, uncurry, ($), (&&), (==))
 
 -- The two negations change side. Neither applies Dual.
@@ -98,28 +98,28 @@ roundTrips = all (\f -> agrees (pair f)) (tables (tables bits))
         [(x, y) | x <- bits, y <- bits]
 
 -- Both negations cancel by construction.
-type BitP = S.F Bit
-type BitN = S.G (OP Bit)
+type BitP = Sqt.F Bit
+type BitN = Sqt.G (OP Bit)
 
-cancel :: S.V @Pole (S.CoNeg (S.Neg BitP)) ~> Bit
+cancel :: Sqt.V @Pole (Sqt.CoNeg (Sqt.Neg BitP)) ~> Bit
 cancel = id
 
-cancelN :: S.C @Pole (S.Consumer (S.Covalue BitN)) ~> OP Bit
+cancelN :: Sqt.C @Pole (Sqt.Consumer (Sqt.Covalue BitN)) ~> OP Bit
 cancelN = id
 
 -- Opposition exchanges products and coproducts, including their units.
-poleWith :: S.C @Pole (S.Consumer a S.:&& S.Consumer b) :~: OP (S.V (a S.:|| b))
+poleWith :: Sqt.C @Pole (Sqt.Consumer a Sqt.:&& Sqt.Consumer b) :~: OP (Sqt.V (a Sqt.:|| b))
 poleWith = Refl
 
-polePlus :: S.C @Pole (S.Consumer a S.:|| S.Consumer b) :~: OP (S.V (a S.:&& b))
+polePlus :: Sqt.C @Pole (Sqt.Consumer a Sqt.:|| Sqt.Consumer b) :~: OP (Sqt.V (a Sqt.:&& b))
 polePlus = Refl
 
-poleTerminal :: S.V (S.Covalue S.Zero :: S.DialogueForm k S.P) :~: S.V (S.Top :: S.DialogueForm k S.P)
+poleTerminal :: Sqt.V (Sqt.Covalue Sqt.Zero :: Sqt.DialogueForm k Sqt.P) :~: Sqt.V (Sqt.Top :: Sqt.DialogueForm k Sqt.P)
 poleTerminal = Refl
 
 -- Down (Up Bit) admits computations which are not returned bits.
-type Shifted = S.V @Pole (S.Thunk BitP)
-type ShiftedN = S.C @Pole (S.Up (S.Dn BitN))
+type Shifted = Sqt.V @Pole (Sqt.Thunk BitP)
+type ShiftedN = Sqt.C @Pole (Sqt.Up (Sqt.Dn BitN))
 
 separate :: Bool
 separate =
@@ -141,14 +141,14 @@ separate =
 -- Capture the continuation as a value so the inner consumer can
 -- close over it. The original output survives both cuts.
 relay :: Bool -> Cps (C () :: CPS Bool) (C ((Bool -> Bool) -> Bool))
-relay x = S.runClosed @Pole @(S.Up BitP) $ S.doubleNegC $ cont @(S.Covalue (S.Up BitP)) \out ->
+relay x = Sqt.runClosed @Pole @(Sqt.Up BitP) $ Sqt.doubleNegC $ cont @(Sqt.Covalue (Sqt.Up BitP)) \out ->
   cut
     ( cont @BitP @1 \v ->
         cut
-          (cont @(S.Receiver BitP) @2 \k -> cut (S.force k) v)
-          (thunk (cont @BitP @2 \w -> S.cutN (give w) out))
+          (cont @(Sqt.Receiver BitP) @2 \k -> cut (Sqt.force k) v)
+          (thunk (cont @BitP @2 \w -> Sqt.cutN (give w) out))
     )
-    (Cps (\() -> x) S.-$ S.unitV)
+    (Cps (\() -> x) Sqt.-$ Sqt.unitV)
 
 relayChecks :: Bool
 relayChecks = all (\(x, k) -> unCps (relay x) () k == k x) [(x, k) | x <- bits, k <- tables bits]
@@ -164,24 +164,24 @@ effects = [\x k -> t x (k False) (k True) | t <- tables (tables (tables bits))]
 
 -- The wire for a negative result is the representing object of Pole.
 -- This equality concerns the target alone, independently of the source profunctor.
-indexedObject :: forall {k} (b :: S.DialogueForm k S.N). S.V (S.Dn b) :~: (Pole % S.C @Pole b)
+indexedObject :: forall {k} (b :: Sqt.DialogueForm k Sqt.N). Sqt.V (Sqt.Dn b) :~: (Pole % Sqt.C @Pole b)
 indexedObject = Refl
 
 -- Carry the second input across a computation on the first. Convert
 -- before and after the bind, while both contexts are still open.
-type Two = BitP S.:** BitP
-type Program = S.V @Pole Two ~> S.V @Pole (S.Thunk Two)
+type Two = BitP Sqt.:** BitP
+type Program = Sqt.V @Pole Two ~> Sqt.V @Pole (Sqt.Thunk Two)
 
 ordinary :: Effect -> Program
-ordinary f = S.toPole @Two @(S.Thunk Two) \(x, y) -> thunk S.do
-  z <- S.liftExpr @(S.Up BitP) (tabulate @Pole (Cps f)) x
+ordinary f = Sqt.toPole @Two @(Sqt.Thunk Two) \(x, y) -> thunk Sqt.do
+  z <- Sqt.liftExpr @(Sqt.Up BitP) (tabulate @Pole (Cps f)) x
   give (z, y)
 
 viaPole :: Effect -> Program
-viaPole f = S.toPole @Two @(S.Thunk Two) \(x, y) ->
+viaPole f = Sqt.toPole @Two @(Sqt.Thunk Two) \(x, y) ->
   thunk
-    ( S.do
-        z <- S.force (S.liftExpr @(S.Thunk BitP) @BitP (Cps f) x)
+    ( Sqt.do
+        z <- Sqt.force (Sqt.liftExpr @(Sqt.Thunk BitP) @BitP (Cps f) x)
         (z, y)
     )
 
@@ -196,15 +196,15 @@ indexedBind = all agrees effects
 
 -- Co-Yoneda on the right. Only Pole has to be representable.
 fromPoleTerm
-  :: forall {j} {k} (b :: S.DialogueForm j S.N) (p :: j +-> k) d g
+  :: forall {sc} {j} {k} (b :: Sqt.DialogueForm j Sqt.N) (p :: j +-> k) d g
    . (Dialogue j, Profunctor p)
-  => (p :.: Pole) (S.Env @p g) (S.C @Pole b) -> S.Expr @p d g (S.G (Pole % S.C @Pole b))
+  => (p :.: Pole) (Sqt.Env @p g) (Sqt.C @Pole b) -> Sqt.Expr @p sc d g (Sqt.G (Pole % Sqt.C @Pole b))
 fromPoleTerm (m :.: k) = Sequent (rmap (index k) m)
 
 toPoleTerm
-  :: forall {j} {k} (b :: S.DialogueForm j S.N) (p :: j +-> k) d g
-   . (Dialogue j, Ob (S.C @Pole b))
-  => S.Expr @p d g (S.G (Pole % S.C @Pole b)) -> (p :.: Pole) (S.Env @p g) (S.C @Pole b)
+  :: forall {sc} {j} {k} (b :: Sqt.DialogueForm j Sqt.N) (p :: j +-> k) d g
+   . (Dialogue j, Ob (Sqt.C @Pole b))
+  => Sqt.Expr @p sc d g (Sqt.G (Pole % Sqt.C @Pole b)) -> (p :.: Pole) (Sqt.Env @p g) (Sqt.C @Pole b)
 toPoleTerm (Sequent m) = m :.: repUniv
 
 type Logged = (HaskValue [Bool] :*: Cps) :: CAT (CPS Bool)
@@ -217,12 +217,12 @@ loggedIndex = all agrees effects
     step :: Logged Bit Bit
     step = HaskValue [True] :*: Cps not
     agrees f =
-      let m :: S.Expr @Logged 1 (S.Local 0 (S.F Bit)) (S.G (Pole % S.C @Pole (S.Up BitP)))
-          m = fromPoleTerm @(S.Up BitP) (step :.: tabulate (Cps f))
-          observe :: S.Expr @Logged 1 (S.Local 0 (S.F Bit)) (S.G (Pole % S.C @Pole (S.Up BitP))) -> Bool
+      let m :: Sqt.Expr @Logged () 1 (Sqt.Local 0 (Sqt.F Bit)) (Sqt.G (Pole % Sqt.C @Pole (Sqt.Up BitP)))
+          m = fromPoleTerm @(Sqt.Up BitP) (step :.: tabulate (Cps f))
+          observe :: Sqt.Expr @Logged () 1 (Sqt.Local 0 (Sqt.F Bit)) (Sqt.G (Pole % Sqt.C @Pole (Sqt.Up BitP))) -> Bool
           observe (Sequent (((HaskValue events :*: Cps run)))) =
             events == [True] && sameOn bits (tables bits) run (\x -> f (not x))
-      in observe m && observe (fromPoleTerm @(S.Up BitP) (toPoleTerm @(S.Up BitP) m))
+      in observe m && observe (fromPoleTerm @(Sqt.Up BitP) (toPoleTerm @(Sqt.Up BitP) m))
 
 producer :: Effect -> Duploid V V
 producer f = Duploid (Pairing (Cps f))

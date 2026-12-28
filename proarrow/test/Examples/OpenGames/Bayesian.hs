@@ -7,7 +7,7 @@
 -- Sequential composition and independent parallel play form a symmetric
 -- monoidal category, modulo strategy bijections and diagnostic permutations.
 --
--- The SMC helpers mirror "Examples.OpenGames.Deterministic". 'choose' and
+-- The Sequent helpers mirror "Examples.OpenGames.Deterministic". 'choose' and
 -- 'decide' enumerate pure policies; 'chooseMixed' and 'decideMixed' accept a
 -- finite catalogue of candidate randomisations. Evaluation checks deviations
 -- to /all/ legal pure actions, including ones outside the candidate catalogue.
@@ -102,7 +102,7 @@ import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Proarrow.Promonad.Pure (WithPure (Pure), liftWithPure, lowerWithPure)
-import Proarrow.Tools.SMC (Expr, Model, SYN ((:**)), liftExpr, type F)
+import Proarrow.Tools.Sequent (Expr, Model, SYN ((:**)), liftExpr, type F)
 
 type Stochastic = KLEISLI (WithPure (Star (F.Prelude Distribution)))
 
@@ -343,10 +343,10 @@ finish :: (x -> s) -> Game (G x s) (G () ())
 finish f = Game (fromLens (lens (const ()) (\(x, ()) -> f x)))
 
 observe
-  :: forall {c} {p :: Model c BAYESIAN} x s d g d'
+  :: forall {sc} {c} {p :: Model c BAYESIAN} x s d g d'
    . (Profunctor p)
-  => Expr @p d g (F (G x s))
-  -> Expr d' g (F (G x s) :** F (G x ()))
+  => Expr @p sc d g (F (G x s))
+  -> Expr sc d' g (F (G x s) :** F (G x ()))
 observe value =
   liftExpr @(F (G x s) :** F (G x ()))
     (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s))))

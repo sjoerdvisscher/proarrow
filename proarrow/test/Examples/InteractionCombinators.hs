@@ -2,7 +2,7 @@
 {-# LANGUAGE QualifiedDo #-}
 {-# OPTIONS_GHC -O0 #-}
 
--- | Compile SMC terms to Lafont's interaction nets through the Int construction.
+-- | Compile Sequent terms to Lafont's interaction nets through the Int construction.
 module Examples.InteractionCombinators (test) where
 
 import Data.Containers.ListUtils (nubOrd)
@@ -25,9 +25,8 @@ import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Testing (check, expect)
 import Proarrow.Tools.HypergraphRewrite qualified as R
-import Proarrow.Tools.SMC
+import Proarrow.Tools.Sequent
   ( KnownObj
-  , Match
   , Next
   , POS
   , SYN (I, (:**), (:->))
@@ -35,13 +34,13 @@ import Proarrow.Tools.SMC
   , V
   , dup
   , lam
-  , toSMC
+  , runSqt
   , unit
   , (!)
   , (-$)
   , type F
   )
-import Proarrow.Tools.SMC qualified as SMC (liftExpr, (>>), (>>=))
+import Proarrow.Tools.Sequent qualified as Sqt (Root, Scoped, liftExpr, (>>), (>>=))
 
 data Agent = Gamma | Delta | Epsilon
   deriving (Eq, Ord, Show)
@@ -145,12 +144,12 @@ gamma = HG.box Gamma
 -- wire. Packing redirects the two halves of Int's function onto Gamma's
 -- auxiliary ports. Int's composition with the identity lambda joins them.
 identityPackage :: Unit ~> Value
-identityPackage = pack . toSMC @I @FunctionSyntax (\() -> lam id)
+identityPackage = pack . runSqt @I @FunctionSyntax (\() -> lam id)
   where
     pack :: Function ~> Value
     pack = Int ((swap @Net @Wire @Wire ** joinWires) . (gamma ** wire))
 
--- Packaging puts a closed function behind one principal wire, so SMC can
+-- Packaging puts a closed function behind one principal wire, so Sequent can
 -- duplicate or erase the whole package with Delta or Epsilon. Each application
 -- needs the function's argument and result wires. Opening a copy exposes
 -- those wires through a Gamma whose principal port meets the package.
@@ -174,13 +173,13 @@ identityPackage = pack . toSMC @I @FunctionSyntax (\() -> lam id)
 --                  argument ─────────── result
 openPackage :: Value ~> Function
 openPackage = Int $
-  toSMC @(F Wire :** F Wire) @(F Wire) \(package, argument) -> SMC.do
-    ((principal, result), input) <- SMC.liftExpr @(F Wire :** F Wire :** F Wire) @I gamma ()
+  runSqt @(F Wire :** F Wire) @(F Wire) \(package, argument) -> Sqt.do
+    ((principal, result), input) <- Sqt.liftExpr @(F Wire :** F Wire :** F Wire) @I gamma ()
     joinWires -$ (package, principal)
     joinWires -$ (argument, input)
     result
 
--- SMC requests concrete agents on package wires. The example checks their
+-- Sequent requests concrete agents on package wires. The example checks their
 -- behaviour after interaction with a closed package. Raw graphs distinguish
 -- different fan-out trees and the order of a Delta's auxiliary ports.
 instance Comonoid Value where
@@ -192,30 +191,30 @@ instance CocommutativeComonoid Value
 -- Compile a term in Int and expose its positive and negative wires as graph ports.
 toNet
   :: forall (a :: POS (INT Net)) (b :: POS (INT Net)) t cont h
-   . (KnownObj a, Match 0 a t h '[], ToExpr cont (Next 0 t) h b)
-  => (t -> cont)
+   . (KnownObj a, Sqt.Root a t h cont, ToExpr cont () (Next 0 t) h b)
+  => (forall sc. Sqt.Scoped sc t -> Sqt.Scoped sc cont)
   -> (IntPlus (V a) ** IntMinus (V b)) ~> (IntMinus (V a) ** IntPlus (V b))
-toNet term = case toSMC @a @b term of
+toNet term = case runSqt @a @b @t @h @cont (\ @sc -> term @sc) of
   Int graph -> graph
 
 duplicateNet :: Routing
-duplicateNet = toNet @(F Value :** F Value) @(F Value :** F Value) \(x, y) -> SMC.do
+duplicateNet = toNet @(F Value :** F Value) @(F Value :** F Value) \(x, y) -> Sqt.do
   f <- identityPackage -$ unit
   ((openPackage -$ f) ! x, (openPackage -$ f) ! y)
 
 tripleNet :: (HG.Wires HG.W3 :: Net) ~> HG.Wires HG.W3
-tripleNet = toNet @((F Value :** F Value) :** F Value) @((F Value :** F Value) :** F Value) \(x, y, z) -> SMC.do
+tripleNet = toNet @((F Value :** F Value) :** F Value) @((F Value :** F Value) :** F Value) \((x, y), z) -> Sqt.do
   f <- identityPackage -$ unit
   ((openPackage -$ f) ! x, (openPackage -$ f) ! y, (openPackage -$ f) ! z)
 
 copyDiscardNet :: Wire ~> Wire
-copyDiscardNet = toNet @(F Value) @(F Value) \x -> SMC.do
+copyDiscardNet = toNet @(F Value) @(F Value) \x -> Sqt.do
   f <- identityPackage -$ unit
   (keep, _) <- dup f
   (openPackage -$ keep) ! x
 
 discardNet :: (Unit :: Net) ~> Unit
-discardNet = toNet @I @I \() -> SMC.do
+discardNet = toNet @I @I \() -> Sqt.do
   identityPackage -$ unit
   ()
 
@@ -237,22 +236,22 @@ packageTree :: ((Unit :: Net) ~> HG.Wires HG.W3) -> (Unit :: Net) ~> HG.Wires HG
 packageTree constructor = (wire ** wire ** joinWires ** wire ** wire) . (constructor ** constructor)
 
 capturePackage :: Value ~> Value
-capturePackage = packCapture . toSMC @(F Value) @ClosureSyntax (\x -> lam (! x))
+capturePackage = packCapture . runSqt @(F Value) @ClosureSyntax (\x -> lam (! x))
 
 packCapture :: Closure ~> Value
 packCapture = Int $
-  toSMC @(F Wire :** F Wire) @(F Wire :** F Wire) \(argument, result) -> SMC.do
+  runSqt @(F Wire :** F Wire) @(F Wire :** F Wire) \(argument, result) -> Sqt.do
     (principal, argumentPort, resultPort, reply) <-
-      SMC.liftExpr @(F Wire :** F Wire :** F Wire :** F Wire) @I (packageTree gamma) ()
+      Sqt.liftExpr @(F Wire :** F Wire :** F Wire :** F Wire) @I (packageTree gamma) ()
     joinWires -$ (argument, argumentPort)
     joinWires -$ (result, resultPort)
     (reply, principal)
 
 openCapture :: Value ~> Closure
 openCapture = Int $
-  toSMC @(F Wire :** F Wire) @(F Wire :** F Wire) \(package, reply) -> SMC.do
+  runSqt @(F Wire :** F Wire) @(F Wire :** F Wire) \(package, reply) -> Sqt.do
     (principal, argument, result, replyPort) <-
-      SMC.liftExpr @(F Wire :** F Wire :** F Wire :** F Wire) @I (packageTree ((wire ** swap @Net @Wire @Wire) . gamma)) ()
+      Sqt.liftExpr @(F Wire :** F Wire :** F Wire :** F Wire) @I (packageTree ((wire ** swap @Net @Wire @Wire) . gamma)) ()
     joinWires -$ (package, principal)
     joinWires -$ (reply, replyPort)
     (argument, result)
@@ -263,7 +262,7 @@ openCapture = Int $
 --   (k ! g, k ! h)
 --
 -- Using k twice requires a CocommutativeComonoid instance for Closure.
--- Packing it as Value gives SMC the copy operation that emits a Delta.
+-- Packing it as Value gives Sequent the copy operation that emits a Delta.
 duplicateCapture :: (HG.Wires HG.W3 :: Net) ~> HG.Wires HG.W4
 duplicateCapture = useCaptureTwice capturePackage
 
@@ -273,12 +272,12 @@ sharedApplication :: (HG.Wires HG.W3 :: Net) ~> HG.Wires HG.W4
 sharedApplication =
   useCaptureTwice $
     packCapture
-      . toSMC @(F Value) @ClosureSyntax (\x -> lam (\f -> f ! (identityFunction ! x)))
+      . runSqt @(F Value) @ClosureSyntax (\x -> lam (\f -> f ! (identityFunction ! x)))
   where
-    identityFunction = SMC.liftExpr @(F Function :: POS (INT Net)) openPackage identityPackage
+    identityFunction = Sqt.liftExpr @(F Function :: POS (INT Net)) openPackage identityPackage
 
 useCaptureTwice :: (Value ~> Value) -> (HG.Wires HG.W3 :: Net) ~> HG.Wires HG.W4
-useCaptureTwice package = toNet @((F Value :** FunctionSyntax) :** FunctionSyntax) @(F Value :** F Value) \(x, g, h) -> SMC.do
+useCaptureTwice package = toNet @((F Value :** FunctionSyntax) :** FunctionSyntax) @(F Value :** F Value) \((x, g), h) -> Sqt.do
   f <- package -$ x
   ((openCapture -$ f) ! g, (openCapture -$ f) ! h)
 
@@ -312,7 +311,7 @@ test =
         expect "normal form reached" R.NormalForm (R.normalisationStatus result)
         expect "one copy, one fan annihilation, two erasures and one application" 5 (R.normalisationRewrites result)
         check "the surviving application is the identity wire" (HG.isomorphic wire (R.normalisedGraph result))
-    , testProperty "SMC erases an unused identity package" $ do
+    , testProperty "Sequent erases an unused identity package" $ do
         rules <- either testFailed pure interactionRules
         let result = R.normalise (R.RewriteLimits (Just 2) Nothing) rules discardNet
             (nodes, _, _, boxes) = HG.hypergraphParts (R.normalisedGraph result)

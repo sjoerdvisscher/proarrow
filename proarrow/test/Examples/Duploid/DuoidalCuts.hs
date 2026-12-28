@@ -34,8 +34,8 @@ import Proarrow.Profunctor.Instance.Day (Day (..), DayUnit (..), day)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Representable (Rep (..), Representable (..))
 import Proarrow.Testing (expect)
-import Proarrow.Tools.SMC (consume, liftExpr, mu, produce, runExpr, (<|), type F, type G, type (:**))
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (consume, liftExpr, mu, produce, runExpr, (<|), type F, type G, type (:**))
+import Proarrow.Tools.Sequent qualified as Sqt
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude (Bool (..), Int, ($), (*), (+))
@@ -108,8 +108,8 @@ program
 program f g = unProf (index command)
   where
     command :: Command k (Day z x) (SUB (E (w :.: y)))
-    command = runExpr @(ModelAt k) @(F _ :** F _) @(G _ :** G _) \(z, x) ->
-      mu \(done, kept) -> SMC.do
+    command = runExpr @(ModelAt k) @(F z :** F x) @(G (SUB (E w)) :** G (SUB (E y))) \(z, x) ->
+      mu @(G (SUB (E w)) :** G (SUB (E y))) \(done, kept) -> Sqt.do
         a <- produce @(F a) \next -> (next, kept) <| liftExpr (Rep (Prof f)) x
         done <| liftExpr (Rep (Prof g)) (z, a)
 
@@ -171,7 +171,7 @@ type I0 = DayUnit :: CAT Bit
 type BOut = SUB (E J) :: StrongSub Bit
 type DOut = SUB (E (J :+: J)) :: StrongSub Bit
 
--- Empty residual contexts. Exercise both SMC cuts through Plain.
+-- Empty residual contexts. Exercise both Sequent cuts through Plain.
 pos :: forall a x w. (Profunctor a, Profunctor x, Ob w) => Q x (Q %% a) -> Q a w -> Q x w
 pos f g = case cutWithP @(ModelAt Bit) @a @x @Unit @Unit @w
   (rmap rightUnitorInv f)
@@ -205,12 +205,12 @@ observe (Rep (Prof n)) = (at Zero, at One)
 -- The first bind is the outer cut. Only the order of the binds changes.
 tagAfter, tagBefore :: Q J DOut
 tagAfter = runExpr @(ModelAt Bit) @(F _) @(G _) \x ->
-  mu \done -> SMC.do
+  mu \done -> Sqt.do
     k <- consume @(G BOut) \q -> done <| liftExpr tag q
     a <- produce @(F I0) \next -> next <| liftExpr feed x
     k <| liftExpr middle a
 tagBefore = runExpr @(ModelAt Bit) @(F _) @(G _) \x ->
-  mu \done -> SMC.do
+  mu \done -> Sqt.do
     a <- produce @(F I0) \next -> next <| liftExpr feed x
     k <- consume @(G BOut) \q -> done <| liftExpr tag q
     k <| liftExpr middle a

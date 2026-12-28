@@ -13,15 +13,15 @@ and string diagrams. Choose a starting point:
   start with familiar matrix operations, then see how the same notation describes relations,
   string diagrams, and tensor networks, and why contraction order matters.
 - [Programming with monoidal categories](https://github.com/sjoerdvisscher/proarrow/wiki/Programming-with-monoidal-categories):
-  build quantum circuits and audio feedback with `Proarrow.Tools.SMC`, then explore traces,
-  functions, copying, and duals. See also [SMC on one page](SMC.md).
+  build quantum circuits and audio feedback with `Proarrow.Tools.Sequent`, then explore traces,
+  functions, copying, and duals. See also [Sequent on one page](Sequent.md).
 - [A clocked digital circuit](https://github.com/sjoerdvisscher/proarrow/wiki/A-clocked-digital-circuit):
   follow a four-bit counter from named wires to gates, simulated waveforms, and Verilog.
 - [From a build pipeline to a parallel schedule](https://github.com/sjoerdvisscher/proarrow/wiki/From-a-build-pipeline-to-a-parallel-schedule):
   describe a build once, expose independent jobs through graph read-back, and run and measure
   the resulting concurrent schedule.
 - [Producers, consumers and sessions](https://github.com/sjoerdvisscher/proarrow/wiki/Producers-consumers-and-sessions):
-  compare categorical morphisms, session processes, the μμ̃-calculus, and SMC terms on the same
+  compare categorical morphisms, session processes, the μμ̃-calculus, and Sequent terms on the same
   examples, then connect them to call by push value.
 - [Optics in proarrow](https://github.com/sjoerdvisscher/proarrow/wiki/Optics-in-proarrow):
   for readers familiar with mixed optics, see how witness pairs and their eliminators define

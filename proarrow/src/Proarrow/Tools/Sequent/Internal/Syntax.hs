@@ -1,9 +1,9 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE TypeFamilyDependencies #-}
 
--- | Internal module of "Proarrow.Tools.SMC": the type expressions of terms, and how they stand for
+-- | Internal module of "Proarrow.Tools.Sequent": the type expressions of terms, and how they stand for
 -- objects. It exports everything, also what the public module keeps hidden.
-module Proarrow.Tools.SMC.Internal.Syntax (module Proarrow.Tools.SMC.Internal.Syntax, module Proarrow.Tools.SMC.Internal.Model) where
+module Proarrow.Tools.Sequent.Internal.Syntax (module Proarrow.Tools.Sequent.Internal.Syntax, module Proarrow.Tools.Sequent.Internal.Model) where
 
 import Data.Kind (Constraint, Type)
 import Proarrow.Adjunction (AdjointEquivalence)
@@ -21,7 +21,7 @@ import Proarrow.Object (Obj)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
-import Proarrow.Tools.SMC.Internal.Model
+import Proarrow.Tools.Sequent.Internal.Model
 import Prelude (type (~))
 
 -- | The direction of arrows at either endpoint, independent of polarity.
@@ -176,10 +176,10 @@ type family Eval q a where
 -- | Specialise the two sides to a category and its opposite.
 type DialogueForm k s = Form (Pole @k) s
 
--- | Positive SMC formulas.
+-- | Positive Sequent formulas.
 type POS k = Form (Id :: CAT k) P
 
--- | Negative SMC formulas.
+-- | Negative Sequent formulas.
 type NEG k = Form (Id :: CAT k) N
 
 -- An opposite formula already denotes an OP object. Rotation only adds

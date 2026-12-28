@@ -21,9 +21,9 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), tripleNeg)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
 import Proarrow.Core (Ob, Promonad (..))
 import Proarrow.Testing (check)
-import Proarrow.Tools.SMC (Receiver, SYN ((:**)), cont, cut, toPole, type F)
-import Proarrow.Tools.SMC qualified as SMC
-import Proarrow.Tools.SMC.Examples (combineDualT)
+import Proarrow.Tools.Sequent (Receiver, SYN ((:**)), cont, cut, toPole, type F)
+import Proarrow.Tools.Sequent qualified as Sqt
+import Proarrow.Tools.Sequent.Examples (combineDualT)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, (**), (.))
@@ -380,10 +380,10 @@ test =
             hidden = invoke . (w ** id) . leftUnitorInv
             separated = curryDual @Syntax @Unit @Block (dualUnitInv . e . leftUnitor) . e
             crossed = toPole @(Receiver (F X) :** F X) @(Receiver (Receiver (F X) :** F X)) \(k, x) ->
-              SMC.thunk
-                ( cont \(h, y) -> SMC.do
-                    cut (SMC.force h) x
-                    cut (SMC.force k) y
+              Sqt.thunk
+                ( cont \(h, y) -> Sqt.do
+                    cut (Sqt.force h) x
+                    cut (Sqt.force k) y
                 )
             block = T (D A) A
         check "extrusion" (direct hidden == direct separated)

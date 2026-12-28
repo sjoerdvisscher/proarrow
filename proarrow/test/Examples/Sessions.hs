@@ -1,7 +1,7 @@
 {-# LANGUAGE QualifiedDo #-}
 
 -- | The internet commerce example of Wadler's /Propositions as Sessions/ (JFP version), with
--- "Proarrow.Tools.SMC" as the process calculus, run in 'LINEAR', and extended with a broker.
+-- "Proarrow.Tools.Sequent" as the process calculus, run in 'LINEAR', and extended with a broker.
 --
 -- A seller is a computation function. Applying it supplies the order details
 -- and leaves the receipt as the result. In a choice or a broker we can instead
@@ -30,7 +30,7 @@ import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Induced (Induced)
 import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Testing (check)
-import Proarrow.Tools.SMC
+import Proarrow.Tools.Sequent
   ( Consumer
   , Expr
   , Receiver
@@ -56,7 +56,7 @@ import Proarrow.Tools.SMC
   , type F
   , type G
   )
-import Proarrow.Tools.SMC qualified as SMC ((>>=))
+import Proarrow.Tools.Sequent qualified as Sqt ((>>=))
 
 test :: TestTree
 test =
@@ -76,7 +76,7 @@ test =
         check "wrong receipt" (observe brokeredDeal == "tea, paid with 1234 (via broker)")
     , testProperty "the direct broker at Pole agrees with the session" $
         check "wrong receipt" (observe directDeal == observe brokeredDeal)
-    , testProperty "the direct broker in ordinary SMC agrees with the session" $
+    , testProperty "the direct broker in ordinary Sequent agrees with the session" $
         check "wrong receipt" (plainDeal == observe brokeredDeal)
     ]
 
@@ -101,7 +101,7 @@ type Result = F Receipt
 type Sell = Consumer Details :** Up Result
 type Buy = Details :** Receiver Result
 
-seller :: Expr @Pole d '[] Sell
+seller :: Expr @Pole sc d '[] Sell
 seller = lamC @Details \details -> give (computeByHand -$ details)
 
 deal :: Unit ~> Dual (Dual Receipt)
@@ -109,7 +109,7 @@ deal = runClosed @Pole @(Up Result) (applyC seller (tea, card))
 
 -- Supplying the return address explicitly turns the same seller into
 -- a consumer of a complete order.
-acceptOrder :: Expr @Pole d '[] (Consumer Buy)
+acceptOrder :: Expr @Pole sc d '[] (Consumer Buy)
 acceptOrder = operation (runExpr @Pole @I @Sell \() -> seller)
 
 -- * Asking the price
@@ -117,13 +117,13 @@ acceptOrder = operation (runExpr @Pole @I @Sell \() -> seller)
 type Shop = F Name :** Receiver (F Price)
 type Quote = Consumer (F Name) :** Up (F Price)
 
-quoter :: Expr @Pole d '[] Quote
+quoter :: Expr @Pole sc d '[] Quote
 quoter = lamC @(F Name) \name -> give (lookupPrice -$ name)
 
 ask :: Unit ~> Dual (Dual Price)
 ask = runClosed @Pole @(Up (F Price)) (applyC quoter tea)
 
-acceptQuery :: Expr @Pole d '[] (Consumer Shop)
+acceptQuery :: Expr @Pole sc d '[] (Consumer Shop)
 acceptQuery = operation (runExpr @Pole @I @Quote \() -> quoter)
 
 -- * Choosing
@@ -132,7 +132,7 @@ acceptQuery = operation (runExpr @Pole @I @Quote \() -> quoter)
 -- therefore end in a command, even though their replies differ.
 type Select = Buy :|| Shop
 
-choice :: Expr @Pole 0 '[] (Consumer Select)
+choice :: Expr @Pole sc 0 '[] (Consumer Select)
 choice = cont @Select \x ->
   caseOf x (cut acceptOrder) (cut acceptQuery)
 
@@ -151,8 +151,8 @@ selectShop = runClosed @Pole @(Consumer (Receiver (F Price))) $ cont \r ->
 -- address so the receipt gets annotated on the way back.
 type Ports = Thunk Buy :** Receiver Buy
 
-broker :: Expr @Pole 0 '[] (Consumer Ports)
-broker = cont \(fromBuyer, toSeller) -> SMC.do
+broker :: Expr @Pole sc 0 '[] (Consumer Ports)
+broker = cont \(fromBuyer, toSeller) -> Sqt.do
   (name, credit, toBuyer) <- force fromBuyer
   forward <- thunk (cont \receipt -> cut (force toBuyer) (annotate -$ receipt))
   cut (force toSeller) (name, credit, forward)
@@ -172,7 +172,7 @@ brokerDirect
   => p (Name ** Credit) (p %% Receipt)
   -> p Receipt b
   -> p (Name ** Credit) b
-brokerDirect sell reply = runExpr @p @(F Name :** F Credit) @(G b) \(name, credit) -> SMC.do
+brokerDirect sell reply = runExpr @p @(F Name :** F Credit) @(G b) \(name, credit) -> Sqt.do
   receipt <- liftExpr @(Up Result) sell (name, credit)
   liftExpr @(G b) (lmap annotate reply) receipt
 

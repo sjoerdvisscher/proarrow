@@ -1,6 +1,6 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Cartesian terms, using the syntax and binders of "Proarrow.Tools.SMC" in 'PROD' @k@.
+-- | Cartesian terms, using the syntax and binders of "Proarrow.Tools.Sequent" in 'PROD' @k@.
 -- Its tensor is the product of @k@, independently of any monoidal structure on @k@ itself.
 -- 'F' embeds a base object, @a ':**' b@ is a product, and @a ':->' b@ is the exponential
 -- of 'PROD' @k@. 'toCCC' compiles a function on terms and unwraps the resulting arrow into @k@.
@@ -9,7 +9,7 @@
 -- 'Closed' @('PROD' k)@ for 'lam' and '(!)', coproducts for 'inl' and 'inr', and
 -- 'Proarrow.Category.Monoidal.Distributive.Distributive' @('PROD' k)@ for 'caseOf'. Copying and
 -- discarding are supplied by products. The patterns, contexts and @QualifiedDo@ notation are
--- those of SMC; see "Proarrow.Tools.SMC" for their use, including 'recast' across binding depths.
+-- those of Sequent; see "Proarrow.Tools.Sequent" for their use, including 'recast' across binding depths.
 --
 -- > import Prelude hiding ((**))
 -- > import Proarrow.Tools.CCC (SYN (..), type F, toCCC, (**))
@@ -88,30 +88,30 @@ import Proarrow.Category.Monoidal.Distributive (Distributive)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts, type (||))
 import Proarrow.Core (CategoryOf (..), Is, UN)
 import Proarrow.Limit.BinaryProduct (HasProducts, PROD (..), Prod (..), type (&&))
-import Proarrow.Tools.SMC hiding (F, Interp, lift, (-<))
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent hiding (F, Interp, lift, (-<))
+import Proarrow.Tools.Sequent qualified as Sqt
 import Prelude (uncurry)
 
 -- | Assemble a value from a term, a constant or a tuple.
-toTerm :: forall {k} t d g (a :: POS k). (ToExpr t d g a) => t -> Term d g a
+toTerm :: forall {sc} {k} t d g (a :: POS k). (ToExpr t sc d g a) => t -> Term sc d g a
 toTerm = assemble @_ @P
 
--- | A base-category object in the SMC syntax over 'PROD' @k@.
+-- | A base-category object in the Sequent syntax over 'PROD' @k@.
 type F :: k -> POS (PROD k)
-type F a = SMC.F (PR a)
+type F a = Sqt.F (PR a)
 
 -- | The base-category object a cartesian type expression stands for.
 type Interp :: POS (PROD k) -> k
 type Interp (a :: POS (PROD k)) = UN PR (V a)
 
--- | Compile a function on terms into an arrow of @k@. The input arrives through an SMC pattern,
+-- | Compile a function on terms into an arrow of @k@. The input arrives through a Sequent pattern,
 -- a variable, @()@, or a tuple, and the body's operations determine the additional structure needed.
 {-# INLINE toCCC #-}
 toCCC
   :: forall {k} (a :: POS (PROD k)) b t cont h
-   . (HasProducts k, KnownObj a, Match 0 a t h '[], ToExpr cont (Next 0 t) h b)
-  => (t -> cont) -> Interp a ~> Interp b
-toCCC f = case SMC.toSMC @a @b f of Prod g -> g
+   . (HasProducts k, KnownObj a, Root a t h cont, ToExpr cont () (Next 0 t) h b)
+  => (forall sc. Scoped sc t -> Scoped sc cont) -> Interp a ~> Interp b
+toCCC f = case Sqt.runSqt @a @b @t @h @cont (\ @sc -> f @sc) of Prod g -> g
 
 -- | 'toCCC' with both boundary objects embedded by 'F'. The surrounding morphism type
 -- determines the input and output objects, so their type applications can be omitted.
@@ -119,27 +119,27 @@ toCCC f = case SMC.toSMC @a @b f of Prod g -> g
 {-# INLINE toCCC1 #-}
 toCCC1
   :: forall {k} (a :: k) b t cont h
-   . (HasProducts k, Ob a, Match 0 (F a) t h '[], ToExpr cont (Next 0 t) h (F b))
-  => (t -> cont) -> a ~> b
-toCCC1 = toCCC @(F a) @(F b)
+   . (HasProducts k, Ob a, Root (F a) t h cont, ToExpr cont () (Next 0 t) h (F b))
+  => (forall sc. Scoped sc t -> Scoped sc cont) -> a ~> b
+toCCC1 = toCCC @(F a) @(F b) @t @cont @h
 
--- | Lift a base-category arrow onto terms. The type expressions can be composite, as in SMC's
--- 'Proarrow.Tools.SMC.liftExpr'; use type applications when their interpretations do not determine them.
+-- | Lift a base-category arrow onto terms. The type expressions can be composite, as in Sequent's
+-- 'Proarrow.Tools.Sequent.liftExpr'; use type applications when their interpretations do not determine them.
 {-# INLINE lift #-}
 lift
-  :: forall {k} (a :: POS (PROD k)) b d g t
-   . (CategoryOf k, Is PR (V a), Is PR (V b), ToExpr t d g a)
-  => Interp a ~> Interp b -> t -> Term d g b
-lift f = SMC.liftExpr @b @a @t @d @g @d (Prod f)
+  :: forall {sc} {k} (a :: POS (PROD k)) b d g t
+   . (CategoryOf k, Is PR (V a), Is PR (V b), ToExpr t sc d g a)
+  => Interp a ~> Interp b -> t -> Term sc d g b
+lift f = Sqt.liftExpr @b @a @t @d @g @d (Prod f)
 
 -- | Lift a base-category arrow onto a term or tuple of terms, embedding its result by 'F'.
 -- The result object is inferred from the arrow. Use 'lift' for composite result syntax.
 {-# INLINE liftF #-}
 liftF
-  :: forall {k} (a :: POS (PROD k)) b t d g e
-   . (CategoryOf k, Is PR (V a), ToExpr t e g a)
-  => (Interp a ~> b) -> t -> Term d g (F b)
-liftF f = SMC.liftExpr @(F b) @a @t @d @g @e (Prod f)
+  :: forall {sc} {k} (a :: POS (PROD k)) b t d g e
+   . (CategoryOf k, Is PR (V a), ToExpr t sc e g a)
+  => (Interp a ~> b) -> t -> Term sc d g (F b)
+liftF f = Sqt.liftExpr @(F b) @a @t @d @g @e (Prod f)
 
 infixr 0 -<
 
@@ -148,9 +148,9 @@ infixr 0 -<
 -- The @Arrows@ extension must be disabled, since it reserves this symbol.
 {-# INLINE (-<) #-}
 (-<)
-  :: forall {k} (a :: POS (PROD k)) b t d g e
-   . (CategoryOf k, Is PR (V a), ToExpr t e g a)
-  => (Interp a ~> b) -> t -> Term d g (F b)
+  :: forall {sc} {k} (a :: POS (PROD k)) b t d g e
+   . (CategoryOf k, Is PR (V a), ToExpr t sc e g a)
+  => (Interp a ~> b) -> t -> Term sc d g (F b)
 (-<) = liftF @a @b @t @d @g @e
 
 -- | Inject as the right element of a sum.
@@ -194,7 +194,7 @@ curryPair
 curryPair = toCCC @(F a) @(F b :-> (F a :** F b)) (\x -> lam (x,))
 
 -- | Flip the first two arguments of a curried function, supplying its third argument from the
--- second as well. Nested binders and a repeated variable use SMC's contexts.
+-- second as well. Nested binders and a repeated variable use Sequent's contexts.
 --
 -- >>> import Prelude (Bool (..))
 -- >>> flipCurried3 @Bool @Bool @Bool (\_ a _ -> a) True False

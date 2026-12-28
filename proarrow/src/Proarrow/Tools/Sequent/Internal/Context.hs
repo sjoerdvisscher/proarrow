@@ -1,9 +1,9 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Internal module of "Proarrow.Tools.SMC": the contexts of terms, and the operations on them that
+-- | Internal module of "Proarrow.Tools.Sequent": the contexts of terms, and the operations on them that
 -- reorder, copy and discard variables. It exports everything, also what the public module keeps
 -- hidden.
-module Proarrow.Tools.SMC.Internal.Context where
+module Proarrow.Tools.Sequent.Internal.Context where
 
 import Data.Kind (Constraint, Type)
 import Data.Type.Equality (type (~~))
@@ -23,7 +23,7 @@ import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
 import Proarrow.Object (Obj)
 import Prelude (Ordering (..), type (~))
 
-import Proarrow.Tools.SMC.Internal.Syntax
+import Proarrow.Tools.Sequent.Internal.Syntax
 
 -- | Ports of one polarity, ordered by descending id.
 type Ports p s = [(Nat, Form p s)]
@@ -339,7 +339,7 @@ type family Binding a g r where
 
 -- | Remove the newest id from the body context when used. When unused,
 -- discard its input or introduce its output. The dependency computes
--- the remaining context in one comparison, just as for SMC patterns.
+-- the remaining context in one comparison, just as for Sequent patterns.
 type BindVar
   :: forall {v} {c} (p :: Model c v) {s}. Nat -> Form p s -> Ports p s -> Ports p s -> Constraint
 class (KnownCtx r) => BindVar @p n (a :: Form p s) g r | n g -> r where

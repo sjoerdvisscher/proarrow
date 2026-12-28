@@ -22,7 +22,7 @@ import Proarrow.Monoid (Comonoid (..), Monoid (..))
 import Proarrow.Testing (check, genNamed)
 import Proarrow.Testing.Laws (defaultTestOptions)
 import Proarrow.Tools.Einsum (EinsumType, Tensor, einsum)
-import Proarrow.Tools.SMC.Examples (hadamardT, traceIdxT)
+import Proarrow.Tools.Sequent.Examples (hadamardT, traceIdxT)
 import Props.FinRel ()
 import Props.Mat ()
 

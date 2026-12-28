@@ -3,9 +3,9 @@
 {-# LANGUAGE RebindableSyntax #-}
 {-# LANGUAGE RecursiveDo #-}
 
--- | Examples of "Proarrow.Tools.SMC". They are compiled at @k = 'Data.Kind.Type'@, where the result
+-- | Examples of "Proarrow.Tools.Sequent". They are compiled at @k = 'Data.Kind.Type'@, where the result
 -- can be run.
-module Proarrow.Tools.SMC.Examples
+module Proarrow.Tools.Sequent.Examples
   ( swapT
   , applyT
   , curryT
@@ -63,8 +63,8 @@ import Proarrow.Profunctor.Representable (Rep (..))
 import Prelude qualified as P
 
 import Proarrow.Profunctor.Instance.Identity (Id (..))
-import Proarrow.Tools.SMC
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent
+import Proarrow.Tools.Sequent qualified as Sqt
 
 -- | Swap a tensor.
 --
@@ -72,7 +72,7 @@ import Proarrow.Tools.SMC qualified as SMC
 -- >>> swapT @Bool @Bool (True, False)
 -- (False,True)
 swapT :: forall {k} (a :: k) b. (SymMonoidal k, Ob a, Ob b) => a ** b ~> b ** a
-swapT = toSMC @(F a :** F b) \(a, b) -> (b, a)
+swapT = runSqt @(F a :** F b) \(a, b) -> (b, a)
 
 -- | Apply a function to an argument, both in a tensor.
 --
@@ -80,7 +80,7 @@ swapT = toSMC @(F a :** F b) \(a, b) -> (b, a)
 -- >>> applyT @Bool @Bool (not, True)
 -- False
 applyT :: forall {k} (a :: k) b. (RightClosed k, Ob a, Ob b) => (a ~~> b) ** a ~> b
-applyT = toSMC @((F a :-> F b) :** F a) (P.uncurry (!))
+applyT = runSqt @((F a :-> F b) :** F a) (P.uncurry (!))
 
 -- | Curry the tensor.
 --
@@ -88,7 +88,7 @@ applyT = toSMC @((F a :-> F b) :** F a) (P.uncurry (!))
 -- >>> curryT @Bool @Bool True False
 -- (True,False)
 curryT :: forall {k} (a :: k) b. (RightClosed k, Ob a, Ob b) => a ~> b ~~> a ** b
-curryT = toSMC @(F a) @(F b :-> F a :** F b) \x -> lam (x,)
+curryT = runSqt @(F a) @(F b :-> F a :** F b) \x -> lam (x,)
 
 -- | Rotate a triple, with a triple pattern.
 --
@@ -96,7 +96,7 @@ curryT = toSMC @(F a) @(F b :-> F a :** F b) \x -> lam (x,)
 -- >>> rotT @Int @Bool @Int ((1, True), 2)
 -- ((True,2),1)
 rotT :: forall {k} (a :: k) b c. (SymMonoidal k, Ob a, Ob b, Ob c) => a ** b ** c ~> b ** c ** a
-rotT = toSMC @(F a :** F b :** F c) \(a, b, c) -> (b, c, a)
+rotT = runSqt @(F a :** F b :** F c) \((a, b), c) -> (b, c, a)
 
 -- | Trace out @u@ with a @rec@ block. In 'Data.Kind.Type' the trace is a lazy fixed point.
 --
@@ -104,7 +104,7 @@ rotT = toSMC @(F a :** F b :** F c) \(a, b, c) -> (b, c, a)
 -- >>> traceT @Int @[Int] @[Int] (\(a, u) -> (take 3 u, a : u)) 1
 -- [1,1,1]
 traceT :: forall {k} (a :: k) b u. (TracedMonoidal k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
-traceT h = procId @(F a) @(F b) \a -> SMC.do
+traceT h = procId @(F a) @(F b) \a -> Sqt.do
   rec (b, u) <- lift @(F b :** F u) h (a, u)
   b
 
@@ -129,7 +129,7 @@ coLoopT h = unId P.$ runCoexpr @Id @(Dn (G a)) @(G b) (\b -> coLoop @(G u) @(G a
 -- | A trace from the duality alone, so for any compact closed category: feed @u@ in along one
 -- end of a new pair and join its new value with the other end.
 loopCC :: forall {k} (a :: k) b u. (CompactClosed k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
-loopCC h = toPole1 \a -> SMC.do
+loopCC h = toPole1 \a -> Sqt.do
   (u, u') <- create
   (b, v) <- liftExpr @(F b :** F u) h (a, u)
   annihilate u' v
@@ -139,7 +139,7 @@ loopCC h = toPole1 \a -> SMC.do
 -- zigzag law it is the identity. The input is older than the pair, so it sits to the left of it,
 -- and the join needs a swap.
 snakeT :: forall {k} (a :: k). (CompactClosed k, Ob a) => a ~> a
-snakeT = toPole @(F a) \x -> SMC.do
+snakeT = toPole @(F a) \x -> Sqt.do
   (a, a') <- create
   annihilate a' x
   a
@@ -149,7 +149,7 @@ snakeT = toPole @(F a) \x -> SMC.do
 combineDualT :: forall {k} (a :: k) b. (IsoMix k, Ob a, Ob b) => Dual a ** Dual b ~> Dual (a ** b)
 combineDualT = toPole @(Receiver (F a) :** Receiver (F b)) @(Receiver (F a :** F b)) \(da, db) ->
   thunk
-    ( cont \(a, b) -> SMC.do
+    ( cont \(a, b) -> Sqt.do
         send da a
         send db b
     )
@@ -161,7 +161,7 @@ combineDualT = toPole @(Receiver (F a) :** Receiver (F b)) @(Receiver (F a :** F
 -- Left (1,True)
 distT
   :: forall {k} (a :: k) b c. (Distributive k, Ob a, Ob b, Ob c) => a ** (b || c) ~> (a ** b) || (a ** c)
-distT = toSMC @(F a :** (F b :|| F c)) \(a, bc) ->
+distT = runSqt @(F a :** (F b :|| F c)) \(a, bc) ->
   if bc
     then \b -> inl (a ** b)
     else \c -> inr (a ** c)
@@ -172,7 +172,7 @@ distT = toSMC @(F a :** (F b :|| F c)) \(a, bc) ->
 -- >>> swapEitherT @Int @Bool (Left 1)
 -- Right 1
 swapEitherT :: forall {k} (a :: k) b. (Distributive k, Ob a, Ob b) => a || b ~> b || a
-swapEitherT = toSMC @(F a :|| F b) \x -> caseOf x (\a -> inr a) (\b -> inl b)
+swapEitherT = runSqt @(F a :|| F b) \x -> caseOf x (\a -> inr a) (\b -> inl b)
 
 -- | A pair both as it is and swapped: the second alternative takes the pair apart.
 --
@@ -181,7 +181,7 @@ swapEitherT = toSMC @(F a :|| F b) \x -> caseOf x (\a -> inr a) (\b -> inl b)
 -- ((1,True),(True,1))
 bothWaysT
   :: forall {k} (a :: k) b. (SymMonoidal k, HasBinaryProducts k, Ob a, Ob b) => a ** b ~> (a ** b) && (b ** a)
-bothWaysT = toSMC @(F a :** F b) \(x, y) -> (x ** y) `with` (y ** x)
+bothWaysT = runSqt @(F a :** F b) \(x, y) -> (x ** y) `with` (y ** x)
 
 -- | Double negation introduction. 'give' hands the input to its consumer.
 dniT :: forall {k} (a :: k). (Dialogue k, Ob a) => a ~> Dual (Dual a)
@@ -195,7 +195,7 @@ dneT = toPole @(Thunk (F a)) \nn -> classical (force nn)
 -- | Sequencing: run the input computation, and continue with @f@ on its value. In a category with
 -- @'Dual' a = a ~~> r@ this is the bind of the continuation monad.
 bindT :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> Dual (Dual b)) -> Dual (Dual a) ~> Dual (Dual b)
-bindT f = toPole @(Thunk (F a)) \m -> thunk SMC.do
+bindT f = toPole @(Thunk (F a)) \m -> thunk Sqt.do
   x <- force m
   force (liftExpr @(Thunk (F b)) f x)
 
@@ -209,9 +209,9 @@ contraT f = toPole \nb ->
 type Outputs a b = Receiver (Receiver a :** Receiver b)
 
 send
-  :: forall {k} (a :: DialogueForm k P) d g h t e d'
-   . (Dialogue k, Merge g h, KnownObj a, ToExpr t e h a)
-  => Expr d g (Receiver a) -> t -> Expr d' (Union g h) (I :: DialogueForm k N)
+  :: forall {sc} {k} (a :: DialogueForm k P) d g h t e d'
+   . (Dialogue k, Merge g h, KnownObj a, ToExpr t sc e h a)
+  => Expr sc d g (Receiver a) -> t -> Expr sc d' (Union g h) (I :: DialogueForm k N)
 send k x = cut @a @d @g @h @t @e (force k) x
 
 -- | Par is symmetric: bind both outputs and hand them to the input the other way round. This is
@@ -229,7 +229,7 @@ weakDistT
   => a ** Par b c ~> Par (a ** b) c
 weakDistT = toPole @(F a :** Outputs (F b) (F c)) @(Outputs (F a :** F b) (F c)) \(a, bc) ->
   thunk
-    ( cont \(kab, kc) -> SMC.do
+    ( cont \(kab, kc) -> Sqt.do
         kb <- thunk (cont \b -> send kab (a, b))
         send bc (kb, kc)
     )
@@ -237,22 +237,22 @@ weakDistT = toPole @(F a :** Outputs (F b) (F c)) @(Outputs (F a :** F b) (F c))
 -- | Composition in index notation, as matrix multiplication: the entry at @i@ and @k@ is the sum over
 -- @j@ of the entries of @f@ and @g@. It is @g . f@.
 matMulT :: forall {k} (a :: k) b c. (Frobenius b, Frobenius c, Ob a) => (a ~> b) -> (b ~> c) -> a ~> c
-matMulT f g = toSMC1 \i -> sumOver @(F c) \k -> sumOver @(F b) \j ->
+matMulT f g = runSqt1 \i -> sumOver @(F c) \k -> sumOver @(F b) \j ->
   delta (liftExpr f i) j *^ delta (liftExpr g j) k *^ k
 
 -- | The trace in index notation: the sum of the diagonal entries.
 traceIdxT :: forall {k} (a :: k). (Frobenius a) => (a ~> a) -> Unit ~> (Unit :: k)
-traceIdxT f = toSMC @I @I \() -> sumOver @(F a) \i -> delta (liftExpr f i) i
+traceIdxT f = runSqt @I @I \() -> sumOver @(F a) \i -> delta (liftExpr f i) i
 
 -- | The entrywise product of two morphisms: two boxes that produce the same index.
 hadamardT :: forall {k} (a :: k) b. (Frobenius a, Frobenius b) => (a ~> b) -> (a ~> b) -> a ~> b
-hadamardT f g = toSMC1 \i -> sumOver @(F b) \j ->
+hadamardT f g = runSqt1 \i -> sumOver @(F b) \j ->
   delta (liftExpr f i) j *^ delta (liftExpr g i) j *^ j
 
 -- | The snake on the dual: join the input with the first end of a new pair, and continue with the
 -- second. Here the wires meet in the order they come, so no swap is needed.
 snakeDualT :: forall {k} (a :: k). (CompactClosed k, Ob a) => Dual a ~> Dual a
-snakeDualT = toPole @(Receiver (F a)) \x -> SMC.do
+snakeDualT = toPole @(Receiver (F a)) \x -> Sqt.do
   (a, a') <- create
   annihilate x a
   a'
@@ -261,7 +261,7 @@ snakeDualT = toPole @(Receiver (F a)) \x -> SMC.do
 type Bit = F P.Bool
 
 -- | A closed computation returning a bit at binding depth @d@.
-type Choose p d = Monadic @p d '[] Bit
+type Choose p sc d = Monadic @p sc d '[] Bit
 
 -- | Run the same operation twice, carrying the first result across the
 -- second bind. The interpretation determines how often the body runs.
@@ -275,8 +275,8 @@ type Choose p d = Monadic @p d '[] Bit
 -- [(False,False),(False,True),(True,False),(True,True)]
 twice
   :: forall {c} (p :: c +-> Type)
-   . (Corepresentable p, Strong Tensor (Induced p)) => (forall d. Choose p d) -> p () (C @p (Up (Bit :** Bit)))
-twice choose = runExpr @p @I \() -> SMC.do
+   . (Corepresentable p, Strong Tensor (Induced p)) => (forall sc d. Choose p sc d) -> p () (C @p (Up (Bit :** Bit)))
+twice choose = runExpr @p @I \() -> Sqt.do
   x <- choose
   y <- choose
   (x, y)
@@ -285,11 +285,11 @@ twice choose = runExpr @p @I \() -> SMC.do
 type BitState = Costar ((,) P.Bool)
 
 -- | Return the old bit and flip the state.
-flipBit :: Choose BitState d
+flipBit :: Choose BitState sc d
 flipBit = operation (Costar \(s, ()) -> (P.not s, s))
 
 -- | Explore both answers by calling the continuation once for each bit.
-both :: Choose (Rep (Closed.Not [(P.Bool, P.Bool)])) d
+both :: Choose (Rep (Closed.Not [(P.Bool, P.Bool)])) sc d
 both = operation (Rep \() k -> k P.False P.++ k P.True)
 
 -- | Store a flip in a tuple. Matching the tuple leaves the flip suspended
@@ -299,7 +299,7 @@ both = operation (Rep \() k -> k P.False P.++ k P.True)
 -- >>> index delayed () P.False
 -- (True,((False,True),False))
 delayed :: BitState () (C @BitState (Up ((Bit :** Bit) :** Bit)))
-delayed = runExpr @BitState @I \() -> SMC.do
+delayed = runExpr @BitState @I \() -> Sqt.do
   x <- flipBit
   (first, later, ()) <- (x, thunk flipBit, ())
   y <- flipBit
@@ -315,7 +315,7 @@ delayed = runExpr @BitState @I \() -> SMC.do
 alternatives
   :: forall {c} (p :: c +-> Type)
    . (Corepresentable p, Strong Tensor (Induced p), HasBinaryProducts c)
-  => Choose p 0 -> p () (C @p (Up (Bit :|| Bit) :&& Up (Bit :|| Bit)))
-alternatives choose = runExpr @p @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> SMC.do
+  => (forall sc. Choose p sc 0) -> p () (C @p (Up (Bit :|| Bit) :&& Up (Bit :|| Bit)))
+alternatives choose = runExpr @p @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> Sqt.do
   x <- choose
   with (give (inl x)) (give (inr x))

@@ -1,6 +1,6 @@
-# What each SMC name is for
+# What each Sequent name is for
 
-[Overview](SMC.md) · [Public module](src/Proarrow/Tools/SMC.hs) · [Examples](src/Proarrow/Tools/SMC/Examples.hs)
+[Overview](Sequent.md) · [Public module](src/Proarrow/Tools/Sequent.hs) · [Examples](src/Proarrow/Tools/Sequent/Examples.hs)
 
 This is a design inventory. **Core** means a choice the semantics must make.
 **Derived** means a spelling, specialisation or construction in terms of other
@@ -9,11 +9,11 @@ check the program. **Syntax** means support for Haskell notation. A derived
 operation may still be the best public entry point.
 
 For the connection to Haskell arrows and the two directions of an adjunction,
-see [What can a program do with just one shift?](SMC.md#what-can-a-program-do-with-just-one-shift).
+see [What can a program do with just one shift?](Sequent.md#what-can-a-program-do-with-just-one-shift).
 
 ## Formulas and interpretations
 
-[Syntax.hs](src/Proarrow/Tools/SMC/Internal/Syntax.hs)
+[Syntax.hs](src/Proarrow/Tools/Sequent/Internal/Syntax.hs)
 
 | Names | Role | What they express |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ optional models for a promonad `q`. Import `proc` and `TermP` from
 
 ## Arrows, terms and computations
 
-[Sequent.hs](src/Proarrow/Tools/SMC/Internal/Sequent.hs) · [Term.hs](src/Proarrow/Tools/SMC/Internal/Term.hs) · [Pattern.hs](src/Proarrow/Tools/SMC/Internal/Pattern.hs)
+[Sequent.hs](src/Proarrow/Tools/Sequent/Internal/Sequent.hs) · [Term.hs](src/Proarrow/Tools/Sequent/Internal/Term.hs) · [Pattern.hs](src/Proarrow/Tools/Sequent/Internal/Pattern.hs)
 
 ### Which lift should I use?
 
@@ -144,7 +144,7 @@ For a command `f :: p (V a) (p %% V b)` in `p`, use
 `liftExpr @(Up b) f t` to specify the shifted result.
 
 In `OpModel p`, the stack arrow case lets `Rev (Op f) -< opStack k` express
-the rotation of `k >- f`. The [duality tests](test/Props/SMC/Dual.hs)
+the rotation of `k >- f`. The [duality tests](test/Props/Sequent/Dual.hs)
 give the derivation. The direct `>-` implementation needs fewer constraints
 because it can leave the output context in place.
 
@@ -152,10 +152,10 @@ because it can leave the output context in place.
 
 | Names | Role | What they express |
 | --- | --- | --- |
-| `Term` | Derived | A positive expression in `Id`, used by `toSMC`. |
+| `Term` | Derived | A positive expression in `Id`, used by `runSqt`. |
 | `Expr` | Core | Retain the context and result formulas under a chosen interpretation. A negative result at `G b` stores `p (Env g) b`. |
 | `Coexpr` | Core | One input and a computation context of outputs. A positive input gives a command. A negative input gives a stack. |
-| `toSMC`, `toSMC1` | Derived | Compile a positive input and result at `Id` directly to a base arrow. `toSMC1` embeds both endpoints with `F`. |
+| `runSqt`, `runSqt1` | Derived | Compile a positive input and result at `Id` directly to a base arrow. `runSqt1` embeds both endpoints with `F`. |
 | `toPole`, `toPole1` | Derived | The corresponding runners at `Pole` for dialogue programs. |
 | `runExpr1` | Derived | Compile a value morphism with both endpoints embedded by `F`. |
 | `runExpr` | Derived | Compile a positive input pattern. A positive body gives a value morphism and a negative body gives an arrow of `p`. |
@@ -179,22 +179,23 @@ because it can leave the output context in place.
 | `ToExpr`, `Assemble`, `assemble` | Evidence | Assemble a tuple of expressions, coexpressions or open commands using `(**)`. In a tuple bind, the focused components and expected result determine the side for `()` and constant arrows. If ambiguous, use `assemble @_ @P` for values or `assemble @_ @N` for stacks. |
 | `unitV` | Derived | The tensor unit as a positive term. |
 | `runClosed` | Derived | Interpret a closed computation as a morphism from the tensor unit when `p` is representable. In Hask, supply `()` to obtain the result. |
-| `Judgement p d x y` | Core | An arrow between two interfaces at depth `d`. Each interface is `Open g` or `Focused a g`. A `Single a` is a focus with no remaining ports. |
-| `Sequent p d g delta` | Core | Both interfaces are open. Pair commands with `(**)` to combine both contexts. |
+| `Scoped`, `Root` | Evidence | A runner quantifies over a fresh scope. `Scoped` assigns that scope to each term in the argument and result. `Root a t h body` matches the pattern `t` against `a` to obtain the initial context `h`. |
+| `Judgement p sc d x y` | Core | An arrow between two interfaces in scope `sc` at depth `d`. Each interface is `Open g` or `Focused a g`. A `Single a` is a focus with no remaining ports. |
+| `Sequent p sc d g delta` | Core | Both interfaces are open. Pair commands with `(**)` to combine both contexts. |
 | `OpSyn`, `withOpSyn` | Derived | Rotate a formula into `OpModel p`, flipping its variance with `Flip` and its polarity with `Mirror`. |
 | `opSequent`, `Mirrored` | Derived | Turn an open command around, retaining port ids and rotating each direct formula `a` with `OpSyn (ToOp a)`. |
-| `Out p d g delta b`, `In p d g delta a` | Core | A command with a focused output or input alongside the named ports `g` and `delta`. |
+| `Out p sc d g delta b`, `In p sc d g delta a` | Core | A command with a focused output or input alongside the named ports `g` and `delta`. |
 | `mu` | Core | Bind a stack pattern and focus the corresponding output. The body can use other inputs and outputs. |
 | `\|>`, `<\|` | Derived | Connect an expression and a coexpression at a shared formula. Write `m \|> k` or `k <\| m` to send a computation to a stack. Both sides accept tuples. |
-| `output`, `input` | Derived | Bind the returned value at a focused `Up a` output or the stack at a focused `Dn b` input in `SMC.do`. |
-| `produce @a`, `consume @b` | Derived | Introduce a fresh `Up a` output or `Dn b` input in `SMC.do` and bind the returned value or stack. |
-| `receive` | Derived | Feed a suspended computation to a stack or tuple of stacks. The resulting `Coexpr d delta (Dn b)` focuses on the suspension and keeps the stack’s outputs. |
-| `Monadic` | Derived | `Monadic d g a` abbreviates `Expr d g (Up a)`. Bind it to get a value of formula `a`. |
+| `output`, `input` | Derived | Bind the returned value at a focused `Up a` output or the stack at a focused `Dn b` input in `Sqt.do`. |
+| `produce @a`, `consume @b` | Derived | Introduce a fresh `Up a` output or `Dn b` input in `Sqt.do` and bind the returned value or stack. |
+| `receive` | Derived | Feed a suspended computation to a stack or tuple of stacks. The resulting `Coexpr sc d delta (Dn b)` focuses on the suspension and keeps the stack’s outputs. |
+| `Monadic` | Derived | `Monadic sc d g a` abbreviates `Expr sc d g (Up a)`. Bind it to get a value of formula `a`. |
 | `TermP` | Derived | A `Monadic` interpreted by `KleisliForget p`. Use `proc` to compile the body to a promonad arrow. |
 
 ## Contexts and sequencing
 
-[Context.hs](src/Proarrow/Tools/SMC/Internal/Context.hs) · [Do.hs](src/Proarrow/Tools/SMC/Internal/Do.hs)
+[Context.hs](src/Proarrow/Tools/Sequent/Internal/Context.hs) · [Do.hs](src/Proarrow/Tools/Sequent/Internal/Do.hs)
 
 | Names | Role | What they express |
 | --- | --- | --- |
@@ -211,11 +212,11 @@ because it can leave the output context in place.
 
 ## Optional structure
 
-[Closed](src/Proarrow/Tools/SMC/Internal/Closed.hs) · [Dialogue](src/Proarrow/Tools/SMC/Internal/Dialogue.hs) · [Additive](src/Proarrow/Tools/SMC/Internal/Additive.hs) · [Frobenius](src/Proarrow/Tools/SMC/Internal/Frobenius.hs)
+[Closed](src/Proarrow/Tools/Sequent/Internal/Closed.hs) · [Dialogue](src/Proarrow/Tools/Sequent/Internal/Dialogue.hs) · [Additive](src/Proarrow/Tools/Sequent/Internal/Additive.hs) · [Frobenius](src/Proarrow/Tools/Sequent/Internal/Frobenius.hs)
 
 | Names | Role | What they express |
 | --- | --- | --- |
-| `lam` | Core | Curry a value pattern in `runExpr`, `proc` or `toSMC` with `RightClosed v`. |
+| `lam` | Core | Curry a value pattern in `runExpr`, `proc` or `runSqt` with `RightClosed v`. |
 | `!`, `Apply` | Core and evidence | Apply a function to a value. An explicit `:->` determines the result formula. An embedded function takes it from context. |
 | `dup`, `drop` | Core | Explicit comultiplication and counit on a value. |
 | `append`, `empty` | Core | Precompose a stack with ordered multiplication or the unit of a monoid. |
@@ -234,7 +235,7 @@ because it can leave the output context in place.
 
 Here **dual** means turning a sequent around. Inputs become outputs,
 expressions become coexpressions, and the order of tensor factors reverses.
-The [dual model tests](test/Props/SMC/Dual.hs) exercise `OpModel`, which
+The [dual model tests](test/Props/Sequent/Dual.hs) exercise `OpModel`, which
 uses `Rev (Op ...)` at both endpoints. A port keeps its id. The newest input on
 the right becomes the newest output on the left. This operation is separate
 from logical negation within a model.
@@ -262,7 +263,7 @@ the inputs of `p`. This lets `lamC` and `applyC` work without either shift.
 Pairing covalues with `(##)` uses the lax monoidal structure of the representing
 functor of negation. Matching them uses its oplax structure.
 
-[Rotation](src/Proarrow/Tools/SMC/Internal/Model.hs) also transports
+[Rotation](src/Proarrow/Tools/Sequent/Internal/Model.hs) also transports
 `Chirality p` to `Chirality (OpModel p)`. The rotated model uses the inverse negation
 equivalence. Its `move` is the original model's `moveOutput`, which takes
 the first output to the last input. Its `restore` uses `restoreOutput`.
@@ -315,7 +316,7 @@ and coproducts in Kleisli categories and duploids.
 
 `caseOf` also uses `copairP`. It carries captured inputs to the left of
 the scrutinee and distributes them over its coproduct. The experimental
-[`coCase`](test/Props/SMC/Dual.hs) carries captured outputs on the right
+[`coCase`](test/Props/Sequent/Dual.hs) carries captured outputs on the right
 of a product stack. It uses `pairP` and the comparison
 
 ```haskell
@@ -335,7 +336,7 @@ in a value, use `thunk` and `force`.
 
 ### Currying through a proadjunction
 
-The [same test](test/Props/SMC/Dual.hs) checks a different question, currying within a profunctor while keeping the ordinary internal hom. Given
+The [same test](test/Props/Sequent/Dual.hs) checks a different question, currying within a profunctor while keeping the ordinary internal hom. Given
 `Proadjunction q p`, its unit at `x` supplies `u :: p x z` and `v :: q z x`
 for some hidden `z`. To curry `f :: p (x ** a) b`, strengthen `v` on the right
 and use the counit to obtain an ordinary arrow `z ** a ~> b`. Curry that
@@ -357,23 +358,23 @@ in the opposite category.
 
 | Existing functions | What the dual would do |
 | --- | --- |
-| `thunk`, `force` | The [rotation test](test/Props/SMC/Dual.hs) checks `stackThunk` and `stackForce` against rotated `thunk` and `force`. They convert between `Coexpr d delta a` and `Coexpr d delta (Up a)` for positive `a`, using `coindex` and `cotabulate`. The output context stays open. |
+| `thunk`, `force` | The [rotation test](test/Props/Sequent/Dual.hs) checks `stackThunk` and `stackForce` against rotated `thunk` and `force`. They convert between `Coexpr sc d delta a` and `Coexpr sc d delta (Up a)` for positive `a`, using `coindex` and `cotabulate`. The output context stays open. |
 | `exl`, `exr`, `absorb` | Precompose a stack with the left injection, right injection or initial map. The test compares rotated `exl` with `liftCoexpr @(G Int) Left route`. |
 | `inl`, `inr` | Precompose a stack with a projection. The underlying projections and injections are already dual in the category library. |
 | `caseOf`, `ifThenElse`, `absurd` | The private `coCase` experiment covers product stacks with captured outputs. `ifThenElse` is an alias for `caseOf`. `absurd` also carries a residual argument. |
 | `runExpr1`, `runClosed`, `operation`, `recast` | Specializations for embedded objects, closed commands, primitives and value conversion. A stack runner can already specialize `runCoexpr` to `G` objects. |
-| `lam`, `(!)` | The [rotation test](test/Props/SMC/Dual.hs) implements `colam` and `coapply` with the left coexponential `b :<<- a`. The bound output comes first. `lamC` and `applyC` move a port through chirality within a single model. |
+| `lam`, `(!)` | The [rotation test](test/Props/Sequent/Dual.hs) implements `colam` and `coapply` with the left coexponential `b :<<- a`. The bound output comes first. `lamC` and `applyC` move a port through chirality within a single model. |
 | `loop` ↔ `coLoop` | `loop` traces the right wire of `Induced p`. `coLoop` traces the left wire of `Coinduced p`. They use right and left costrength respectively, with no symmetry requirement. `loop` inserts `give` for a value body and `coLoop` inserts `receive` for a stack body. |
 | `sumOver`, `delta`, `(*^)`, `(^*)` | Stack-side index operations have no dual syntax yet. Left and right scalar multiplication both operate on expressions. |
 | `contraLiftAs`, `(##)`, `lamC`, `applyC`, `cont`, `cut`, `cutN`, `doubleNegV`, `doubleNegInvV`, `doubleNegC`, `doubleNegInvC` | These operate within a chosen negation structure. A rotated stack version would need a compatible negation structure for the rotated model. Both double-negation pairs act on expressions. |
 | `mix`, `unmix`, `classical`, `create`, `annihilate` | These specialize to the dialogue pole. `mix` and `unmix` are inverses. The cup and cap are related by compact duality, but `annihilate` already works under the weaker IsoMix assumption. |
 
-Both public operators come from [Term.hs](src/Proarrow/Tools/SMC/Internal/Term.hs).
+Both public operators come from [Term.hs](src/Proarrow/Tools/Sequent/Internal/Term.hs).
 `m |> k` and `k <| m` connect the same expression and coexpression.
 A first-class dialogue consumer is itself an expression at `Consumer a`.
-Supply its input with [`cut k x`](src/Proarrow/Tools/SMC/Internal/Dialogue.hs).
+Supply its input with [`cut k x`](src/Proarrow/Tools/Sequent/Internal/Dialogue.hs).
 
-The remaining front ends (`proc`, `procId`, `toSMC`, `toSMC1`, `toPole`, `toPole1`, `lift`,
+The remaining front ends (`proc`, `procId`, `runSqt`, `runSqt1`, `toPole`, `toPole1`, `lift`,
 `returnA`, `unit`, `return` and `fail`) favour the value
 side. Both `(>>=)` and `(>>)` work on either side.
 

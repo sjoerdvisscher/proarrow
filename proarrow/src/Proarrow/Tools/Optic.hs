@@ -1,16 +1,16 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Compile resource-aware SMC programs of optics to forward/backward computations.
+-- | Compile resource-aware Sequent programs of optics to forward/backward computations.
 -- A wire @'(a, da)@ carries its forward and backward objects. 'optic' and 'opticLegs'
 -- expand each primitive to two boxes joined by its residual; 'runOptics' connects them
 -- by graph substitution and reads the computation into the target symmetric monoidal category.
 -- No trace or Frobenius structure is required of the target.
 --
--- For example, an SMC program on @Wires '[ '(Double, Double)]@ can compose the
+-- For example, a Sequent program on @Wires '[ '(Double, Double)]@ can compose the
 -- primitive @opticLegs \@Double (\x -> (x, x*x)) (\(x, dy) -> 2*x*dy)@ with
 -- @opticLegs \@Double (\x -> (cos x, sin x)) (uncurry (*))@. Applying 'runOptics'
 -- gives @(x, dy) -> (sin (x*x), 2*x*cos (x*x)*dy)@. A primitive with several output
--- wires supports an ordinary SMC tuple pattern. An explicit duplication optic can
+-- wires supports an ordinary Sequent tuple pattern. An explicit duplication optic can
 -- copy a forward value and add its two cotangents on the backward pass.
 --
 -- This is the optic translation in §10 of Wilson and Zanasi,
