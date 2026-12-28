@@ -16,7 +16,7 @@ import Proarrow.Category.Instance.FinRel (Bitstring, FINREL (..), FinRel (..))
 import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
 import Proarrow.Category.Monoidal (Monoidal (..))
-import Proarrow.Category.Monoidal.Cut (NegativeAction, PositiveAction)
+import Proarrow.Category.Monoidal.Cut (NegativeCut, PositiveCut)
 import Proarrow.Category.Monoidal.Dialogue (Pole (..))
 import Proarrow.Category.Monoidal.Rev (REV)
 import Proarrow.Category.Monoidal.Strength (Freyd, premon)
@@ -97,7 +97,12 @@ test =
     , testInduced @WriterPairing "Pairing"
     , testInduced @(KleisliForget (Writer (FR Nat2))) "Kleisli"
     , testMonStrong_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
-    , testGroup "Reader" [testFreyd_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)]
+    , testGroup "Writer" [testCommutativePromonad @(Writer (FR Nat2) :: FINREL +-> FINREL) (\ @a @b -> withTestOb2Def @a @b)]
+    , testGroup
+        "Reader"
+        [ testCommutativePromonad @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL) (\ @a @b -> withTestOb2Def @a @b)
+        , testFreyd_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
+        ]
     , testGroup "Id" [testFreyd_ @(Id :: CAT FINREL)]
     , testMonCostrong_ @FinRel
     , testGroup "Id -| Id" [testProadjunction @(Id :: CAT FINREL) @Id]
@@ -160,8 +165,8 @@ instance (SNatI r) => TestableProfunctor (Writer (FR r) :: FINREL +-> FINREL) wh
 
 testCuts
   :: forall {c} (p :: c +-> FINREL)
-   . ( PositiveAction p
-     , NegativeAction p
+   . ( PositiveCut p
+     , NegativeCut p
      , Freyd (Induced p)
      , Freyd (Coinduced p)
      , TestableProfunctor p

@@ -16,15 +16,11 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue, Pole)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), UN, lmap, obj, rmap, type (+->))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Pairing (PairingP (..), fromPole, toPole)
-import Proarrow.Profunctor.Instance.Restricted (Plain, Restricted, plain, unPlain)
 import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..), withObRep)
 import Prelude (($), type (~))
 
 -- | Moving ports must be natural and invertible. When negation is
 -- strong monoidal, moving a tensor must agree with moving its factors.
--- When the shifts exist, their strengths must agree with @carryV@ and
--- @carryC@ in "Proarrow.Profunctor.Instance.Induced" respectively.
--- In symmetric models these determine the other two strengths by symmetry.
 type Chirality :: forall {c} {v}. (c +-> v) -> Constraint
 class
   (Profunctor p, Monoidal c, Monoidal v, AdjointEquivalence (Negation p)) =>
@@ -82,13 +78,6 @@ negateInput
   :: forall neg b a
    . (AdjointEquivalence neg, AmbidextrousEqCorep neg (OP b), Ob b, Ob a) => (neg % OP b ~> a) -> UN OP (neg %% a) ~> b
 negateInput f = withObCorep @neg @a $ unOp (unCorepStar (cotabulate @(CorepStar neg) @(OP b) @a f))
-
--- Restricting the ordinary model changes only the wrappers on commands.
--- The associated type also reduces when only the negation is needed.
-instance (Chirality p) => Chirality (Restricted (Plain p)) where
-  type Negation (Restricted (Plain p)) = Negation p
-  move @x @a @b f = plain (move @p @x @a @b (unPlain f))
-  restore @x @a @b f = plain (restore @p @x @a @b (unPlain f))
 
 -- | When @c = OPPOSITE v@, the negation equivalence is just double opposition.
 type DoubleOp :: forall v. OPPOSITE (OPPOSITE v) +-> v

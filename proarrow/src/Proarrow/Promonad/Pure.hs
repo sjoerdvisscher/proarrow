@@ -7,7 +7,7 @@
 module Proarrow.Promonad.Pure where
 
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..))
 import Proarrow.Category.Monoidal.Action (actHom)
 import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor, Strong (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), arr, lmap, obj, (:~>))
@@ -58,6 +58,8 @@ instance (Promonad p, MonoidalProfunctor p) => MonoidalProfunctor (WithPure p) w
     Effect (Coyoneda (l ** f) (r ** obj @d) (p ** id @p @d))
   Effect (Coyoneda f g p) ** Effect (Coyoneda h i q) =
     Effect (Coyoneda (f ** h) (g ** i) (p ** q))
+
+instance (CommutativePromonad p) => CommutativePromonad (WithPure p)
 
 instance (Freyd p) => PremonoidalProfunctor (WithPure p)
 instance (Freyd p) => Freyd (WithPure p)

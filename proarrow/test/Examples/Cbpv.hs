@@ -17,14 +17,12 @@ import Prelude hiding ((**))
 
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
-import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole (..))
-import Proarrow.Category.Monoidal.Strength (Strong)
 import Proarrow.Core (CategoryOf (..), type (+->))
 import Proarrow.Core qualified as P
-import Proarrow.Profunctor.Corepresentable (Corepresentable)
 import Proarrow.Profunctor.Instance.Costar (pattern Costar)
-import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), PositiveBind)
 import Proarrow.Profunctor.Representable (Representable (index))
 import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Promonad.State (State, pattern State)
@@ -195,7 +193,7 @@ test =
 -- The same pattern works on a computation and on its returned value.
 swapChoices
   :: forall {sc} {c} (p :: c +-> Type)
-   . (Corepresentable p, Strong Tensor (Induced p))
+   . (PositiveBind p)
   => (forall scope d. Choose p scope d) -> Sqt.Monadic @p sc 0 '[] (Bit :** Bit)
 swapChoices choose = Sqt.do
   (x, y) <- Sqt.operation @p @(Up (Bit :** Bit)) (twice choose)
@@ -250,7 +248,7 @@ chooseState = Sqt.runExpr @BitState @(Bit :** PlainSum) @(Up (Bit :** Bit)) \(x,
 -- and use the old bit twice without repeating the flip.
 stateTrace
   :: forall {c} (p :: Sqt.Model c Type)
-   . (Representable p, Corepresentable p, Strong Tensor (Induced p))
+   . (Representable p, PositiveBind p)
   => (forall {sc} d. Sqt.Monadic @p sc d '[] Bit)
   -> (forall {sc} d. Sqt.Monadic @p sc d '[] Bit)
   -> Bool

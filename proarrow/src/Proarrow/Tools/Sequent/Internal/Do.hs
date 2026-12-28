@@ -10,14 +10,14 @@ import GHC.TypeNats (Nat)
 import Proarrow.Category.Monoidal (Monoidal (..), Tensor, first, second)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.Rev (RightTensor)
-import Proarrow.Category.Monoidal.Strength (Costrong (..), Strong)
+import Proarrow.Category.Monoidal.Strength (Costrong (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), type (+->))
 import Prelude (type (~))
 import Prelude qualified as P
 
-import Proarrow.Category.Monoidal.Cut (NegativeAction, PositiveAction)
+import Proarrow.Category.Monoidal.Cut (NegativeCut, PositiveCut)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
-import Proarrow.Profunctor.Instance.Induced (Coinduced, Induced (..), bindN, bindP)
+import Proarrow.Profunctor.Instance.Induced (Coinduced, Induced (..), NegativeBind, PositiveBind, bindN, bindP)
 import Proarrow.Profunctor.Representable (Representable (..))
 import Proarrow.Tools.Sequent.Internal.Context
 import Proarrow.Tools.Sequent.Internal.Dialogue (mix)
@@ -71,7 +71,7 @@ consume
 consume body = input (muTilde @(Dn b) body)
 
 instance
-  ( PositiveAction p
+  ( PositiveCut p
   , Wiring p g d h e
   , KnownObj a
   , Match sc depth a pat hs h
@@ -83,7 +83,7 @@ instance
   Selected f >>= body = cutPositive @p @depth @g @d @h @e f (muTilde @a body)
 
 instance
-  ( NegativeAction p
+  ( NegativeCut p
   , Wiring p g d h e
   , KnownObj b
   , Match sc depth b pat ds d
@@ -139,8 +139,7 @@ instance
 instance
   ( ExprBind p sc d g a t r h (b :: Form (p :: Model c v) N) rest
   , ToComputation p P sc (Next d t) cont result (Expr @p sc (Next d t) h b)
-  , Corepresentable p
-  , Strong Tensor (Induced p)
+  , PositiveBind p
   , Monoidal v
   , KnownObj a
   )
@@ -185,8 +184,7 @@ instance
 instance
   ( CoexprBind p sc d delta b t r h (a :: Form (p :: Model c v) P) rest
   , ToComputation p N sc (Next d t) cont result (Coexpr @p sc (Next d t) h a)
-  , Representable p
-  , Strong RightTensor (Coinduced p)
+  , NegativeBind p
   , Monoidal c
   , KnownObj b
   )
@@ -450,8 +448,7 @@ type RecWiring p (g :: Context p) vars gc feedback inputs outputs captured =
 
 finishRec
   :: forall {c} {v} (p :: Model c v) (g :: Context p) vars gc feedback inputs outputs captured b
-   . ( Corepresentable p
-     , Strong Tensor (Induced p)
+   . ( PositiveBind p
      , Costrong Tensor (Induced p)
      , Monoidal v
      , RecWiring p g vars gc feedback inputs outputs captured
@@ -481,8 +478,7 @@ finishRec body rest =
 -- both use is copied, and one that neither uses is discarded. The rest gets the variables anew,
 -- with the same ids, so that it can use them at its own depth.
 instance
-  ( Corepresentable p
-  , Strong Tensor (Induced p)
+  ( PositiveBind p
   , Monoidal v
   , Costrong Tensor (Induced p)
   , AnyDepth t t'
@@ -502,8 +498,7 @@ instance
 -- Rotate both commands and their free ports. Reversing tensor turns
 -- left feedback into right feedback, without exchanging any wires.
 instance
-  ( Representable p
-  , Strong RightTensor (Coinduced p)
+  ( NegativeBind p
   , Costrong RightTensor (Coinduced p)
   , Monoidal c
   , AnyDepth t t'

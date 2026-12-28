@@ -52,13 +52,12 @@ import Proarrow.Category.Monoidal.Hypergraph (Frobenius)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Costrong, Strong, TracedMonoidal)
+import Proarrow.Category.Monoidal.Strength (Costrong, TracedMonoidal)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Core (CategoryOf (..), Hom, type (+->))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
-import Proarrow.Profunctor.Corepresentable (Corepresentable)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
-import Proarrow.Profunctor.Instance.Induced (Induced)
+import Proarrow.Profunctor.Instance.Induced (PositiveBind)
 import Proarrow.Profunctor.Representable (Rep (..))
 import Prelude qualified as P
 
@@ -275,7 +274,7 @@ type Choose p sc d = Monadic @p sc d '[] Bit
 -- [(False,False),(False,True),(True,False),(True,True)]
 twice
   :: forall {c} (p :: c +-> Type)
-   . (Corepresentable p, Strong Tensor (Induced p)) => (forall sc d. Choose p sc d) -> p () (C @p (Up (Bit :** Bit)))
+   . (PositiveBind p) => (forall sc d. Choose p sc d) -> p () (C @p (Up (Bit :** Bit)))
 twice choose = runExpr @p @I \() -> Sqt.do
   x <- choose
   y <- choose
@@ -314,7 +313,7 @@ delayed = runExpr @BitState @I \() -> Sqt.do
 -- ((True,Left False),(True,Right False))
 alternatives
   :: forall {c} (p :: c +-> Type)
-   . (Corepresentable p, Strong Tensor (Induced p), HasBinaryProducts c)
+   . (PositiveBind p, HasBinaryProducts c)
   => (forall sc. Choose p sc 0) -> p () (C @p (Up (Bit :|| Bit) :&& Up (Bit :|| Bit)))
 alternatives choose = runExpr @p @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> Sqt.do
   x <- choose

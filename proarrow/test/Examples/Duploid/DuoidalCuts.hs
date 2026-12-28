@@ -10,8 +10,9 @@ import Data.Kind (Type)
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Sub (SUBCAT (..), Sub (..))
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
-import Proarrow.Category.Monoidal.Cut (NegativeAction (..), PositiveAction (..))
+import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..), actFromCutP, rightFromCutN)
 import Proarrow.Category.Monoidal.EndoProf (ENDO (..), Endo (..), OnE)
+import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Strong (..), second')
 import Proarrow.Core
   ( CAT
@@ -32,6 +33,7 @@ import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Coproduct ((:+:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..), DayUnit (..), day)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced, Induced)
 import Proarrow.Profunctor.Representable (Rep (..), Representable (..))
 import Proarrow.Testing (expect)
 import Proarrow.Tools.Sequent (consume, liftExpr, mu, produce, runExpr, (<|), type F, type G, type (:**))
@@ -88,12 +90,18 @@ cut
 cut f g (Day l z x r) = case distribute (Day l z (f x) r) of
   za :.: y -> g za :.: y
 
-instance (Monoidal k) => NegativeAction (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
+instance (SymMonoidal k) => Strong Tensor (Induced (Command k)) where
+  act @x = actFromCutP @(Command k) @x
+
+instance (Monoidal k) => Strong RightTensor (Coinduced (Command k)) where
+  act @(R y) = rightFromCutN @(Command k) @y
+
+instance (Monoidal k) => NegativeCut (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
   cutWithN @(SUB (E _)) @_ @(SUB (E _)) @_ @(SUB (E _)) (Rep (Prof f)) (Rep (Prof g)) =
     Rep (Prof (cut f g))
 
 -- Move the free Id past the residual input, entirely inside Day.
-instance (SymMonoidal k) => PositiveAction (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
+instance (SymMonoidal k) => PositiveCut (Rep (ForgetStrong :: StrongSub k +-> (k +-> k))) where
   cutWithP @a @_ @(SUB (E _)) @_ @(SUB (E _)) (Rep (Prof f)) (Rep (Prof g)) =
     Rep (Prof (cut f (extend g . unProf (associator . (swap ** obj @a) . associatorInv . (id ** Prof unFree)))))
 
@@ -171,7 +179,7 @@ type I0 = DayUnit :: CAT Bit
 type BOut = SUB (E J) :: StrongSub Bit
 type DOut = SUB (E (J :+: J)) :: StrongSub Bit
 
--- Empty residual contexts. Exercise both Sequent cuts through Plain.
+-- Exercise both cuts with empty residual contexts.
 pos :: forall a x w. (Profunctor a, Profunctor x, Ob w) => Q x (Q %% a) -> Q a w -> Q x w
 pos f g = case cutWithP @(ModelAt Bit) @a @x @Unit @Unit @w
   (rmap rightUnitorInv f)

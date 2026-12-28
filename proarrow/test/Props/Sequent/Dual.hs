@@ -23,7 +23,7 @@ import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..))
 import Proarrow.Category.Monoidal.Cut qualified as Cut
 import Proarrow.Category.Monoidal.Distributive (Distributive (distR))
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
-import Proarrow.Category.Monoidal.Strength (Costrong (..), Strong, first', second')
+import Proarrow.Category.Monoidal.Strength (Costrong (..), PremonoidalProfunctor (..), Strong, first', second')
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts)
 import Proarrow.Core (CAT, CategoryOf (Ob), Hom, Profunctor (..), Promonad (..), obj, rmap, (//))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts, pairP)
@@ -374,6 +374,29 @@ test =
             outputs x = (unmerge @(->) @'[] @g ((), x), unmerge @(->) @g @'[] (x, ()))
         expect "inputs" ((True, 2), (True, 2)) (inputs @'[ '(1, F Int), '(0, F Bool)] (True, 2))
         expect "outputs" ((2, True), (2, True)) (outputs @'[ '(1, G Int), '(0, G Bool)] (2, True))
+    , testProperty "only tensor reversal exchanges the two effects" $ do
+        let f :: KleisliForget (Writer [Int]) Int (K.KL Int)
+            f = KleisliForget (Writer (\x -> ([1], x + 1)))
+            g :: KleisliForget (Writer [Int]) Bool (K.KL Bool)
+            g = KleisliForget (Writer ([2],))
+            run :: KleisliForget (Writer [Int]) a (K.KL b) -> a -> ([Int], b)
+            run (KleisliForget (Writer h)) = h
+            pair = premon (rotate f) (rotate g)
+            rotatedUnit = preone @(OpModel (KleisliForget (Writer [Int])))
+        expect "opposite" ([1, 2], (4, True)) (run (unOp (premon (Op f) (Op g))) (3, True))
+        case premon (Rev f) (Rev g) of
+          Rev h -> expect "reverse" ([2, 1], (True, 4)) (run h (True, 3))
+        expect "rotation" ([2, 1], (True, 4)) (run (unrotate pair) (True, 3))
+        expect "rotated unit" ([], ()) (run (unrotate rotatedUnit) ())
+        expect "left unit" ([1], (4, ())) (run (unrotate (premon rotatedUnit (rotate f))) (3, ()))
+        expect "right unit" ([1], ((), 4)) (run (unrotate (premon (rotate f) rotatedUnit)) ((), 3))
+        let h :: KleisliForget (Writer [Int]) () (K.KL ())
+            h = KleisliForget (Writer (\() -> ([3], ())))
+        expect "left grouping" ([3, 2, 1], ((), (True, 4))) (run (unrotate (premon pair (rotate h))) ((), (True, 3)))
+        expect
+          "right grouping"
+          ([3, 2, 1], (((), True), 4))
+          (run (unrotate (premon (rotate f) (premon (rotate g) (rotate h)))) (((), True), 3))
     , testProperty "rotating either cut reverses the order of the ports" $ do
         let f flag = (3 :: Int, flag)
             g (z, a) = a - z

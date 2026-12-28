@@ -86,8 +86,8 @@ type MonStrong (p :: k +-> k) = (Strong Tensor p, SymMonoidal k)
 -- | Associative pairing with unit 'preone', up to the structural isomorphisms.
 -- Pairing must be natural in structural maps. At a Kleisli endpoint,
 -- moving an arbitrary effectful map across the other arrow can change
--- the order of effects. A cut through the unit must agree with pairing
--- up to unitors whenever it exists.
+-- the order of effects. A cut through the unit can leave the residual
+-- ports in the opposite order. Unitors alone cannot exchange them.
 type PremonoidalProfunctor :: forall {j} {k}. j +-> k -> Constraint
 class (Profunctor p) => PremonoidalProfunctor (p :: j +-> k) where
   preone :: p Unit Unit
@@ -124,14 +124,20 @@ instance Freyd (->)
 
 instance (Monoidal k) => Freyd (Id :: CAT k)
 
+-- Opposition reverses arrows. Only reversing the tensor exchanges factors.
+instance (PremonoidalProfunctor p) => PremonoidalProfunctor (Op p) where
+  preone = Op preone
+  premon (Op f) (Op g) = Op (premon f g)
+
+instance (PremonoidalProfunctor p) => PremonoidalProfunctor (Rev p) where
+  preone = Rev preone
+  premon (Rev f) (Rev g) = Rev (premon g f)
+
 -- Reversing composition and tensor together preserves effect order.
 instance (Freyd p) => Strong Tensor (Rev (Op p)) where
   act @(R (OP x)) (Rev (Op f)) = Rev (Op (first' @x f))
 instance (Freyd p) => Strong RightTensor (Rev (Op p)) where
   act @(R (R (OP x))) (Rev (Op f)) = Rev (Op (second' @x f))
-instance (Freyd p) => PremonoidalProfunctor (Rev (Op p)) where
-  preone = Rev (Op preone)
-  premon (Rev (Op f)) (Rev (Op g)) = Rev (Op (premon g f))
 instance (Freyd p) => Freyd (Rev (Op p))
 
 instance ProLaws Freyd where
@@ -164,6 +170,7 @@ instance ProLaws Freyd where
     , ProLaw "left and right actions commute" \ @_ @a @b @x @y f _ _ ->
         first' @y (second' @x f)
           =:= dimap (associator @_ @x @a @y) (associatorInv @_ @x @b @y) (second' @x (first' @y f))
+    , ProLaw "preone is identity" \ @p _ _ _ -> preone @p =:= id @p @Unit
     , ProLaw3 "premon runs left to right" \ @_ @_ @b @c f g _ _ _ ->
         premon f g =:= (second' @b g . first' @c f)
     ]

@@ -54,7 +54,7 @@ Suppress coherence isomorphisms. Negative cut works with these assumptions
 alone. For positive cut we also assume symmetry of ⊗. Neither cut exchanges
 outputs. The argument below concerns the laws in
 [Cut.hs](../../../src/Proarrow/Category/Monoidal/Cut.hs), including the mixed
-order specified in the comment on NegativeAction.
+order specified in the comment on NegativeCut.
 
 ## The two categories
 

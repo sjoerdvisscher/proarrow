@@ -11,7 +11,8 @@ import Proarrow.Category.Instance.Nat (Nat (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( CommutativePromonad
+  , Monoidal (..)
   , MonoidalProfunctor (..)
   , SymMonoidal (..)
   , Tensor
@@ -30,7 +31,7 @@ import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, src, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
-import Proarrow.Monoid (Comonoid (..), Monoid (..))
+import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition (compComp, (:.:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..))
@@ -75,6 +76,8 @@ instance (Monoid (r :: k), Monoidal k) => Procomonad (Reader (OP r) :: k +-> k) 
   proextract (Reader f) = f . leftUnitorInvWith (mempty @r)
   produplicate (Reader @a f) = Reader id :.: Reader (f . first @a (mappend @r) . associatorInv @k @r @r @a) \\ f
 
+instance (CocommutativeComonoid (r :: k)) => CommutativePromonad (Reader (OP r) :: k +-> k)
+
 instance (Comonoid (r :: k), SymMonoidal k) => Freyd (Reader (OP r) :: k +-> k)
 
 instance (Ob (r :: k), Monoidal k) => Strong RightTensor (Reader (OP r) :: k +-> k) where
@@ -87,7 +90,7 @@ instance (Ob (r :: k), SymMonoidal k) => Strong Tensor (Reader (OP r) :: k +-> k
     withOb2 @k @a @x $
       Reader ((obj @a ** g) . associator @k @a @r @x . first @x (swap @_ @r @a) . associatorInv @k @r @a @x)
 
--- | Note: This is only premonoidal, not monoidal, unless the comonoid is cocommutative.
+-- | Pairing is natural in base maps. Interchange can fail for a noncocommutative environment.
 instance (Comonoid (r :: k), SymMonoidal k) => MonoidalProfunctor (Reader (OP r) :: k +-> k) where
   one = id \\ unitObj @k
   Reader @x1 @x2 f ** Reader @y1 @y2 g =

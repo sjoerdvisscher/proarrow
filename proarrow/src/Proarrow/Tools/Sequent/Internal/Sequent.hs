@@ -35,7 +35,7 @@ module Proarrow.Tools.Sequent.Internal.Sequent
 import Data.Kind (Type)
 import GHC.TypeNats (Nat)
 import Proarrow.Category.Monoidal (Monoidal (..))
-import Proarrow.Category.Monoidal.Cut (NegativeAction (..), PositiveAction (..))
+import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), lmap, rmap)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Representable (Representable (..))
@@ -160,7 +160,7 @@ plug (Judged f) (Judged k) = Judged (compose f k)
 {-# INLINE cutPositive #-}
 cutPositive
   :: forall {sc} {v} {c} (p :: Model c v) depth g d h e a
-   . (PositiveAction p, Wiring p g d h e, KnownObj a)
+   . (PositiveCut p, Wiring p g d h e, KnownObj a)
   => Out p sc depth g d (Up a) -> In p sc depth h e a -> Sequent p sc depth (Union h g) (Union e d)
 cutPositive =
   withSynOb @p @a
@@ -171,7 +171,7 @@ cutPositive =
 {-# INLINE cutNegative #-}
 cutNegative
   :: forall {sc} {v} {c} (p :: Model c v) depth g d h e b
-   . (NegativeAction p, Wiring p g d h e, KnownObj b)
+   . (NegativeCut p, Wiring p g d h e, KnownObj b)
   => Out p sc depth g d b -> In p sc depth h e (Dn b) -> Sequent p sc depth (Union h g) (Union e d)
 cutNegative =
   withSynOb @p @b

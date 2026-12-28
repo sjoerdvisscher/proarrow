@@ -6,11 +6,12 @@
 module Proarrow.Category.Monoidal.Cut
   ( cutPViaChirality
   , cutNViaChirality
-  , PositiveAction (..)
-  , NegativeAction (..)
-  , unitCutP
-  , unitCutN
-  , orderedCut
+  , PositiveCut (..)
+  , NegativeCut (..)
+  , rightFromCutP
+  , rightFromCutN
+  , actFromCutP
+  , actFromCutN
   ) where
 
 import Data.Kind (Constraint, Type)
@@ -25,33 +26,71 @@ import Proarrow.Category.Monoidal
 import Proarrow.Category.Monoidal.Chirality (Chirality (..), moveOutput, restoreOutput)
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue, Pole)
-import Proarrow.Category.Monoidal.Strength (Freyd, first', second')
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, lmap, rmap, type (+->))
+import Proarrow.Object (pattern Objs)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), NegativeBind, PositiveBind, bindN, bindP)
 import Proarrow.Profunctor.Instance.Pairing (PairingP)
 import Proarrow.Profunctor.Representable (Rep, Representable (..), withObRep)
 import Proarrow.Tools.Laws (ProEquation, ProLaw (..), ProLaws (..), (=:=))
 import Prelude (Applicative, String, fst, ($), (<$>))
 
 -- | Cut at a value object. The residual output stays on the right.
-type PositiveAction :: forall {c} {v}. (c +-> v) -> Constraint
-class (Corepresentable p, Monoidal v, Monoidal c) => PositiveAction (p :: c +-> v) where
+-- With no residual output, cut must agree with the positive bind,
+-- including when the induced strength is supplied independently.
+--
+-- @bindP f g = rmap rightUnitor (cutWithP (rmap rightUnitorInv f) g)@
+type PositiveCut :: forall {c} {v}. (c +-> v) -> Constraint
+class (PositiveBind p, Monoidal v, Monoidal c) => PositiveCut (p :: c +-> v) where
   cutWithP
     :: forall a x y z w
      . (Ob a, Ob x, Ob y, Ob z, Ob w)
     => p x ((p %% a) ** y) -> p (z ** a) w -> p (z ** x) (w ** y)
 
 -- | Cut at a computation object. The residual input stays on the left.
+-- With no residual input, cut must agree with the negative bind,
+-- including when the coinduced strength is supplied independently.
+--
+-- @bindN f g = lmap leftUnitorInv (cutWithN f (lmap leftUnitor g))@
+--
 -- A negative cut followed by a positive cut must associate along a chain.
 -- The other mixed order and interchange of independent cuts are unrestricted.
-type NegativeAction :: forall {c} {v}. (c +-> v) -> Constraint
-class (Representable p, Monoidal v, Monoidal c) => NegativeAction (p :: c +-> v) where
+type NegativeCut :: forall {c} {v}. (c +-> v) -> Constraint
+class (NegativeBind p, Monoidal v, Monoidal c) => NegativeCut (p :: c +-> v) where
   cutWithN
     :: forall b x y z w
      . (Ob b, Ob x, Ob y, Ob z, Ob w)
     => p x (b ** y) -> p (z ** (p % b)) w -> p (z ** x) (w ** y)
+
+-- | Carry an input on the left through a positive cut.
+actFromCutP
+  :: forall {c} {v} (p :: c +-> v) z a b. (PositiveCut p, Ob z) => Induced p a b -> Induced p (z ** a) (z ** b)
+actFromCutP (Induced f@Objs) =
+  withOb2 @v @z @b $
+    withObCorep @p @(z ** b) $
+      Induced @(z ** b) (rmap rightUnitor (cutWithP @p @b @a @Unit @z @(p %% (z ** b)) (rmap rightUnitorInv f) corepUniv))
+
+-- | Carry an input on the right by exchanging it before and after the cut.
+rightFromCutP
+  :: forall {c} {v} (p :: c +-> v) z a b
+   . (SymMonoidal v, PositiveCut p, Ob z) => Induced p a b -> Induced p (a ** z) (b ** z)
+rightFromCutP f = dimap (swap @v @a @z) (swap @v @z @b) (actFromCutP @p @z f) \\ f
+
+-- | Carry an output on the right through a negative cut.
+rightFromCutN
+  :: forall {c} {v} (p :: c +-> v) y a b. (NegativeCut p, Ob y) => Coinduced p a b -> Coinduced p (a ** y) (b ** y)
+rightFromCutN (Coinduced g@Objs) =
+  withOb2 @c @a @y $
+    withObRep @p @(a ** y) $
+      Coinduced @(a ** y) (lmap leftUnitorInv (cutWithN @p @a @(p % (a ** y)) @y @Unit @b repUniv (lmap leftUnitor g)))
+
+-- | Carry an output on the left by exchanging it before and after the cut.
+actFromCutN
+  :: forall {c} {v} (p :: c +-> v) y a b
+   . (SymMonoidal c, NegativeCut p, Ob y) => Coinduced p a b -> Coinduced p (y ** a) (y ** b)
+actFromCutN f = dimap (swap @c @y @a) (swap @c @b @y) (rightFromCutN @p @y f) \\ f
 
 -- | Move the captured input of the consumer to its outputs. Coindex
 -- the result to replace the focused output, then restore the input.
@@ -79,78 +118,50 @@ cutNViaChirality f g =
           k = lmap (second @z h . associator @v @z @x @(Negation p % OP y)) g
       in rmap (swap @c @y @w) (restoreOutput @p @(z ** x) @y @w k)
 
--- | Focus on the value unit. Supply the extra output next to the
--- residual @r@. This takes a map @Unit ~> p %% Unit@
--- together with the inverse left unitor.
-unitCutP
-  :: forall {c} {v} (p :: c +-> v) r x y z w
-   . (PositiveAction p, Ob r)
-  => (y ~> (p %% Unit) ** r) -> p x y -> p z w -> p (z ** x) (w ** r)
-unitCutP supply f g =
-  cutWithP @p @Unit @x @r @z @w (rmap supply f) (lmap (rightUnitor @v @z) g) \\ f \\ g
-
--- | Focus on the computation unit. Consume the extra input next to
--- the residual @r@. This takes a map @p % Unit ~> Unit@
--- together with the right unitor.
-unitCutN
-  :: forall {c} {v} (p :: c +-> v) r x y z w
-   . (NegativeAction p, Ob r)
-  => (r ** (p % Unit) ~> z) -> p x y -> p z w -> p (r ** x) (w ** y)
-unitCutN consume f g =
-  cutWithN @p @Unit @x @y @r @w (rmap (leftUnitorInv @c @y) f) (lmap consume g) \\ f \\ g
-
--- | Connect the first output of the producer to the last input
--- of the second, running their effects in that order.
-orderedCut
-  :: forall {k} (p :: CAT k) a y z x w
-   . (Freyd p, Ob a, Ob y, Ob z)
-  => p x (a ** y) -> p (z ** a) w -> p (z ** x) (w ** y)
-orderedCut f g = first' @y g . rmap (associatorInv @k @z @a @y) (second' @z f)
-
-instance (Monoidal k) => PositiveAction (Id :: CAT k) where
+instance (Monoidal k) => PositiveCut (Id :: CAT k) where
   cutWithP @a @_ @y @z (Id f) (Id g) = Id (first @y g . associatorInv @k @z @a @y . second @z f)
 
-instance (Monoidal k) => NegativeAction (Id :: CAT k) where
+instance (Monoidal k) => NegativeCut (Id :: CAT k) where
   cutWithN @a @x @y @z = cutWithP @Id @a @x @y @z
 
-instance PositiveAction (->) where
+instance PositiveCut (->) where
   cutWithP f g (z, x) = let (a, y) = f x in (g (z, a), y)
 
-instance NegativeAction (->) where
+instance NegativeCut (->) where
   cutWithN = cutWithP
 
 -- | In Hask we can supply the captured input pointwise, then carry
 -- the residual output through the resulting computation morphism.
 instance
   (Monoidal c, Corepresentable (Rep f), Representable (Rep f))
-  => PositiveAction (Rep f :: c +-> Type)
+  => PositiveCut (Rep f :: c +-> Type)
   where
   cutWithP @_ @_ @y @_ @w f g = withOb2 @c @w @y $
     tabulate \(z, x) -> index (rmap (first @y (coindex (lmap (z,) g))) f) x
 
 -- | Pass the updated state along with the focused result.
-instance PositiveAction (Costar ((,) s)) where
+instance PositiveCut (Costar ((,) s)) where
   cutWithP (Costar f) (Costar g) = Costar \(s, (z, x)) ->
     let ((s', a), y) = f (s, x)
     in (g (s', (z, a)), y)
 
 -- | The consumer chooses the state at which to observe the focused result.
 -- The residual output is observed at the incoming state.
-instance NegativeAction (Costar ((,) s)) where
+instance NegativeCut (Costar ((,) s)) where
   cutWithN (Costar f) (Costar g) = Costar \(s, (z, x)) ->
     let (_, y) = f (s, x)
         b s' = fst (f (s', x))
     in (g (s, (z, b)), y)
 
 -- These models derive both cuts from port movement.
-instance (Dialogue k) => PositiveAction (Pole @k) where
+instance (Dialogue k) => PositiveCut (Pole @k) where
   cutWithP @a @x @y @z @w = cutPViaChirality @_ @a @x @y @z @w
-instance (Dialogue k) => NegativeAction (Pole @k) where
+instance (Dialogue k) => NegativeCut (Pole @k) where
   cutWithN @b @x @y @z @w = cutNViaChirality @_ @b @x @y @z @w
 
-instance (LeftClosed k, SymMonoidal k, Representable p, Ob r) => PositiveAction (PairingP (p :: j +-> k) r) where
+instance (LeftClosed k, SymMonoidal k, Representable p, Ob r) => PositiveCut (PairingP (p :: j +-> k) r) where
   cutWithP @a @x @y @z @w = cutPViaChirality @_ @a @x @y @z @w
-instance (RightClosed k, SymMonoidal k, Representable p, Ob r) => NegativeAction (PairingP (p :: j +-> k) r) where
+instance (RightClosed k, SymMonoidal k, Representable p, Ob r) => NegativeCut (PairingP (p :: j +-> k) r) where
   cutWithN @b @x @y @z @w = cutNViaChirality @_ @b @x @y @z @w
 
 -- Once a focus is chosen both cuts have the same residual ports.
@@ -162,11 +173,11 @@ newtype CutAt (p :: c +-> v) (a :: v) (b :: c)
       )
 
 -- The tensor need not determine either factor.
-atP :: forall p a. (PositiveAction p, Ob a) => CutAt p a (p %% a)
+atP :: forall p a. (PositiveCut p, Ob a) => CutAt p a (p %% a)
 atP = CutAt \ @x @y @z @w f g ->
   cutWithP @p @a @x @y @z @w f g
 
-atN :: forall p b. (NegativeAction p, Ob b) => CutAt p (p % b) b
+atN :: forall p b. (NegativeCut p, Ob b) => CutAt p (p % b) b
 atN = CutAt \ @x @y @z @w f g ->
   cutWithN @p @b @x @y @z @w f g
 
@@ -219,7 +230,7 @@ natural (CutAt cut) f g i j k l =
   cut @x' @y' @z' @w' (dimap i (second @b j) f) (dimap (first @a k) l g)
     =:= dimap (k ** i) (l ** j) (cut @x @y @z @w f g)
 
-instance ProLaws PositiveAction where
+instance ProLaws PositiveCut where
   proLaws =
     [ ProLaw "left identity" \ @p @z @w @a _ _ mc ->
         withObCorep @p @a $ withOb2 @_ @z @a $ do
@@ -242,6 +253,12 @@ instance ProLaws PositiveAction where
                   leftUnitorInv
                   rightUnitor
                   (cut @x @Unit @Unit @w (rmap rightUnitorInv f) (lmap leftUnitor g))
+    , ProLaw "bind agrees with cut" \ @p @x @w @a @_ @z _ _ mc ->
+        withObCorep @p @a $ withOb2 @_ @z @a $ do
+          f <- positive @p @x @(p %% a) mc "f"
+          g <- positive @p @(z ** a) @w mc "g"
+          let cut = cutWithP @p @a @x @Unit @z @w (rmap rightUnitorInv f) g
+          bindP @p @a @z f g =:= rmap rightUnitor cut
     , ProLaw "naturality" \ @p @x @y @a @b @z @w _ mv mc ->
         withObCorep @p @a $ withOb2 @_ @(p %% a) @y $ withOb2 @_ @z @a $ do
           f <- positive @p @x @((p %% a) ** y) mc "f"
@@ -264,7 +281,7 @@ instance ProLaws PositiveAction where
                     chain @p @a @(p %% a) @z @(p %% z) @x @y @z @b @x @y (atP @p @a) (atP @p @z) f g h
     ]
 
-instance ProLaws NegativeAction where
+instance ProLaws NegativeCut where
   proLaws =
     [ ProLaw "left identity" \ @p @z @w @_ @b _ mv _ ->
         withObRep @p @b $ withOb2 @_ @z @(p % b) $ do
@@ -288,6 +305,12 @@ instance ProLaws NegativeAction where
                   leftUnitorInv
                   rightUnitor
                   (cut @x @Unit @Unit @w (rmap rightUnitorInv f) (lmap leftUnitor g))
+    , ProLaw "bind agrees with cut" \ @p @x @w @_ @b @_ @y _ mv _ ->
+        withObRep @p @b $ withOb2 @_ @b @y $ do
+          f <- negative @p @x @(b ** y) mv "f"
+          g <- negative @p @(p % b) @w mv "g"
+          let cut = cutWithN @p @b @x @y @Unit @w f (lmap leftUnitor g)
+          bindN @p @b @y f g =:= lmap leftUnitorInv cut
     , ProLaw "naturality" \ @p @x @y @a @b @z @w _ mv mc ->
         withObRep @p @b $ withOb2 @_ @b @y $ withOb2 @_ @z @(p % b) $ do
           f <- negative @p @x @(b ** y) mv "f"

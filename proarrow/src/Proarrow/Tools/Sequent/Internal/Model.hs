@@ -33,12 +33,12 @@ import Proarrow.Category.Monoidal
   , Tensor
   )
 import Proarrow.Category.Monoidal.Chirality (Chirality (..), cancelPositive, moveOutput, negateInput, restoreOutput)
-import Proarrow.Category.Monoidal.Cut (NegativeAction (..), PositiveAction (..))
+import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..))
 import Proarrow.Category.Monoidal.Rev (REV (R), Rev (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd, PremonoidalProfunctor (..), Strong (..))
 import Proarrow.Core (CategoryOf, Hom, Profunctor (..), Promonad (..), UN, type (+->))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
-import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), NegativeBind, PositiveBind)
 import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..))
 import Prelude (($), type (~))
 
@@ -65,6 +65,10 @@ instance (Profunctor p) => Profunctor (OpModel p) where
   dimap (Rev (Op f)) (Rev (Op g)) (Opp h) = Opp (dimap g f h)
   r \\ Opp f = r \\ f
 
+instance (PremonoidalProfunctor p) => PremonoidalProfunctor (OpModel p) where
+  preone = Opp preone
+  premon (Opp f) (Opp g) = Opp (premon g f)
+
 instance (Corepresentable p) => Representable (OpModel p) where
   type OpModel p % Rot a = Rot (p %% a)
   index (Opp f) = Rev (Op (coindex f))
@@ -75,17 +79,17 @@ instance (Representable p) => Corepresentable (OpModel p) where
   coindex (Opp f) = Rev (Op (index f))
   corepUniv @(Rot b) = Opp (repUniv @p @b)
 
-instance (PositiveAction p) => NegativeAction (OpModel p) where
+instance (PositiveCut p) => NegativeCut (OpModel p) where
   cutWithN @(Rot a) @(Rot w) @(Rot z) @(Rot y) @(Rot x) (Opp g) (Opp f) =
     Opp (cutWithP @p @a @x @y @z @w f g)
 
-instance (NegativeAction p) => PositiveAction (OpModel p) where
+instance (NegativeCut p) => PositiveCut (OpModel p) where
   cutWithP @(Rot b) @(Rot w) @(Rot z) @(Rot y) @(Rot x) (Opp g) (Opp f) =
     Opp (cutWithN @p @b @x @y @z @w f g)
 
 -- Induced arrows rotate to coinduced arrows and vice versa. The reversal
 -- of tensor exchanges left and right strength even without symmetry.
-instance (Representable (p :: Model c v), Monoidal c, Strong RightTensor (Coinduced p)) => Strong Tensor (Induced (OpModel p)) where
+instance (NegativeBind (p :: Model c v), Monoidal c) => Strong Tensor (Induced (OpModel p)) where
   act @(Rot z) (Induced @x f@(Opp _)) =
     case act @RightTensor @(Coinduced p) @(R z) (Coinduced @(UnRot x) (unrotate f)) of
       Coinduced g -> Induced (rotate g)
@@ -113,7 +117,7 @@ instance (Corepresentable (p :: Model c v), Monoidal v, Strong RightTensor (Indu
   act @(Rot z) (Coinduced @x f@(Opp _)) =
     case act @RightTensor @(Induced p) @(R z) (Induced @(UnRot x) (unrotate f)) of
       Induced g -> Coinduced (rotate g)
-instance (Corepresentable (p :: Model c v), Monoidal v, Strong Tensor (Induced p)) => Strong RightTensor (Coinduced (OpModel p)) where
+instance (PositiveBind (p :: Model c v), Monoidal v) => Strong RightTensor (Coinduced (OpModel p)) where
   act @(R (Rot z)) (Coinduced @x f@(Opp _)) =
     case act @Tensor @(Induced p) @z (Induced @(UnRot x) (unrotate f)) of
       Induced g -> Coinduced (rotate g)

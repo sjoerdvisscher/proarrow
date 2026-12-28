@@ -8,7 +8,6 @@ import Proarrow.Adjunction (AdjointEquivalence)
 import Proarrow.Category.Instance.Cps (CPS, Cps (..))
 import Proarrow.Category.Instance.Duploid (DUPLOID (..), Duploid (..))
 import Proarrow.Category.Instance.FinRel (Bitstring (..), FINREL (..), FinRel (..))
-import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
   ( Monoidal (..)
@@ -18,18 +17,26 @@ import Proarrow.Category.Monoidal
   )
 import Proarrow.Category.Monoidal.Chirality (Chirality (..), DoubleOp, turn)
 import Proarrow.Category.Monoidal.Closed (RightClosed (..), uncurry)
-import Proarrow.Category.Monoidal.Cut (NegativeAction (..), PositiveAction (..), cutNViaChirality, cutPViaChirality)
+import Proarrow.Category.Monoidal.Cut
+  ( NegativeCut (..)
+  , PositiveCut (..)
+  , actFromCutN
+  , actFromCutP
+  , cutNViaChirality
+  , cutPViaChirality
+  , rightFromCutN
+  , rightFromCutP
+  )
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole (..), transpose, uncurryDual)
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
 import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
-import Proarrow.Core (Profunctor (..), Promonad (..), UN, lmap, obj, type (+->))
+import Proarrow.Core (Profunctor (..), Promonad (..), UN, obj, type (+->))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Coproduct ((:+:) (..))
-import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), carryC, carryV)
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..))
 import Proarrow.Profunctor.Instance.Pairing (PairingP (..))
-import Proarrow.Profunctor.Instance.Restricted (Restricted (..))
 import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..))
 import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Tools.Sequent
@@ -133,9 +140,18 @@ instance Corepresentable Shift where
   cotabulate = Shift
   corepMap f = f
 
-instance PositiveAction Shift where
+instance Strong Tensor (Induced Shift) where
+  act @x = actFromCutP @Shift @x
+instance Strong RightTensor (Induced Shift) where
+  act @(R x) = rightFromCutP @Shift @x
+instance Strong Tensor (Coinduced Shift) where
+  act @x = actFromCutN @Shift @x
+instance Strong RightTensor (Coinduced Shift) where
+  act @(R x) = rightFromCutN @Shift @x
+
+instance PositiveCut Shift where
   cutWithP @a @x @y @z @w = cutPViaChirality @Shift @a @x @y @z @w
-instance NegativeAction Shift where
+instance NegativeCut Shift where
   cutWithN @b @x @y @z @w = cutNViaChirality @Shift @b @x @y @z @w
 
 instance Freyd (Induced Shift)
@@ -276,10 +292,14 @@ poleStrengths = all check effects
           runC = unCps . unOp . coindex . unCoinduced
           runRV = unCps . unOp . coindex . unrotate . unInduced
           runRC = unCps . index . unrotate . unCoinduced
-      in sameOn pairs replies (runV (carryV @Pole @Bit v)) (runV (act @RightTensor @_ @(R Bit) v))
-           && sameOn pairs replies (runC (carryC @Pole @(OP Bit) c)) (runC (act @Tensor @_ @(OP Bit) c))
-           && sameOn pairs replies (runRV (carryV @RotPole @(Rot (OP Bit)) rv)) (runRV (act @RightTensor @_ @(R (Rot (OP Bit))) rv))
-           && sameOn pairs replies (runRC (carryC @RotPole @(Rot Bit) rc)) (runRC (act @Tensor @_ @(Rot Bit) rc))
+      in sameOn pairs replies (runV (act @RightTensor @_ @(R Bit) v)) (runV (rightFromCutP @Pole @Bit v))
+           && sameOn pairs replies (runC (act @Tensor @_ @(OP Bit) c)) (runC (actFromCutN @Pole @(OP Bit) c))
+           && sameOn
+             pairs
+             replies
+             (runRV (act @RightTensor @_ @(R (Rot (OP Bit))) rv))
+             (runRV (rightFromCutP @RotPole @(Rot (OP Bit)) rv))
+           && sameOn pairs replies (runRC (act @Tensor @_ @(Rot Bit) rc)) (runRC (actFromCutN @RotPole @(Rot Bit) rc))
 
 type D = DUPLOID (Pole @(CPS Bool))
 type V = P Bit :: D
@@ -365,8 +385,7 @@ muEta = all check effects
 data Observation = Observation Bool Bool Bool Bool deriving stock (Eq)
 
 type ReadBit = Reader (OP Bool) :: Type +-> Type
-type Readers = KleisliFree ReadBit :.: PairingP (->) Observation :.: KleisliForget (Op ReadBit)
-type Reading = Restricted Readers
+type Reading = ReadBit :.: PairingP (->) Observation :.: Op ReadBit
 
 instance Chirality Reading where
   type Negation Reading = DoubleOp
@@ -374,15 +393,10 @@ instance Chirality Reading where
   restore @_ @_ @(OP _) f = tabulate \(x, a) l (r, b) -> index f x l (r, (a, b))
 
 readInput :: Reading Bool (OP Bool) -> Reading Bool (OP Bool)
-readInput (Restricted f) = Restricted (lmap (Kleisli (Reader (\(l, x) -> not l == x))) f)
+readInput f = tabulate \x l -> index f (not l == x) l
 
 sampleReader :: Reading Bool (OP Bool)
-sampleReader =
-  Restricted
-    ( KleisliFree (Reader id)
-        :.: Pairing (\((l, x), (r, y)) -> Observation l r x y)
-        :.: KleisliForget (Op (Reader id))
-    )
+sampleReader = tabulate \x l (r, y) -> Observation l r x y
 
 turnedReader :: Reading Bool (OP Bool)
 turnedReader = runExpr @Reading @(Covalue (G (OP Bool))) @(Consumer (F Bool)) (contraLiftAs sampleReader)

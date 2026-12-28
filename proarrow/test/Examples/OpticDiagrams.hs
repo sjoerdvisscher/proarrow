@@ -13,12 +13,14 @@ module Examples.OpticDiagrams (test, sourcePicture, encodedPicture, compositionP
 import Data.Either (isLeft)
 import Data.Kind (Type)
 import Data.List (isInfixOf)
+import Data.Map.Strict qualified as Map
 import Data.Vector.Storable qualified as SV
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Test.Falsify (testFailed)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, mempty, (**), (.))
+import Prelude qualified as P
 
 import Proarrow.Category.Instance.Diff qualified as Diff
 import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
@@ -48,12 +50,14 @@ import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), obj)
 import Proarrow.Functor qualified as Functor
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
+import Proarrow.Monoid qualified as M
 import Proarrow.Object (SomeOf (..), pattern Objs)
 import Proarrow.Optic (Optic, Prostrong, iso, legs2prof)
 import Proarrow.Optic.Action (ActFl, runMonoidalOptic)
 import Proarrow.Profunctor.Corepresentable (Corep (..))
-import Proarrow.Profunctor.Instance.Star (Star, unStar, pattern Star)
+import Proarrow.Profunctor.Instance.Star (unStar, pattern Star)
 import Proarrow.Profunctor.Representable (Rep (..))
+import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
 import Proarrow.Tools.Kleisli qualified as KP
@@ -222,14 +226,24 @@ parallel = Sqt.runSqt @(F Number :** F Number) \(x, y) -> (square -$ x, sine -$ 
 -- Keep both branches visible in the Sequent example.
 {- HLINT ignore parallel "Use bimap" -}
 
-type Logged = KLEISLI (Star (Functor.Prelude ((,) [String])))
+-- Graph evaluation can reorder independent boxes. Count each call here.
+-- The sequential interpreter above separately checks execution order.
+newtype Calls = Calls (Map.Map String Int)
+
+instance Semigroup Calls where
+  Calls xs <> Calls ys = Calls (Map.unionWith (+) xs ys)
+instance P.Monoid Calls where
+  mempty = Calls Map.empty
+instance M.CommutativeMonoid Calls
+
+type Logged = KLEISLI (Writer Calls)
 type LoggedWire = Wires '[ '(KL Double, KL Double)] :: OPTICS Logged
 
 loggedProgram :: LoggedWire ~> LoggedWire
 loggedProgram = runSqt1 \x -> g -$ f -$ x
   where
     logged :: String -> (a -> b) -> (KL a :: Logged) ~> KL b
-    logged name f' = Kleisli (Star (\a -> Functor.Prelude ([name], f' a)))
+    logged name f' = Kleisli (Writer (\a -> (Calls (Map.singleton name 1), f' a)))
     f, g :: LoggedWire ~> LoggedWire
     f = opticLegs @(KL Double) (logged "square" (\x -> (x, x * x))) (logged "square backward" (\(x, dy) -> 2 * x * dy))
     g = opticLegs @(KL Double) (logged "sin" (\x -> (cos x, sin x))) (logged "sin backward" (uncurry (*)))
@@ -374,9 +388,9 @@ test =
         expect "backward square" (4 * x) dx
         expect "backward sine" (3 * cos z) dz
     , testProperty "compiled computation executes each primitive once" $ do
-        Kleisli f <- either testFailed pure (runOptics loggedProgram)
-        let (calls, (y, dx)) = Functor.unPrelude (unStar f (2, 3))
-        expect "order and multiplicity" ["square", "sin", "sin backward", "square backward"] calls
+        Kleisli (Writer f) <- either testFailed pure (runOptics loggedProgram)
+        let (Calls calls, (y, dx)) = f (2, 3)
+        expect "multiplicity" (Map.fromList [(name, 1) | name <- ["square", "sin", "sin backward", "square backward"]]) calls
         expect "value" (sin 4) y
         check "derivative" (abs (12 * cos 4 - dx) < 1e-12)
     , testProperty "multi-output primitive supplies a Sequent tuple pattern" $ do

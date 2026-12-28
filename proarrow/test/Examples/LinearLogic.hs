@@ -8,9 +8,8 @@
 --
 -- * Duals over 'FinRel', which is compact closed and also traced: the snake equations,
 --   'combineDual', and the trace built from the duality agreeing with 'FinRel''s own.
--- * Classical reasoning in the Kleisli category of the continuation monad, which is
---   *-autonomous but not compact closed: its dual is @a -> r@, so terms can be run on values and
---   continuations. And 'annihilate' in 'LINEAR', which is isomix but not compact closed.
+-- * Double negation introduction in 'CPS', where a consumer is a function into the answer type.
+--   Elimination needs more structure, supplied here by 'FinRel' and 'LINEAR'.
 -- * The additives over 'FinRel', which is distributive: case analysis agrees with the
 --   distributor, and 'with' with the pairing.
 -- * Par, written with 'cont' and consumed by a pair of continuations, run in 'LINEAR' on
@@ -27,7 +26,7 @@ import Proarrow.Adjunction (Adjunction)
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.FinRel (FINREL (..))
 import Proarrow.Category.Instance.IntConstruction (INT (..), IntConstruction (..))
-import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliForget (..))
+import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..))
 import Proarrow.Category.Instance.Linear (LINEAR (..), unLinear)
 import Proarrow.Category.Instance.Linear qualified as Lin
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
@@ -55,7 +54,6 @@ import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
 import Proarrow.Profunctor.Representable (Representable (index, tabulate))
-import Proarrow.Promonad.Cont (Cont (..))
 import Proarrow.Promonad.Reader (Reader)
 import Proarrow.Testing (check, genNamed)
 import Proarrow.Tools.Diagrams.Svg qualified as Svg
@@ -257,33 +255,16 @@ duality =
 
 -- * Classical reasoning
 
-type K = KLEISLI (Cont Int)
+type K = CPS Int
 
--- | Run a morphism of @K@ on a value and a continuation.
-run :: (KL a :: K) ~> KL b -> a -> (b -> Int) -> Int
-run (Kleisli (Cont m)) a k = m k a
+incr :: (C Int :: K) ~> C Int
+incr = Cps (+ 1)
 
-incr :: (KL Int :: K) ~> KL Int
-incr = Kleisli (Cont \k a -> k (a + 1) * 2)
-
--- Values, continuations, and elements and continuations of the dual and double dual of @Int@.
 xs :: [Int]
 xs = [0, 3, 7]
 
 ks :: [Int -> Int]
 ks = [(* 2), (+ 1)]
-
-nns :: [(Int -> Int) -> Int]
-nns = [\c -> c 3 + c 4, ($ 5)]
-
-nnks :: [((Int -> Int) -> Int) -> Int]
-nnks = [\nn -> nn (* 3), \nn -> nn id + 1]
-
-nbs :: [Int -> Int]
-nbs = [(* 5), subtract 1]
-
-nks :: [(Int -> Int) -> Int]
-nks = [($ 2), \g -> g 0 + g 9]
 
 -- | Give an @a@ to its consumer and keep the @b@: needs only isomix.
 annihilateT :: forall {k} (a :: k) b. (IsoMix k, SymMonoidal k, Ob a, Ob b) => Dual a ** a ** b ~> b
@@ -362,22 +343,22 @@ classical =
   testGroup
     "Classical"
     [ testProperty "double negation elimination after introduction is the identity" $
-        check "differs" (and [run (dneT @(KL Int) . dniT) x k == k x | x <- xs, k <- ks])
+        check "differs" (dneT @F2 . dniT @F2 == id)
     , testProperty "give hands its value to the continuation" $ do
-        let explicit = toPole @(F (KL Int)) @(Receiver (Receiver (F (KL Int)))) \x -> Sqt.thunk (cont \k -> cut (force k) x)
-        check "differs" (and [run (dniT @(KL Int)) x k == run explicit x k | x <- xs, k <- nnks])
+        let explicit = toPole @(F (C Int :: K)) @(Receiver (Receiver (F (C Int :: K)))) \x -> Sqt.thunk (cont \k -> cut (force k) x)
+        check
+          "differs"
+          (and [unCps (dniT @(C Int :: K)) x k == unCps explicit x k && unCps explicit x k == k x | x <- xs, k <- ks])
     , testProperty "double negation introduction is doubleNegInv" $
-        check "differs" (and [run (dniT @(KL Int)) x k == run (doubleNegInv @K @(KL Int)) x k | x <- xs, k <- nnks])
+        check "differs" (and [unCps (dniT @(C Int :: K)) x k == unCps (doubleNegInv @K @(C Int)) x k | x <- xs, k <- ks])
     , testProperty "double negation elimination is doubleNeg" $
-        check "differs" (and [run (dneT @(KL Int)) nn k == run (doubleNeg @K @(KL Int)) nn k | nn <- nns, k <- ks])
-    , testProperty "the continuation category's doubleNeg is doubleNegDefault" $
+        check "differs" (dneT @F2 == doubleNeg @FINREL @F2)
+    , testProperty "FinRel's doubleNeg is doubleNegDefault" $
+        check "differs" (doubleNeg @FINREL @F2 == doubleNegDefault @F2)
+    , testProperty "CPS's doubleNegInv is doubleNegInvDefault" $
         check
           "differs"
-          (and [run (doubleNeg @K @(KL Int)) nn k == run (doubleNegDefault @(KL Int :: K)) nn k | nn <- nns, k <- ks])
-    , testProperty "the continuation category's doubleNegInv is doubleNegInvDefault" $
-        check
-          "differs"
-          (and [run (doubleNegInv @K @(KL Int)) x k == run (doubleNegInvDefault @(KL Int :: K)) x k | x <- xs, k <- nnks])
+          (and [unCps (doubleNegInv @K @(C Int)) x k == unCps (doubleNegInvDefault @(C Int :: K)) x k | x <- xs, k <- ks])
     , -- each call of LINEAR's doubleNeg needs its own reference; a shared one returns stale values
       testProperty "double negation in LINEAR gives back every value" $
         check "differs" ([unLinear (doubleNeg @LINEAR @(L Int) . doubleNegInv) x | x <- [1 .. 1000]] == [1 .. 1000])
@@ -386,7 +367,7 @@ classical =
     , testProperty "annihilate in LINEAR" $
         check "differs" (and [unLinear (annihilateT @(L ()) @(L Bool)) ((\() -> (), ()), b) == b | b <- [False, True]])
     , testProperty "contraposition is dual" $
-        check "differs" (and [run (contraT incr) nb k == run (dual incr) nb k | nb <- nbs, k <- nks])
+        check "differs" (and [unCps (contraT incr) k x == unCps (dual incr) k x | x <- xs, k <- ks])
     ]
 
 -- * Additives
@@ -540,7 +521,7 @@ parTests =
     , testProperty "cont with the pattern () passes a command on (continuations)" $
         check
           "differs from id"
-          (and [run (unitContT @K) c k == k c | c <- [const 3, const 7], k <- [($ ()), \g -> g () * 2]])
+          (and [unCps (unitContT @K) c () == c () | c <- [const 3, const 7]])
     , testProperty "par swap is parSwap and swap (FinRel 2, 3)" $ do
         check "differs from parSwap" (parSwapT @F2 @F3 == parSwap @F2 @F3)
         check "differs from swap" (parSwapT @F2 @F3 == swap @_ @F2 @F3)

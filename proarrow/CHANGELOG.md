@@ -32,9 +32,7 @@
 * `Chirality p` moves ports across a command using a negation equivalence
   between monoidal categories. Neither shift is required. `PairingP p r`
   uses reassociation, and `Pole` delegates to this instance.
-  `turn` requires symmetry in the output category. Import `carryV` and
-  `carryC` from `Proarrow.Profunctor.Instance.Induced`. They require
-  corepresentability and representability respectively.
+  `turn` requires symmetry in the output category.
 * `DuploidChirality adj` gives `Dialogue`, `Closed` and `StarAutonomous` for
   `DUPLOID adj`. The internal hom uses `ExpSA` with polarity-reversing
   negation. The existing restriction on associativity still applies.
@@ -306,11 +304,10 @@
   that uses none of its own bindings runs directly, avoiding a loop
   through the unit in lazy models.
 * Removed `thenClosed` and `thenOpen` from Sequent. Use `Sqt.do` for sequencing.
-* Ordinary `Sqt.do` binds at `Up a` use `Corepresentable p` and
-  `Strong Tensor (Induced p)`. Cobinds at `Dn b` use `Representable p`
-  and `Strong RightTensor (Coinduced p)`. The helpers `bindP` and
+* Ordinary `Sqt.do` binds at `Up a` use `PositiveBind p`. Cobinds at
+  `Dn b` use `NegativeBind p`. The helpers `bindP` and
   `bindN` live in `Proarrow.Profunctor.Instance.Induced`.
-  `Rep f :: c +-> Type` now has a positive action for monoidal `c` when
+  `Rep f :: c +-> Type` now has a positive cut for monoidal `c` when
   `Rep f` is an adjunction. This covers the continuation example in `twice`.
   See [Sequent on one page](Sequent.md) and the
   [API inventory](Sequent-API.md).
@@ -321,22 +318,31 @@
   cut from chirality, corepresentability and symmetry of the inputs.
   Dually, `cutNViaChirality` uses representability and symmetry of the outputs.
   Both `Pole` and `PairingP` use these derivations.
-* Open cuts use `PositiveAction p` and `NegativeAction p` with the tensors
-  of the two endpoints. Use `cutWithP` and `cutWithN` for these cuts.
-  For a Freyd promonad, `orderedCut` carries pure residuals and runs
-  the producer before the consumer. The law suites `testPositiveCut`
-  and `testNegativeCut` include agreement with closed composition.
+* Open cuts use `PositiveCut p` and `NegativeCut p` with the tensors
+  of the two endpoints. Each cut requires the corresponding bind. Use `cutWithP` and `cutWithN` for these cuts.
+  The law suites `testPositiveCut`
+  and `testNegativeCut` check agreement with closed composition and with
+  the corresponding bind when one residual context is empty.
 * `Examples.Duploid.DuoidalCuts` models parallel inputs with Day convolution
   and ordered outputs with composition of strong endoprofunctors. Its
   two-object example shows when reassociating mixed cuts changes the result.
   `Examples.Duploid.Fin` uses the value side of this model to implement
   the minimum example from Jules Hedges' Poly post.
+* **Breaking**. The tensor on `KLEISLI p` now requires `CommutativePromonad p`
+  from `Proarrow.Category.Monoidal`. The class adds identity and interchange
+  laws to `Promonad` and `MonoidalProfunctor`. Check them with
+  `testCommutativePromonad`. Instances include `Writer` with a commutative
+  log monoid and `Reader` with a cocommutative environment comonoid.
+  Ordered effects still work with `premon` and `proc`.
+* `KLEISLI (Cont r)` loses its closed, dialogue and star-autonomous
+  instances. Use `CPS r` for dialogue with answer type `r`. Coproducts
+  and the corresponding coclosure remain available for continuations.
 * `PremonoidalProfunctor` in `Proarrow.Category.Monoidal.Strength` pairs
   arrows with `premon` and has unit `preone`, including between different categories.
   Monoidal profunctors inherit `one` and `(**)` unless they supply their own instance.
   The two Kleisli interpretations use the underlying promonad's `premon`.
-  `unitCutP` and `unitCutN` specialise the two cuts at the unit given a
-  map that supplies the extra output or consumes the extra input.
+  `Op` preserves the order of pairing. `Rev` and `OpModel` reverse it.
+  `testFreyd` now checks that `preone` is the promonad identity.
 * `Freyd p` in `Proarrow.Category.Monoidal.Strength` requires two compatible
   strengths over a monoidal base. `first'` uses `Strong RightTensor p` and
   `second'` uses `Strong Tensor p`. In a symmetric category, use
@@ -351,9 +357,6 @@
   Use `testFreyd` or `testFreyd_` alongside the promonad
   and left strength tests. The duploid tensor uses `Freyd (Induced adj)`.
   Its symmetry additionally requires symmetry of the value category.
-* `FreydLeft p` and `FreydRight p` in `Proarrow.Category.Instance.Kleisli`
-  let pure wires act on Kleisli computations with only `Freyd p`.
-  The right action uses `REV` to preserve the order of the wires.
 * The `Arrow` instance for `FromProfunctor p` uses `Freyd p` and delegates
   `(***)` to `premon`. The `Arr` and `Control.Arrow.Kleisli` instances
   specialize `premon` to `(***)`.
@@ -374,23 +377,14 @@
   and left closure gives corepresentability. Together they give an adjunction
   without symmetry. `fromPole` and `toPole` convert between a dialogue pole and a
   pure pairing into `Dual Unit`.
-* `Proarrow.Profunctor.Instance.Restricted` restricts a profunctor between
-  Kleisli categories to their base categories. It stores one command and
-  supports conversion to and from `KleisliForget v :.: p :.: KleisliFree c`.
-  `Adjunction (Star Restricted)` gives the left adjoint
-  `Extend v c p = KleisliFree v :.: p :.: KleisliForget c`.
-  `Plain p`, `ViaForget p` and `ViaFree p` each store a single arrow
-  of `p` directly.
-  Positive cut supplies `Strong Tensor (Restricted (Induced p))`.
-  Negative cut supplies `Strong RightTensor (Restricted (Coinduced p))`.
 * `Proarrow.Profunctor.Instance.Induced` provides the promonad of arrows between
   free computations and conversions to and from `AdjMonad`. Its dual
   `Coinduced` composes arrows between represented objects and converts to
   and from `AdjComonad`. Positive and negative cut give tensor strength to
   `Induced` and `Coinduced`, respectively. The specialised Hask instance,
   `Induced (KleisliForget p)` and `Coinduced (KleisliFree p)` also work
-  without cut. Use `actFromCutP` or `rightFromCutN` to select the
-  corresponding cut explicitly for an abstract profunctor. `rightFromCutP` and
+  without cut. `Proarrow.Category.Monoidal.Cut` provides `actFromCutP`
+  and `rightFromCutN` for defining strength via cut. `rightFromCutP` and
   `actFromCutN` use symmetry to carry the context on the other side.
 * `HaskValue` gains tensor strength and now combines monoid values in
   execution order. `HaskValue g . HaskValue f` stores `f <> g`, matching

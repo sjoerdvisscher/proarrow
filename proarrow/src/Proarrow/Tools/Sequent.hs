@@ -343,7 +343,7 @@ import Proarrow.Tools.Sequent.Internal.Term
 -- @
 -- type Bit = F Bool
 -- twice
---   :: forall {c} (p :: c +-> Type). (Corepresentable p, Strong Tensor (Induced p))
+--   :: forall {c} (p :: c +-> Type). (PositiveBind p)
 --   => (forall sc d. Monadic @p sc d '[] Bit)
 --   -> p () (C @p (Up (Bit :** Bit)))
 -- twice choose = runExpr @p @I \() -> Sqt.do

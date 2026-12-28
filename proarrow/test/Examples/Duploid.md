@@ -1,13 +1,10 @@
 # What should a free duploid remember?
 
 > The Sequent design notes below record intermediate experiments. The current
-> [Sequent guide](../../Sequent.md) uses one `Expr` representation. The old `WireP`
-> cases are now positive `Expr @(Plain Id)` terms, `TermP p` actions and
-> `Expr @p` terms at an embedded `G` result.
-> The formula kind `Form p s` determines the interpretation of `Expr d g a`.
-> Here `p :: Model c v` fixes both promonads and their object kinds.
-> The earlier examples below use the notation of their respective experiments.
-> Dialogue examples use `toPole` for values and `runExpr @(Plain Pole)` for commands.
+> [Sequent guide](../../Sequent.md) uses the command profunctor directly.
+> In `p :: Model c v`, values use arrows in `v` and stacks use arrows in `c`.
+> Earlier examples retain the notation of their respective experiments,
+> including the retired `Plain`, `ViaForget` and `ViaFree` wrappers.
 
 For the experiment that interprets both cuts over the current Sequent
 representation, see [Direct-style terms and CBPV](Duploid/Direct.md).

@@ -16,8 +16,7 @@ import Proarrow.Category.Instance.Duploid qualified as D
 import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Monoidal qualified as M
-import Proarrow.Category.Monoidal.Cut (orderedCut, unitCutN)
-import Proarrow.Category.Monoidal.Strength (first', preone, second')
+import Proarrow.Category.Monoidal.Strength (preone)
 import Proarrow.Core (CAT)
 import Proarrow.Core qualified as P
 import Proarrow.Functor (FromProfunctor (..))
@@ -274,17 +273,11 @@ compareBits :: Writer [String] (Bool, Bool) Bool
 compareBits = Writer \(a, z) -> (["compare"], a == z)
 
 -- In the writer interpretation the two outputs can travel as a returned pair.
-withOutputDo :: Writer [String] (Bool, Bool) (Bool, Bool)
-withOutputDo = KP.proc @(VBit :** VBit) @(VBit :** VBit) \(x, z) -> Sqt.do
+withOutput :: Writer [String] (Bool, Bool) (Bool, Bool)
+withOutput = KP.proc @(VBit :** VBit) @(VBit :** VBit) \(x, z) -> Sqt.do
   (kept, a) <- Kleisli producePair Sqt.-< x
   result <- Kleisli compareBits Sqt.-< (a, z)
   (kept, result)
-
--- The first output bypasses the body, which captures z and binds the second.
-withOutput :: Writer [String] (Bool, Bool) (Bool, Bool)
-withOutput = P.dimap swap swap (orderedCut @W @Bool @Bool @Bool (P.rmap swap producePair) (P.lmap swap compareBits))
-  where
-    swap (a, b) = (b, a)
 
 -- Keep one output and capture one input across the two cuts.
 through :: (Bool, Bool) -> (Bool, Bool)
@@ -556,8 +549,7 @@ test =
     , testProperty "binding the last output keeps the first and captures a variable" do
         let inputs = [(x, z) | x <- bits, z <- bits]
             expected = [(["produce", "compare"], (x, not x == z)) | (x, z) <- inputs]
-        expect "open cut" expected (map (index withOutput) inputs)
-        expect "do bind" expected (map (index withOutputDo) inputs)
+        expect "do bind" expected (map (index withOutput) inputs)
     , testProperty "a positive cut shares the returned bit" $
         expect "same" (True, (False, False)) (Sqt.runClosed same () False)
     , testProperty "a negative cut lets each use run the flip" $
@@ -580,36 +572,14 @@ test =
     , testProperty "resuspending moves an effect under the thunk" $ do
         expect "saved" [(True, False, True), (False, False, True)] (observe saved)
         expect "resaved" [(False, True, False), (True, True, False)] (observe resaved)
-    , testProperty "negative unit cut shares the incoming state" $ do
-        let flipOnce = Sqt.runExpr @BitState @I @(Up Bit) (\() -> flipBit)
-            paired = unitCutN @BitState @() fst flipOnce flipOnce
-        expect "same state" [((not s, s), (not s, s)) | s <- bits] [index paired ((), ()) s | s <- bits]
-        expect "Sequent tensor" [index paired ((), ()) s | s <- bits] [Sqt.runClosed (flipBit Sqt.** flipBit) () s | s <- bits]
+    , testProperty "Sequent tensor shares the incoming state" $ do
+        expect "same state" [((not s, s), (not s, s)) | s <- bits] [Sqt.runClosed (flipBit Sqt.** flipBit) () s | s <- bits]
     , testProperty "duploid and Kleisli Sequent pairing agree on effect order" $ do
         let arrow name = FromProfunctor (Writer (\() -> ([name], True)))
             pair = unFromProfunctor (arrow "left" A.*** arrow "right")
         expect "Arrow" positivePair (index pair ((), ()))
         expect "positive" (["left", "right"], (True, True)) positivePair
         expect "negative" positivePair (negativePair ["left"] ["right"])
-    , testProperty "only the two ports that cross a command need restricted naturality" $ do
-        let mark :: String -> Writer [String] Bool Bool
-            mark name = Writer \x -> ([name], not x)
-            f = Writer \x -> (["f"], (not x, x))
-            g = Writer \(z, a) -> (["g"], a == z)
-            run m = index m (False, True)
-            cut = orderedCut @(Writer [String]) @Bool @Bool @Bool
-            both = cut f g
-            j = second' @Bool (mark "j")
-            k = first' @Bool (mark "k")
-        expect "producer input" (run (both P.. second' @Bool (mark "i"))) (run (cut (f P.. mark "i") g))
-        expect "consumer output" (run (first' @Bool (mark "l") P.. both)) (run (cut f (mark "l" P.. g)))
-        expect "producer output inside" (["f", "j", "g"], (True, False)) (run (cut (j P.. f) g))
-        expect "producer output outside" (["f", "g", "j"], (True, False)) (run (j P.. both))
-        expect "consumer input inside" (["f", "k", "g"], (False, True)) (run (cut f (g P.. k)))
-        expect "consumer input outside" (["k", "f", "g"], (False, True)) (run (both P.. k))
-        let pureJ = second' @Bool (P.arr not)
-            pureK = first' @Bool (P.arr not)
-        expect "pure residuals" (run (pureJ P.. both P.. pureK)) (run (cut (pureJ P.. f) (g P.. pureK)))
     , testProperty "a suspended tensor loses the provenance of the logs" $ do
         expect "two slots" ((["tick"], True), ([], True)) (separate ["tick"] [])
         expect "opposite slots" (([], True), (["tick"], True)) (separate [] ["tick"])

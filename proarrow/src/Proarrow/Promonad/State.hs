@@ -1,6 +1,6 @@
 -- | The state promonad and its transformer: @'StateT' s p@ sandwiches @p@ between 'Reader' and 'Writer',
--- so @'State' s a b@ amounts to a map @s '**' a '~>' s '**' b@. It is only premonoidal, not monoidal:
--- the order in which two stateful effects run matters.
+-- so @'State' s a b@ amounts to a map @s '**' a '~>' s '**' b@. Its Kleisli category is generally
+-- premonoidal because the order in which two stateful effects run matters.
 module Proarrow.Promonad.State where
 
 import Prelude (($))
@@ -39,7 +39,7 @@ pattern State f <- (runStateT &&& objDicts -> (Id f, (ObjDict, ObjDict)))
     State f = StateT (Reader id :.: Id f :.: Writer id) \\ f
 {-# COMPLETE State #-}
 
--- | This is only premonoidal, not monoidal.
+-- | Pairing is natural in base maps. Interchange can fail when both arrows update the state.
 instance (SymMonoidal k, Ob s) => MonoidalProfunctor (State (s :: k)) where
   one = State (obj @s ** one) \\ (one :: (Unit :: k) ~> Unit)
   State @a1 @b1 f ** State @a2 @b2 g =

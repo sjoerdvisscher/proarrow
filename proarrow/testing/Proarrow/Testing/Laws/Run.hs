@@ -95,6 +95,7 @@ import Proarrow.Limit.Terminal qualified as Terminal
 import Proarrow.Monoid qualified as Monoid
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
+import Proarrow.Profunctor.Instance.Induced (Coinduced (..), Induced (..), NegativeBind, PositiveBind)
 import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 import Proarrow.Promonad qualified as Promonad
 import Proarrow.Testing
@@ -427,6 +428,10 @@ instance
   where
   one = prim "one" M.one
   TestedP df f ** TestedP dg g = TestedP (infixlDoc 8 " ** " df dg) (f M.** g)
+instance
+  (HasWitness M.Monoidal cs, Testable k, M.CommutativePromonad p, TestOb (M.Unit :: k))
+  => M.CommutativePromonad (TestedP p :: CAT (TESTED cs k))
+
 instance (HasWitness M.Monoidal cs, Testable k, M.Monoidal k, TestOb (M.Unit :: k)) => M.Monoidal (TESTED cs k) where
   type Unit = M.UnitF
   type a ** b = a M.**! b
@@ -633,6 +638,7 @@ instance
   (HasWitness M.Monoidal cs, Testable k, Strength.Freyd p, TestOb (M.Unit :: k))
   => Strength.PremonoidalProfunctor (TestedP p :: CAT (TESTED cs k))
   where
+  preone = prim "preone" Strength.preone
   premon (TestedP df f) (TestedP dg g) = TestedP (apps "premon" [df, dg]) (Strength.premon f g)
 
 -- | 'Strength.coact' over the tensor of @p@, e.g. the trace of the category the objects stand for.
@@ -763,6 +769,15 @@ instance (Promonad.Procomonad p, Testable k, TestObIsOb k) => Promonad.Procomona
     (:.:) @m l r -> (:.:) @(TLeaf m :: TESTED cs k) (TestedP (app "produplicate1" d) l) (TestedP (app "produplicate2" d) r) \\ l
 
 instance
+  (HasWitness M.Monoidal csk, HasWitness (CorepresentedBy csk p) csj, Testable k, TestOb (M.Unit :: k), PositiveBind p)
+  => Strength.Strong M.Tensor (Induced (TestedP p :: TESTED csj j +-> TESTED csk k))
+  where
+  act @z @_ @a (Induced (TestedP df f)) =
+    untestOb2 @z @a $
+      case Strength.act @M.Tensor @(Induced p) @(Untest z) (Induced @(Untest a) f) of
+        Induced g -> Induced (TestedP (app "act" df) g)
+
+instance
   ( HasWitness M.Monoidal csj
   , HasWitness M.Monoidal csk
   , HasWitness (CorepresentedBy csk p) csj
@@ -770,9 +785,9 @@ instance
   , Testable k
   , TestOb (M.Unit :: j)
   , TestOb (M.Unit :: k)
-  , Cut.PositiveAction p
+  , Cut.PositiveCut p
   )
-  => Cut.PositiveAction (TestedP p :: TESTED csj j +-> TESTED csk k)
+  => Cut.PositiveCut (TestedP p :: TESTED csj j +-> TESTED csk k)
   where
   cutWithP @a @x @y @z @w (TestedP df f) (TestedP dg g) =
     untestOb3 @a @x @z $
@@ -783,15 +798,30 @@ instance
 
 instance
   ( HasWitness M.Monoidal csj
+  , HasWitness (RepresentedBy csj p) csk
+  , Testable j
+  , M.Monoidal j
+  , TestOb (M.Unit :: j)
+  , NegativeBind p
+  )
+  => Strength.Strong RightTensor (Coinduced (TestedP p :: TESTED csj j +-> TESTED csk k))
+  where
+  act @(R y) @b (Coinduced (TestedP dg g)) =
+    untestOb2 @y @b $
+      case Strength.act @RightTensor @(Coinduced p) @(R (Untest y)) (Coinduced @(Untest b) g) of
+        Coinduced h -> Coinduced (TestedP (app "first'" dg) h)
+
+instance
+  ( HasWitness M.Monoidal csj
   , HasWitness M.Monoidal csk
   , HasWitness (RepresentedBy csj p) csk
   , Testable j
   , Testable k
   , TestOb (M.Unit :: j)
   , TestOb (M.Unit :: k)
-  , Cut.NegativeAction p
+  , Cut.NegativeCut p
   )
-  => Cut.NegativeAction (TestedP p :: TESTED csj j +-> TESTED csk k)
+  => Cut.NegativeCut (TestedP p :: TESTED csj j +-> TESTED csk k)
   where
   cutWithN @a @x @y @z @w (TestedP df f) (TestedP dg g) =
     untestOb3 @a @y @w $

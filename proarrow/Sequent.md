@@ -639,11 +639,15 @@ k      :: p (z ** a) w
 result :: p (z ** x) w
 ```
 
-An ordinary bind carries inputs using `Strong Tensor (Induced q)`.
-A cobind carries outputs using `Strong RightTensor (Coinduced q)`.
+`PositiveBind q` combines corepresentability with `Strong Tensor (Induced q)`
+to carry inputs. Dually, `NegativeBind q` combines representability with
+`Strong RightTensor (Coinduced q)` to carry outputs.
 For `KleisliForget p` and `KleisliFree p` these strengths come from `p`.
 An open cut carries ports on both sides and requires
-`PositiveAction q` or `NegativeAction q`.
+`PositiveCut q` or `NegativeCut q`. Each entails the corresponding bind. When the producer has no other
+outputs, positive cut must agree with bind. Dually, when the consumer
+has no other inputs, negative cut must agree with cobind. This also
+applies when a model supplies its own strength.
 If the computation endpoint itself lacks a structural tensor,
 `proc` can still sequence arrows of `Induced q` when it is Freyd.
 
@@ -710,6 +714,18 @@ swapAction = proc @I @(F (Bool, Bool)) \() -> Sqt.do
   (x, (), y) <- pairAction
   (y, x)
 ```
+
+This example only needs ordered pairing. A tensor on `KLEISLI p` requires
+`CommutativePromonad p` because interchange can change the order of effects.
+For `Writer m`, composing within each branch before pairing produces
+`f <> h <> g <> k`. Pairing before composing produces `f <> g <> h <> k`.
+A commutative log monoid makes these agree. A list of messages records
+the difference.
+
+Rotating a pair reverses the tensor factors. In the original model,
+`premon (rotate f) (rotate g)` therefore runs `g` before `f`. With
+Writer this reverses the log as well as the result ports. Taking the
+opposite alone preserves the order.
 
 [The reader example](test/Examples/Duploid/Contexts.hs)
 expresses the same operation with `proc` and with `Expr @(KleisliForget p)`.

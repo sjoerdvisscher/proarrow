@@ -393,7 +393,10 @@ condition. Keep the same depth through cuts and let binders advance it.
 
 Suppose `p :: KLEISLI c +-> KLEISLI v`. In the collage of `p`, even the
 arrows between values can carry effects from `v`, and stacks can carry
-effects from `c`. To keep both pure, use `Sequent (Restricted p)`. This changes which profunctor interprets the shifts.
+effects from `c`. To keep both pure we can restrict along the two Kleisli
+embeddings. Write `Restricted p` here for the composite
+`KleisliForget v :.: p :.: KleisliFree c`. This changes which
+profunctor interprets the shifts.
 
 | Part of the collage | Stored arrow |
 | --- | --- |
@@ -449,40 +452,9 @@ With no residual ports, `rmap (coindex g) f` and `lmap (index f) g`
 already do this when interpreted at `Q`. The open question is how to
 carry residual ports while preserving those choices.
 
-### Alternative model with restricted wiring
-
-The following construction is available separately in the category
-library. It assumes both endpoints of `p` have the form `KLEISLI q`.
-Sequent no longer imposes this restriction.
-An ordinary category `k` enters as `KLEISLI (Id :: CAT k)`. Its arrows
-are `Kleisli (Id f)` for `f :: a ~> b` in `k`. Each model below stores
-one command directly.
-
-| Interpretation | Input promonad | Output promonad |
-| --- | --- | --- |
-| `ViaForget q` | `Id` | `q` |
-| `ViaFree q` | `q` | `Id` |
-| `Plain (Pole @k)` | `Id :: CAT k` | `Id :: CAT (OPPOSITE k)` |
-
-Form the induced promonad using the original shifts before restricting
-the endpoints. In the following equations `UpAt` and `DnAt` are local
-abbreviations for the shifts with the object wrappers stripped.
-
-~~~haskell
-type UpAt p a = UN KL (p %% KL a)
-type DnAt p b = UN KL (p % KL b)
-
-Restricted (Induced p)   a b  ≅ Restricted p a (UpAt p b)
-Restricted (Coinduced p) a b  ≅ Restricted p (DnAt p a) b
-~~~
-
-For `ViaForget q` the first arrow is just `q a b`. For `ViaFree q`
-the second is also `q a b`. Both inherit strength directly from `q`.
-For `Plain p`, strength comes from `Induced p` or `Coinduced p`.
-
 ### Strength and laws at the base categories
 
-For ordinary endpoints, [the induced strengths](../../../src/Proarrow/Profunctor/Instance/Induced.hs)
+For ordinary endpoints, [the induced strengths](../../../src/Proarrow/Category/Monoidal/Cut.hs)
 can also be derived from open cuts. Introduce an empty residual and
 cut against a variable or covariable. Omitting object evidence,
 
@@ -645,9 +617,8 @@ strength laws.
 
 ### Ordered cuts
 
-Erase the wrappers in either of the two supported directions. The
-`orderedCut` implementation uses the base tensor and strength
-compatible with promonad identity and composition.
+The following calculation uses the two strengths of a Freyd promonad.
+It works entirely in the base category.
 
 ~~~haskell
 orderedCut :: Freyd p
@@ -676,7 +647,7 @@ For `KleisliForget`, input maps already come from the base, so only
 `j` needs a restriction. For `KleisliFree`, output maps already come
 from the base, so only `k` needs one. A central map commutes with every
 independent command. Lifting a base map with `arr` suffices in both
-cases. The writer test exercises each move.
+cases.
 
 ### Actions on the residual ports
 
@@ -688,11 +659,8 @@ cutWithP :: p x ((p %% a) ** y) -> p (z ** a) w       -> p (z ** x) (w ** y)
 cutWithN :: p x (b ** y)        -> p (z ** (p % b)) w -> p (z ** x) (w ** y)
 ~~~
 
-For a Freyd promonad `q`, use `orderedCut` directly on arrows of `q`.
-It runs the producer first and carries pure wires alongside each arrow.
-The [Kleisli tests](../../Props/Kleisli.hs) check naturality with respect
-to [`FreydRight q` and `FreydLeft q`](../../../src/Proarrow/Category/Instance/Kleisli.hs).
-Both actions use the base category for the residual context, so no
+The ordered cut above carries pure wires alongside each arrow.
+The residual contexts live in the base category, so no
 `Monoidal (KLEISLI q)` instance is needed.
 
 ### Pairing through the unit
@@ -714,8 +682,7 @@ both amount to a map `Dual Unit → Unit`. IsoMix supplies one.
 
 For a Freyd promonad, focus `orderedCut` at the unit by supplying
 the inverse left unitor and the right unitor. Exchanging the residuals
-at both ends recovers `premon` in a symmetric base. The [Kleisli tests](../../Props/Kleisli.hs)
-compare this with pairing through `KleisliForget` and `KleisliFree`.
+at both ends recovers `premon` in a symmetric base.
 
 For `BitState`, the negative cut can discard the suspended unit
 `Bool → ()` with `fst` on the extra input pair. Each command sees the
@@ -743,24 +710,18 @@ In the Writer interpretation, a single returned pair can carry both
 outputs. Bind the pair and retain the first value across the next action.
 
 ~~~haskell
-withOutputDo = KP.proc @(VBit :** VBit) @(VBit :** VBit) \(x, z) -> S.do
-  (kept, a) <- Kleisli producePair S.-< x
-  result <- Kleisli compareBits S.-< (a, z)
+withOutput = KP.proc @(VBit :** VBit) @(VBit :** VBit) \(x, z) -> Sqt.do
+  (kept, a) <- Kleisli producePair Sqt.-< x
+  result <- Kleisli compareBits Sqt.-< (a, z)
   (kept, result)
 ~~~
 
-The test compares both the result and the log on all four inputs with
-the ordered cut at the level of actions.
-
-~~~haskell
-withOutput = P.dimap swap swap
-  (orderedCut @W @Bool @Bool @Bool (P.rmap swap producePair) (P.lmap swap compareBits))
-~~~
+The test checks the result and the log on all four inputs.
 
 In Sequent an open cut would need to carry a separate output in the
 computation category. A noncommutative Writer has no lawful monoidal
 tensor for this wiring. Binding the returned pair keeps `kept` in the
-value context instead. Both versions log `produce` before `compare`.
+value context instead. The program logs `produce` before `compare`.
 
 ### Binding both fresh ports
 

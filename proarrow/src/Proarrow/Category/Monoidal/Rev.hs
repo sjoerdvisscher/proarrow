@@ -3,7 +3,7 @@
 module Proarrow.Category.Monoidal.Rev where
 
 import Proarrow.Category.Instance.Product ((:**:) (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -49,6 +49,8 @@ instance (Promonad p) => Promonad (Rev p) where
 instance (CategoryOf k) => CategoryOf (REV k) where
   type (~>) = Rev (~>)
   type Ob a = WrappedOb R a
+
+instance (CommutativePromonad p) => CommutativePromonad (Rev p)
 
 instance (MonoidalProfunctor p) => MonoidalProfunctor (Rev p) where
   one = Rev one

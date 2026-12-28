@@ -8,7 +8,8 @@ import Prelude (($))
 import Proarrow.Category.Instance.Nat (Nat (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( CommutativePromonad
+  , Monoidal (..)
   , MonoidalProfunctor (..)
   , SymMonoidal (..)
   , Tensor
@@ -28,7 +29,7 @@ import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), ex
 import Proarrow.Category.Monoidal.Strength (Freyd, PremonoidalProfunctor, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, tgt, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
-import Proarrow.Monoid (Comonoid (..), Monoid (..))
+import Proarrow.Monoid (CommutativeMonoid, Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition (compComp, (:.:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..))
@@ -89,6 +90,8 @@ instance (Comonoid (w :: k), Monoidal k) => Procomonad (Writer w :: k +-> k) whe
   proextract (Writer f) = leftUnitorWith (counit @w) . f
   produplicate (Writer @b f) = Writer (associator @k @w @w @b . first @b (comult @w) . f) :.: Writer id \\ f
 
+instance (CommutativeMonoid (w :: k)) => CommutativePromonad (Writer w :: k +-> k)
+
 instance (Monoid (w :: k), SymMonoidal k) => Freyd (Writer w :: k +-> k)
 
 instance (Ob (w :: k), Monoidal k) => Strong RightTensor (Writer w :: k +-> k) where
@@ -101,7 +104,7 @@ instance (Ob (w :: k), SymMonoidal k) => Strong Tensor (Writer w :: k +-> k) whe
     withOb2 @k @b @y $
       Writer (associator @k @w @b @y . first @y (swap @_ @b @w) . associatorInv @k @b @w @y . (obj @b ** g))
 
--- | This is only premonoidal, not monoidal, unless the monoid is commutative.
+-- | Pairing is natural in base maps. Interchange can fail for a noncommutative log.
 instance (Monoid (w :: k), SymMonoidal k) => MonoidalProfunctor (Writer w :: k +-> k) where
   one = id \\ unitObj @k
   Writer @b f ** Writer @d g =
