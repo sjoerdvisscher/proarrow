@@ -122,6 +122,10 @@
   negation equivalence. `testChirality_` checks the inverse laws, naturality
   and coherence with the unit and tensor.
   Both `PairingP` and `Pole` support `Chirality` and induced `Freyd` instances.
+* **Breaking**. Tensor in `DUPLOID adj` now requires `Freyd (AdjMonad adj)`
+  and sequences effects left to right. Interchange can fail. With chirality
+  and symmetric tensors, duploids gain `Dialogue`, both closures and
+  `StarAutonomous`.
 * `PositiveCut` and `NegativeCut` connect commands with open inputs and outputs.
   `testPositiveCut` and `testNegativeCut` check their laws, including agreement
   with `bindP` and `bindN`.

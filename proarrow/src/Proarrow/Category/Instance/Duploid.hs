@@ -5,12 +5,31 @@
 -- @adj ('Pos' x) ('Neg' y)@ of the adjunction profunctor. Composition is biased by the polarity of
 -- the middle object ('(•)' through the positive side, '(◦)' through the negative side) and is
 -- __not associative in general__. The 'Promonad' instance is a deliberate abuse.
+--
+-- Tensor sequences the left computation first. Independent effects need not
+-- commute, so interchange and unrestricted naturality may fail. The monoidal,
+-- dialogue and closed instances share this limitation.
 module Proarrow.Category.Instance.Duploid where
 
 import Data.Kind (Constraint)
+import Prelude (type (~))
 
 import Proarrow.Adjunction (AdjMonad (..), Adjunction)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), StrongMonoidalCorep, SymMonoidal (..))
+import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
+import Proarrow.Category.Monoidal
+  ( Monoidal (..)
+  , MonoidalProfunctor (..)
+  , SymMonoidal (..)
+  , par0Corep
+  , rightUnitorInvWith
+  , rightUnitorWith
+  , unpar0Corep
+  )
+import Proarrow.Category.Monoidal.Chirality (Chirality (..), cancelPositive, negateInput, turn)
+import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), linDistDefault, linDistInvDefault)
+import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
+import Proarrow.Category.Monoidal.Strength (Freyd, premon)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core
@@ -19,6 +38,7 @@ import Proarrow.Core
   , Kind
   , Profunctor (..)
   , Promonad (..)
+  , UN
   , dimapDefault
   , lmap
   , obj
@@ -132,17 +152,22 @@ up = withNegOb @x $ fromLinear (obj @(Neg x))
 mapUp :: forall {adj} (x :: DUPLOID adj) y. (Adjunction adj) => x ~> y -> Up x ~> Up y
 mapUp f = up . f . unup \\ f
 
-instance (Adjunction (adj :: n +-> p), StrongMonoidalCorep adj) => MonoidalProfunctor (Duploid :: CAT (DUPLOID adj)) where
+-- Tensor in the positive category. Sequence the left computation first.
+-- In general this is premonoidal, so interchanging two effects is unsound.
+type StrongMonAdj adj = (Adjunction adj, Freyd (AdjMonad adj))
+type StrongSymMonAdj (adj :: n +-> p) = (StrongMonAdj adj, SymMonoidal p)
+
+instance (StrongMonAdj adj) => MonoidalProfunctor (Duploid :: CAT (DUPLOID adj)) where
   one = id
   (**) @_ @x2 @_ @y2 f g =
     f // g // case (down . f, down . g) of
       (Duploid fp, Duploid gp) ->
         withPosOb @x2 $
           withPosOb @y2 $
-            let fg = AdjMonad @(Pos x2) fp ** AdjMonad @(Pos y2) gp
+            let fg = premon (AdjMonad @(Pos x2) fp) (AdjMonad @(Pos y2) gp)
             in fg // Duploid (unAdjMonad fg)
 
-instance (Adjunction (adj :: n +-> p), StrongMonoidalCorep adj) => Monoidal (DUPLOID adj) where
+instance (StrongMonAdj adj) => Monoidal (DUPLOID adj) where
   type x ** y = P (Pos x ** Pos y)
   type Unit = P Unit
   withOb2 @a @b r = withPosOb @a $ withPosOb @b $ withOb2 @_ @(Pos a) @(Pos b) r
@@ -168,8 +193,6 @@ instance (Adjunction (adj :: n +-> p), StrongMonoidalCorep adj) => Monoidal (DUP
               withOb2 @_ @(Pos b) @(Pos c) $
                 withOb2 @_ @(Pos a) @(Pos b ** Pos c) $
                   fromThunkable (associatorInv @_ @(Pos a) @(Pos b) @(Pos c))
-
-type StrongSymMonAdj (adj :: n +-> p) = (Adjunction adj, StrongMonoidalCorep adj, SymMonoidal p)
 
 instance (StrongSymMonAdj adj) => SymMonoidal (DUPLOID adj) where
   swap @a @b =
@@ -212,3 +235,91 @@ instance (HasBinaryProducts n, Adjunction adj) => HasBinaryProducts (DUPLOID (ad
         withObProd @n @(Neg x) @(Neg y) $
           withPosOb @a $
             Duploid (pairP f g)
+
+-- The positive tensor uses the induced Freyd structure. Turning a
+-- command exchanges outputs, and duality transports the tensor unit.
+type DuploidChirality (adj :: c +-> v) =
+  (Chirality adj, StrongSymMonAdj adj, SymMonoidal c)
+
+-- | Negating a thunk is equivalent to returning the negated computation.
+-- For positive objects there is no shift to exchange.
+toDual
+  :: forall {adj} (a :: DUPLOID adj) {neg}
+   . (DuploidChirality adj, Ob a, neg ~ Negation adj) => UN OP (neg %% Pos a) ~> Neg (Dual a)
+toDual = withPosOb @a $ withObCorep @neg @(Pos a) $ case pn @a of
+  SP -> id
+  SN @b ->
+    withObRep @neg @(OP b) $
+      withObCorep @adj @(neg % OP b) $
+        let f = turn @adj (corepUniv @adj @(neg % OP b))
+        in negateInput @neg @(adj %% (neg % OP b)) (index (rmap (negateInput @neg @b id) f))
+
+-- | Inverse of 'toDual', obtained by turning the negative identity.
+fromDual
+  :: forall {adj} (a :: DUPLOID adj) {neg}
+   . (DuploidChirality adj, Ob a, neg ~ Negation adj) => Neg (Dual a) ~> UN OP (neg %% Pos a)
+fromDual = withPosOb @a $ withObCorep @neg @(Pos a) $ case pn @a of
+  SP -> id
+  SN @b -> coindex (turn @adj (repUniv @adj @b))
+
+-- | Dialogue duploid. As for 'Promonad', the usual category laws
+-- cannot be assumed for arbitrary mixtures of the two polarities.
+instance (DuploidChirality adj, neg ~ Negation adj) => Dialogue (DUPLOID (adj :: c +-> v)) where
+  linDist @a @b @d = linDistDefault @a @b @d
+  linDistInv @a @b @d = linDistInvDefault @a @b @d
+  type Dual (P a :: DUPLOID adj) = N (UN OP (Negation adj %% a))
+  type Dual (N b :: DUPLOID adj) = P (Negation adj % OP b)
+  withObDual @a r = case pn @a of
+    SP -> withObCorep @neg @(Pos a) r
+    SN -> withObRep @neg @(OP (Neg a)) r
+  curryDual @x @a (Duploid f) =
+    withPosOb @x $
+      withPosOb @a $
+        withObCorep @neg @Unit $
+          withObCorep @neg @(Pos a) $
+            withObDual @(DUPLOID adj) @a $
+              Duploid
+                ( rmap
+                    (toDual @a . rightUnitorWith @(UN OP (neg %% Pos a)) (unOp (par0Corep @neg)))
+                    (move @adj @(Pos x) @(Pos a) @(UN OP (neg %% Unit)) f)
+                )
+  applyDual @a = withObDual @(DUPLOID adj) @a $
+    withPosOb @(Dual a) $
+      withPosOb @a $
+        withObCorep @neg @Unit $
+          withObCorep @neg @(Pos a) $
+            withOb2 @v @(Pos (Dual a)) @(Pos a) $
+              case obj @(Dual a) of
+                Duploid f ->
+                  Duploid
+                    ( restore @adj @(Pos (Dual a)) @(Pos a) @(UN OP (neg %% Unit))
+                        (rmap (rightUnitorInvWith @(UN OP (neg %% Pos a)) (unOp (unpar0Corep @neg)) . fromDual @a) f)
+                    )
+
+-- | The internal hom is negative. Currying moves the argument into par.
+-- As with tensor, unrestricted naturality would require interchange.
+instance (DuploidChirality adj) => LeftClosed (DUPLOID adj) where
+  withObExpL @a @b r = withObExp @(DUPLOID adj) @a @b r
+  curryL @a @b = curryLViaSwap @(DUPLOID adj) @a @b
+  applyL @a @b = applyLViaSwap @(DUPLOID adj) @a @b
+
+instance (DuploidChirality adj) => RightClosed (DUPLOID adj) where
+  type a ~~> b = ExpSA a b
+  withObExp @a @b r =
+    withObDual @(DUPLOID adj) @b $
+      withOb2 @(DUPLOID adj) @a @(Dual b) $
+        withObDual @(DUPLOID adj) @(a ** Dual b) r
+  curry @a @b = currySA @a @b
+  apply @a @b = applySA @a @b
+  (^^^) @a @b @x @y = expSA @a @b @x @y
+
+-- | Involution comes from the negation equivalence, independently of
+-- the shift adjunction. Composition still has the duploid restriction.
+instance (DuploidChirality adj, neg ~ Negation adj) => StarAutonomous (DUPLOID adj) where
+  doubleNeg @a = withObDual @(DUPLOID adj) @a $ withObDual @(DUPLOID adj) @(Dual a) $ case pn @a of
+    SP @x -> withObCorep @neg @x $ fromThunkable (cancelPositive @neg @x)
+    SN @y -> withObRep @neg @(OP y) $ fromLinear (negateInput @neg @y id)
+  dualInv @a @b f =
+    withObDual @(DUPLOID adj) @a $
+      withObDual @(DUPLOID adj) @b $
+        doubleNeg @(DUPLOID adj) @a . dual f . doubleNegInv @(DUPLOID adj) @b
