@@ -6,29 +6,34 @@ module SmcAudio (echoWith, echo, melody, sampleRate, duration, samples, echoPict
 
 import Control.Arrow qualified as A
 import FRP.Yampa qualified as Y
+import Proarrow.Category.Instance.Kleisli (Kleisli (..))
+import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Prelude hiding ((.))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, SymMonoidal, Tensor)
-import Proarrow.Category.Monoidal.Strength (Costrong)
-import Proarrow.Core (CAT, Promonad)
+import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
+import Proarrow.Category.Monoidal.Strength (Costrong, Freyd)
+import Proarrow.Core (CAT)
 import Proarrow.Monoid (CocommutativeComonoid)
 import Proarrow.Profunctor.Instance.Arrow (Arr (..))
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), proc, returnA, (-<))
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Kleisli (proc)
+import Proarrow.Tools.Sequent ((-$), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 
 -- | Mix the input with a delayed copy of the output. The delay must break the instantaneous
 -- feedback dependency. Copying the output sends it both to the delay and to the caller.
 {-# INLINE echoWith #-}
 echoWith
   :: forall {k} (a :: k) (p :: CAT k)
-   . (SymMonoidal k, Promonad p, MonoidalProfunctor p, Costrong Tensor p, CocommutativeComonoid a)
+   . (SymMonoidal k, Freyd p, Costrong Tensor p, CocommutativeComonoid a)
   => p (a ** a) a
   -> p a a
   -> p a a
-echoWith mix delay = proc @(F a) @(F a) \input -> SMC.do
-  rec output <- mix -< (input, delay -< output)
-  returnA -< output
+echoWith mix delay = proc @(F a) @(F a) \input -> Sqt.do
+  rec output <- Sqt.do
+        wet <- Kleisli delay -$ output
+        Kleisli mix -$ (input, wet)
+  output
 
 -- | Echoes repeat every @seconds@, each scaled by @gain@. Use a positive delay and
 -- @abs gain < 1@ for a decaying echo.
@@ -60,4 +65,4 @@ samples sf = take (round (duration * fromIntegral sampleRate)) (Y.embed sf ((), 
 
 -- | The feedback network drawn with its mixer and delay as boxes.
 echoPicture :: String
-echoPicture = render (echoWith @(S '[Wire "audio"]) (node "mix: dry + 0.5 wet") (node "delay: 0.3 s"))
+echoPicture = render (unId (echoWith @(S '[Wire "audio"]) (Id (node "mix: dry + 0.5 wet")) (Id (node "delay: 0.3 s"))))

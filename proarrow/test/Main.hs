@@ -34,6 +34,9 @@ import Examples.OpenGames.Auction qualified as Auctions
 import Examples.OpticDiagrams qualified as OpticDiagrams
 import Examples.Parallel qualified as Parallel
 import Examples.Probabilistic qualified as Probabilistic
+import Examples.Sequent.DuoidalCuts qualified as DuoidalCuts
+import Examples.Sequent.Fin qualified as Fin
+import Examples.Sequent.Jermaine qualified as Jermaine
 import Examples.Sessions qualified as Sessions
 import Examples.SimplyTypedLambdaCalculus qualified as STLC
 import Examples.Squares qualified as SquarePrograms
@@ -52,6 +55,7 @@ import Props.DPO qualified as DPO
 import Props.Diff qualified as Diff
 import Props.Discrete qualified as Discrete
 import Props.Dot qualified as Dot
+import Props.Einsum qualified as EinsumProps
 import Props.FinHask qualified as FinHask
 import Props.FinRel qualified as FinRel
 import Props.FinSet qualified as FinSet
@@ -75,7 +79,7 @@ import Props.Paths qualified as Paths
 import Props.PointedHask qualified as PointedHask
 import Props.Probability qualified as Probability
 import Props.Pure qualified as Pure
-import Props.SMC qualified as SMC
+import Props.Sequent qualified as Sqt
 import Props.Sheaf qualified as Sheaf
 import Props.Sheaf.Chain qualified as SheafChain
 import Props.Sheaf.Collage qualified as SheafCollage
@@ -132,7 +136,8 @@ main =
           , SheafCollage.test
           , Simplex.test
           , Simulator.test
-          , SMC.test
+          , EinsumProps.test
+          , Sqt.test
           , Strictified.test
           , Squares.test
           , Span.test
@@ -172,6 +177,9 @@ main =
           , OpticDiagrams.test
           , OpenGames.test
           , Parallel.test
+          , DuoidalCuts.test
+          , Fin.test
+          , Jermaine.test
           , Sessions.test
           , SquarePrograms.test
           , Cbpv.test

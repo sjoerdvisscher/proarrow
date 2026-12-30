@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+* **Breaking**. [`Proarrow.Tools.Sequent`](src/Proarrow/Tools/Sequent.hs) replaces `Proarrow.Tools.SMC`.
+  Use `runSqt` and `runSqt1` for ordinary morphisms, `(-<)` for value arrows
+  and `Proarrow.Tools.Kleisli.proc` with `Kleisli f -$ x` for promonads.
+  `runExpr` and `runCoexpr` support polarised programs with variables and
+  covariables. Connect a `Morphism` with `plug` and use `closed` to reuse a
+  judgement without free ports at any depth. Runners enforce fresh scopes.
+  When an unused port requires a missing instance, look for `UnusedPort`
+  in GHC's error context to find its id, formula and a hint.
+  Tuple patterns, constants, bare statements and feedback work with qualified `do`.
+  [Sequent examples](src/Proarrow/Tools/Sequent/Examples.hs) show how to
+  keep ports open across a cut and send several values to one covariable.
+  The [duoidal model](test/Examples/Sequent/DuoidalCuts.hs) combines parallel
+  inputs with ordered outputs.
+* `Proarrow.Profunctor.Recursive` provides `fixP` for recursive definitions of
+  functions and natural transformations between profunctors. The
+  [`Fin` minimum from Poly](test/Examples/Sequent/Fin.hs) uses `fixP` with `runExpr`.
 * `Proarrow.Tools.KnuthBendix`: typed path completion with inferred or explicit
   generator keys, interreduction, indexed overlaps and limits.
   Incremental normalisation supports `Paths.Rewrite`; completion compiles a
@@ -34,7 +50,7 @@
   Discover and orient overlaps at literal or opaque boundary extensions and
   across repeated or nested whole-arrow captures, with symbolic sorts and
   bounded completion via `completeSubgraphs`.
-* An interaction combinator example compiles SMC terms to open hypergraphs
+* An interaction combinator example compiles Sequent terms to open hypergraphs
   through `IntConstruction`, with package copying and erasing and a captured
   closure that is used twice.
 * `Proarrow.Tools.HypergraphRewrite.Laws`: instantiate named categorical laws as
@@ -172,13 +188,6 @@
   combining pure maps before interpretation. Supports monoidal tensor and
   profunctor strength, with `liftWithPure` and `lowerWithPure` for conversion.
 * `Proarrow.Promonad.Free` now contains `FreePromonad`.
-* `Proarrow.Tools.SMC` supports bare statements in qualified `do` through `(>>)`.
-* `Proarrow.Tools.SMC`: constant arrows from the monoidal unit can be used directly
-  in arrow arguments, tuple components, function arguments, scalar multiplication, binds and binder results.
-  Unit and tuple values convert recursively to terms, including binder results, inputs to `lift`,
-  and bind right-hand sides in ordinary and recursive `do` blocks. SMC and CCC export `toTerm`
-  for explicit conversion. Base-category constants lift into promonad terms through `arr`;
-  use `toTerm c` when binding one into another promonad.
 * `Proarrow.Category.Monoidal.Strictified`: records `Identity` arrows, eliminating
   identity compositions and tensors with the empty identity. `Str` remains a total
   construction/matching pattern, and `unStr` exposes the underlying arrow.

@@ -1,6 +1,6 @@
 # Law gallery
 
-Draws every law proarrow states as code as a string-diagram equation, using
+Draws selected proarrow laws as string-diagram equations, using
 `Proarrow.Tools.Diagrams.Svg.lawSvgsWith`, and puts the drawings on one page.
 
 ```

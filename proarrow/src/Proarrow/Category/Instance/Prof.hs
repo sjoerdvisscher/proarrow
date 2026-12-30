@@ -7,6 +7,7 @@
 module Proarrow.Category.Instance.Prof where
 
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), dimapDefault, (:~>), type (+->))
+import Proarrow.Profunctor.Recursive (Recursive (..))
 
 type Prof :: CAT (j +-> k)
 data Prof p q where
@@ -27,3 +28,10 @@ instance Promonad Prof where
 instance Profunctor Prof where
   dimap = dimapDefault
   r \\ Prof{} = r
+
+-- Give the body both endpoint dictionaries before it inspects the
+-- recursive arrow. Share the resulting transformation across calls.
+instance Recursive Prof where
+  fixP body = result
+    where
+      result = body (Prof \x -> unProf result x)

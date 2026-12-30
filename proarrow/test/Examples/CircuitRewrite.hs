@@ -38,8 +38,8 @@ import Proarrow.Functor qualified as F
 import Proarrow.Monoid (Comonoid (..))
 import Proarrow.Testing (check, expect, genNamed)
 import Proarrow.Tools.HypergraphRewrite qualified as R
-import Proarrow.Tools.SMC (SYN (..), returnA, toSMC, (-<))
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (SYN (..), runSqt, (-<), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 import Props.Circuit ()
 
 -- | Gate counts in the input and returned netlists, and successful rewrite steps.
@@ -337,10 +337,10 @@ test =
         checkOptimisation c xs (OptimisationStats 4 2 2)
     , testProperty "XOR cancellation retains shared producers and output fan-out" $ do
         let c :: Bit ~> Bit ** (Bit ** Bit)
-            c = toSMC @(F Bit) @(F (Bit ** (Bit ** Bit))) \x -> SMC.do
+            c = runSqt @(F Bit) \x -> Sqt.do
               y <- notGate -< x
               z <- xorGate -< (y, y)
-              returnA -< (y, (z, z))
+              (y, (z, z))
         xs <- genNamed @[Bool] "inputs"
         checkOptimisation c xs (OptimisationStats 2 2 1)
     , testProperty "XOR cancellations sharing an input are batched" $ do
@@ -375,37 +375,37 @@ test =
     , booleanRules
     , testProperty "shared constants remain available to other consumers" $ do
         let c :: Bit ~> Bit ** (Bit ** Bit)
-            c = toSMC @(F Bit) @(F (Bit ** (Bit ** Bit))) \x -> SMC.do
-              t <- constant True -< ()
+            c = runSqt @(F Bit) \x -> Sqt.do
+              t <- constant True -< Sqt.unit
               a <- andGate -< (t, x)
               b <- xorGate -< (t, x)
-              returnA -< (t, (a, b))
+              (t, (a, b))
         checkOptimisation c [False, True] (OptimisationStats 3 2 2)
     , testProperty "constant folding preserves a shared NOT input" $ do
         let c :: Empty ~> Bit ** Bit
-            c = toSMC @I @(F (Bit ** Bit)) \() -> SMC.do
-              f <- constant False -< ()
+            c = runSqt @I \() -> Sqt.do
+              f <- constant False -< Sqt.unit
               t <- notGate -< f
-              returnA -< (f, t)
+              (f, t)
         checkOptimisation c [(), ()] (OptimisationStats 2 2 1)
     , testProperty "equal-valued mux branches can be separate shared constants" $
         mapM_
           ( \value -> do
               let c :: Bit ~> Bit ** (Bit ** Bit)
-                  c = toSMC @(F Bit) @(F (Bit ** (Bit ** Bit))) \s -> SMC.do
-                    a <- constant value -< ()
-                    b <- constant value -< ()
+                  c = runSqt @(F Bit) \s -> Sqt.do
+                    a <- constant value -< Sqt.unit
+                    b <- constant value -< Sqt.unit
                     y <- mux -< ((s, a), b)
-                    returnA -< (a, (b, y))
+                    (a, (b, y))
               checkOptimisation c [False, True] (OptimisationStats 3 2 1)
           )
           [False, True]
     , testProperty "complement elimination preserves a shared inverter" $ do
         let c :: Bit ~> Bit ** Bit
-            c = toSMC @(F Bit) @(F (Bit ** Bit)) \x -> SMC.do
+            c = runSqt @(F Bit) \x -> Sqt.do
               y <- notGate -< x
               z <- andGate -< (x, y)
-              returnA -< (y, z)
+              (y, z)
         checkOptimisation c [False, True] (OptimisationStats 2 2 1)
     , testProperty "registers retain their initial value with constant inputs" $
         checkOptimisation (register True . constant False) [(), (), ()] (OptimisationStats 2 2 0)
@@ -429,19 +429,19 @@ test =
           Right n -> expect "counter outputs" (simulate counter xs) (runNetlist n xs)
     , testProperty "invalid input is rejected before simplification" $ do
         let loop :: Empty ~> Bit
-            loop = toSMC @I @(F Bit) \() -> SMC.do
+            loop = runSqt @I @(F Bit) \() -> Sqt.do
               rec x <- notGate -< x
-              returnA -< x
+              x
         case optimise (netlist loop) of
           Left (InvalidCircuit (CombinationalCycle _)) -> pure ()
           Left err -> testFailed (show err)
           Right _ -> testFailed "accepted invalid input"
     , testProperty "double negation simplifies while retaining a shared intermediate inverter" $ do
         let shared :: Bit ~> Bit ** Bit
-            shared = toSMC @(F Bit) @(F (Bit ** Bit)) \x -> SMC.do
+            shared = runSqt @(F Bit) \x -> Sqt.do
               y <- notGate -< x
               z <- notGate -< y
-              returnA -< (y, z)
+              (y, z)
         checkOptimisation shared [False, True, False] (OptimisationStats 2 1 1)
         case doubleNotRule of
           Left err -> testFailed err
@@ -486,9 +486,9 @@ test =
           Right _ -> testFailed "accepted inverter feedback"
     , testProperty "an exported alias-only loop remains invalid" $ do
         let loop :: Empty ~> Bit
-            loop = toSMC @I @(F Bit) \() -> SMC.do
+            loop = runSqt @I @(F Bit) \() -> Sqt.do
               rec x <- id @Circuit @Bit -< x
-              returnA -< x
+              x
         case fromHypergraph @Empty @Bit (toHypergraph (netlist loop)) of
           Left (UndrivenSignals ns) -> check "missing undriven node" (not (null ns))
           Left err -> testFailed (show err)
@@ -579,17 +579,13 @@ booleanRules =
     selector s = ((constant s ** obj @Bit) ** obj @Bit) . (leftUnitorInv ** obj @Bit)
     branches a b = ((obj @Bit ** constant a) ** constant b) . rightUnitorInv . rightUnitorInv
     equalBranches = mux . associatorInv . (obj @Bit ** comult @Bit)
-    selectorTrue = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, b) -> SMC.do
-      y <- mux -< ((s, s), b)
-      returnA -< y
-    selectorFalse = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, a) -> SMC.do
-      y <- mux -< ((s, a), s)
-      returnA -< y
-    trueBranch = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, b) -> SMC.do
-      t <- constant True -< ()
-      y <- mux -< ((s, t), b)
-      returnA -< y
-    falseBranch = toSMC @(F (Bit ** Bit)) @(F Bit) \(s, a) -> SMC.do
-      f <- constant False -< ()
-      y <- mux -< ((s, a), f)
-      returnA -< y
+    selectorTrue = runSqt @(F Bit :** F Bit) @(F Bit) \(s, b) -> Sqt.do
+      mux -< ((s, s), b)
+    selectorFalse = runSqt @(F Bit :** F Bit) @(F Bit) \(s, a) -> Sqt.do
+      mux -< ((s, a), s)
+    trueBranch = runSqt @(F Bit :** F Bit) @(F Bit) \(s, b) -> Sqt.do
+      t <- constant True -< Sqt.unit
+      mux -< ((s, t), b)
+    falseBranch = runSqt @(F Bit :** F Bit) @(F Bit) \(s, a) -> Sqt.do
+      f <- constant False -< Sqt.unit
+      mux -< ((s, a), f)

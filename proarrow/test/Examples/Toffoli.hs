@@ -2,7 +2,7 @@
 {-# LANGUAGE QualifiedDo #-}
 
 -- | The Toffoli gate example from the @linear-smc@ library (the examples of /Evaluating Linear
--- Functions to Symmetric Monoidal Categories/), ported to "Proarrow.Tools.SMC": the Toffoli gate
+-- Functions to Symmetric Monoidal Categories/), ported to "Proarrow.Tools.Sequent": the Toffoli gate
 -- as the usual circuit of Hadamard, T and controlled-not gates, written once and compiled to three
 -- categories.
 --
@@ -37,10 +37,11 @@ import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Colimit.BinaryCoproduct (HasBiproducts (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)
 import Proarrow.Monoid (Comonoid (..))
+import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (Merge, SYN (..), Term, Union, toSMC, (-<))
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (Expr, Merge, SYN (..), Union, runSqt, (-<), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 
 -- * The circuit
 
@@ -54,7 +55,7 @@ data Gates q = Gates
   }
 
 toffoliWith :: forall {k} (q :: k). (SymMonoidal k, Ob q) => Gates q -> q ** q ** q ~> q ** q ** q
-toffoliWith (Gates h t t' controlledNot) = toSMC @(F q :** F q :** F q) @(F q :** F q :** F q) \(a0, b0, x0) -> SMC.do
+toffoliWith (Gates h t t' controlledNot) = runSqt @(F q :** F q :** F q) @(F q :** F q :** F q) \((a0, b0), x0) -> Sqt.do
   (a1, x1) <- cnot a0 (h -< x0)
   (b1, x2) <- cnot b0 (t' -< x1)
   (a2, x3) <- cnot a1 (t -< x2)
@@ -63,7 +64,7 @@ toffoliWith (Gates h t t' controlledNot) = toSMC @(F q :** F q :** F q) @(F q :*
   (b4, a4) <- cnot (t -< b3) (t' -< a3)
   (a4, b4, h -< t -< x4)
   where
-    cnot :: (Merge g1 g2) => Term d g1 (F q) -> Term d g2 (F q) -> Term d (Union g1 g2) (F (q ** q))
+    cnot :: (Merge g1 g2) => Expr @Id sc d g1 (F q) -> Expr sc d g2 (F q) -> Expr sc d (Union g1 g2) (F (q ** q))
     cnot c x = controlledNot -< (c, x)
 
 -- | The same circuit written directly with the monoidal structure, for comparison. The wires are
@@ -189,7 +190,7 @@ toffoliPicture = render (toffoliWith svgGates)
 test :: TestTree
 test =
   testGroup
-    "Toffoli (Proarrow.Tools.SMC)"
+    "Toffoli (Proarrow.Tools.Sequent)"
     [ testProperty "controlled-not on the basis states (Mat)" $
         sequence_
           [ check (show (c, x)) (close (cnotG matGates . (ket c M.** ket x)) (ket c M.** ket (x /= c)))

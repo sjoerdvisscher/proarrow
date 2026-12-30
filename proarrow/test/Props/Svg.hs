@@ -46,7 +46,7 @@ import Proarrow.Tools.Diagrams.Svg
   , wires
   , withIsListErase
   )
-import Proarrow.Tools.SMC.Examples (combineDualT, hadamardT, loopCC, matMulT, rotT, snakeT, swapT, traceIdxT)
+import Proarrow.Tools.Sequent.Examples (combineDualT, hadamardT, loopCC, matMulT, rotT, snakeT, swapT, traceIdxT)
 
 import Proarrow.Testing
   ( SomeOf (..)

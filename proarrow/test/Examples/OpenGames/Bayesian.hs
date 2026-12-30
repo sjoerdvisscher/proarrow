@@ -7,7 +7,7 @@
 -- Sequential composition and independent parallel play form a symmetric
 -- monoidal category, modulo strategy bijections and diagnostic permutations.
 --
--- The SMC helpers mirror "Examples.OpenGames.Deterministic". 'choose' and
+-- The Sequent helpers mirror "Examples.OpenGames.Deterministic". 'choose' and
 -- 'decide' enumerate pure policies; 'chooseMixed' and 'decideMixed' accept a
 -- finite catalogue of candidate randomisations. Evaluation checks deviations
 -- to /all/ legal pure actions, including ones outside the candidate catalogue.
@@ -96,13 +96,13 @@ import Proarrow.Category.Instance.OpenGame
   )
 import Proarrow.Category.Instance.OpenGame qualified as Generic
 import Proarrow.Category.Monoidal.Strictified (Fold)
-import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN)
+import Proarrow.Core (CAT, CategoryOf (..), Profunctor, Promonad (..), UN)
 import Proarrow.Functor qualified as F
 import Proarrow.Optic.Lens (Lens, lens, withLens)
 import Proarrow.Optic.MonoidalLens (MonoidalLens, monLens, withMonLens)
 import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Proarrow.Promonad.Pure (WithPure (Pure), liftWithPure, lowerWithPure)
-import Proarrow.Tools.SMC (SYN (..), Term, lift, recast)
+import Proarrow.Tools.Sequent (Expr, Model, SYN ((:**)), liftExpr, type F)
 
 type Stochastic = KLEISLI (WithPure (Star (F.Prelude Distribution)))
 
@@ -184,7 +184,7 @@ pattern Context
   -> MonoidalLens (KL () :: Stochastic) (KL r) (KL x) (KL y)
 pattern Context prior k <- (unpackContext -> ContextParts prior k)
   where
-    Context prior k = behaviour (\() -> prior) (\(z, y) -> k z y)
+    Context prior k = behaviour (\() -> prior) (uncurry k)
 {-# COMPLETE Context #-}
 
 unState :: (() -> F.Prelude Distribution a) -> Distribution a
@@ -343,10 +343,11 @@ finish :: (x -> s) -> Game (G x s) (G () ())
 finish f = Game (fromLens (lens (const ()) (\(x, ()) -> f x)))
 
 observe
-  :: forall x s d g d'
-   . Term d g (F (G x s))
-  -> Term d' g (F (G x s) :** F (G x ()))
+  :: forall {sc} {c} {p :: Model c BAYESIAN} x s d g d'
+   . (Profunctor p)
+  => Expr @p sc d g (F (G x s))
+  -> Expr sc d' g (F (G x s) :** F (G x ()))
 observe value =
-  lift @(F (G x s))
+  liftExpr @(F (G x s) :** F (G x ()))
     (Game (fromLens (lens (\x -> (x, x)) (\(_, (s, ())) -> s))))
-    (recast value)
+    value

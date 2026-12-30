@@ -77,7 +77,10 @@ import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Representable (Rep (..), RepCostar (..), Representable (..), repUniv)
-import Proarrow.Tools.SMC (SYN (..), lam, toSMC, (!), (-<))
+import Proarrow.Tools.Sequent.Internal.Closed (lam, (!))
+import Proarrow.Tools.Sequent.Internal.Pattern (runSqt)
+import Proarrow.Tools.Sequent.Internal.Syntax (SYN (..), type F)
+import Proarrow.Tools.Sequent.Internal.Term ((-<))
 
 -- * Carriers
 
@@ -172,11 +175,11 @@ instance
 -- 'Proarrow.Category.Monoidal.Distributive.StrongDistributiveProfunctor', so a
 -- 'Proarrow.Optic.Grate.Grate' is a 'Proarrow.Optic.Kaleidoscope.Kaleidoscope'.
 instance (RightClosed k, SymMonoidal k, CocommutativeComonoid (m :: k)) => MonoidalProfunctor (Rep (Exp m) :: k +-> k) where
-  one = Rep (toSMC @I @(F m :-> I) \u -> lam (P.const u))
+  one = Rep (runSqt @I @(F m :-> I) \u -> lam (P.const u))
   Rep @x2 @_ @x1 l@Objs ** Rep @y2 @_ @y1 r@Objs =
     withOb2 @k @x2 @y2 (Rep both)
     where
-      both = toSMC @(F x1 :** F y1) @(F m :-> F x2 :** F y2) \(x, y) ->
+      both = runSqt @(F x1 :** F y1) @(F m :-> F x2 :** F y2) \(x, y) ->
         lam \i -> ((l -< x) ! i, (r -< y) ! i)
 
 instance (RightClosed k, HasCoproducts k, Ob (m :: k)) => MonoidalProfunctor (Coprod (Rep (Exp m)) :: COPROD k +-> COPROD k) where
@@ -187,7 +190,7 @@ instance (RightClosed k, SymMonoidal k, Ob (m :: k)) => Strong Tensor (Rep (Exp 
   act @a (Rep @y @_ @x p@Objs) =
     withOb2 @k @a @y (Rep strong)
     where
-      strong = toSMC @(F a :** F x) @(F m :-> F a :** F y) \(a, x) ->
+      strong = runSqt @(F a :** F x) @(F m :-> F a :** F y) \(a, x) ->
         lam \i -> (a, (p -< x) ! i)
 instance (RightClosed k, HasCoproducts k, Comonoid (m :: k)) => Strong CoprodAction (Rep (Exp m) :: k +-> k) where
   act @(COPR a) (Rep @y p) =

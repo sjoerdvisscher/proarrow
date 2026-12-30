@@ -1,6 +1,6 @@
 {-# LANGUAGE QualifiedDo #-}
 
--- | A small build system: one SMC program supplies execution, diagrams and parallel scheduling.
+-- | A small build system: one Sequent program supplies execution, diagrams and parallel scheduling.
 module Examples.Parallel (test, demo, runSequential, runParallel, Run (..), Event (..), sequentialPicture, parallelPicture, timeline) where
 
 import Control.Concurrent.Async qualified as Async
@@ -34,8 +34,8 @@ import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
 import Proarrow.Testing (expect)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), Svg (..), W (Wire), node, render)
 import Proarrow.Tools.Diagrams.Svg qualified as Svg
-import Proarrow.Tools.SMC (toSMC1, (-<))
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (runSqt1, (-<))
+import Proarrow.Tools.Sequent qualified as Sqt
 
 -- In GHCi (requires ghc, haddock and tar on PATH):
 --
@@ -44,7 +44,7 @@ import Proarrow.Tools.SMC qualified as SMC
 -- demo "/tmp/smc-build"
 --
 -- Jobs use isolated build directories and communicate through wires. Concurrent tensor with
--- sequential composition is not a lawful SMC for arbitrary IO with hidden shared-state effects.
+-- sequential composition is not a lawful symmetric monoidal category for arbitrary IO with hidden shared-state effects.
 
 -- * One pipeline, interpreted as functions, diagrams and concurrent jobs
 
@@ -60,7 +60,7 @@ buildGraph
   -> (executable ** documentation ~> package)
   -> (HG.Wires '[workspace] :: HG.SIMPLIFY k) ~> HG.Wires '[package]
 buildGraph prepare@Objs model@Objs view@Objs main@Objs link@Objs document@Objs package@Objs =
-  toSMC1 \workspace -> SMC.do
+  runSqt1 \workspace -> Sqt.do
     sources <- HG.prim1 prepare -< workspace
     modelObject <- HG.prim1 model -< sources
     viewObject <- HG.prim1 view -< sources

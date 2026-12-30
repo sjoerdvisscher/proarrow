@@ -1,9 +1,10 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE NoStarIsType #-}
+{-# OPTIONS_GHC -O0 #-}
 
 -- | Learning with differentiable maps: a model is a parametrised arrow of
--- "Proarrow.Category.Instance.Diff", written with "Proarrow.Tools.SMC", its loss is the model
+-- "Proarrow.Category.Instance.Diff", written with "Proarrow.Tools.Sequent", its loss is the model
 -- followed by the squared error, and the reverse derivative of the loss gives the gradient of the
 -- parameters. An optimiser is a lens onto the parameters in its state, as in Cruttwell, Gavranović,
 -- Ghani, Wilson and Zanasi, /Categorical Foundations of Gradient-Based Learning/: its view gives
@@ -64,11 +65,12 @@ import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), type (+->
 import Proarrow.Monoid (Monoid (..))
 import Proarrow.Object (KnownListOf)
 import Proarrow.Optic.Lens (Lens', lens, withLens)
+import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Promonad.Reader (Reader (..))
 import Proarrow.Testing (check)
 import Proarrow.Tools.Diagrams.Svg (SVG (..), W (Wire), node, render)
-import Proarrow.Tools.SMC (SYN (..), Term, delta, toSMC, (**), (*^), (-<))
-import Proarrow.Tools.SMC qualified as SMC
+import Proarrow.Tools.Sequent (Expr, SYN (..), delta, runSqt, (**), (*^), (-<), type F)
+import Proarrow.Tools.Sequent qualified as Sqt
 
 type R1 :: DIFF
 type R1 = DF '[1]
@@ -94,52 +96,53 @@ type Para x = Reader (OP x)
 
 -- | The sum of two terms.
 plus
-  :: forall n d g1 g2
-   . (KnownNat n, SMC.Merge g1 g2)
-  => Term d g1 (F (DF '[n])) -> Term d g2 (F (DF '[n])) -> Term d (SMC.Union g1 g2) (F (DF '[n]))
+  :: forall {sc} n d g1 g2
+   . (KnownNat n, Sqt.Merge g1 g2)
+  => Expr @Id sc d g1 (F (DF '[n])) -> Expr sc d g2 (F (DF '[n])) -> Expr sc d (Sqt.Union g1 g2) (F (DF '[n]))
 plus a b = mappend -< (a, b)
 
 -- | The dot product of two terms.
 dot
-  :: forall n d g1 g2
-   . (KnownNat n, SMC.Merge g1 g2) => Term d g1 (F (DF '[n])) -> Term d g2 (F (DF '[n])) -> Term d (SMC.Union g1 g2) (F R1)
+  :: forall {sc} n d g1 g2
+   . (KnownNat n, Sqt.Merge g1 g2)
+  => Expr @Id sc d g1 (F (DF '[n])) -> Expr sc d g2 (F (DF '[n])) -> Expr sc d (Sqt.Union g1 g2) (F R1)
 dot a b = Diff.dot @n -< (a, b)
 
 -- | @tanh@ on each coordinate of a term.
-tanhT :: (KnownNat n) => Term d g (F (DF '[n])) -> Term d g (F (DF '[n]))
+tanhT :: (KnownNat n) => Expr @Id sc d g (F (DF '[n])) -> Expr sc d g (F (DF '[n]))
 tanhT x = (pointwise tanh \y -> 1 - tanh y * tanh y) -< x
 
 -- * Training
 
 -- | Weights from @n@ inputs to @m@ outputs applied to each of a batch of vectors.
 layer
-  :: forall m n b d g1 g2
-   . (KnownNat m, KnownNat n, KnownNat b, KnownNat (n * m), KnownNat (b * n), KnownNat (b * m), SMC.Merge g1 g2)
-  => Term d g1 (F (Batch n b)) -> Term d g2 (F (DF '[n * m])) -> Term d (SMC.Union g1 g2) (F (Batch m b))
+  :: forall {sc} m n b d g1 g2
+   . (KnownNat m, KnownNat n, KnownNat b, KnownNat (n * m), KnownNat (b * n), KnownNat (b * m), Sqt.Merge g1 g2)
+  => Expr @Id sc d g1 (F (Batch n b)) -> Expr sc d g2 (F (DF '[n * m])) -> Expr sc d (Sqt.Union g1 g2) (F (Batch m b))
 layer x w = matMat @b @n @m -< (x, w)
 
 -- | An affine layer on a batch of vectors: weights from @n@ inputs to @m@ outputs applied to each vector, plus
 -- an offset.
 affineLayer
-  :: forall m n b d g1 g2 g3
+  :: forall {sc} m n b d g1 g2 g3
    . ( KnownNat m
      , KnownNat n
      , KnownNat b
      , KnownNat (n * m)
      , KnownNat (b * n)
      , KnownNat (b * m)
-     , SMC.Merge g1 g2
-     , SMC.Merge (SMC.Union g1 g2) g3
+     , Sqt.Merge g1 g2
+     , Sqt.Merge (Sqt.Union g1 g2) g3
      )
-  => Term d g1 (F (Batch n b))
-  -> Term d g2 (F (DF '[n * m]))
-  -> Term d g3 (F (DF '[m]))
-  -> Term d (SMC.Union (SMC.Union g1 g2) g3) (F (Batch m b))
+  => Expr @Id sc d g1 (F (Batch n b))
+  -> Expr sc d g2 (F (DF '[n * m]))
+  -> Expr sc d g3 (F (DF '[m]))
+  -> Expr sc d (Sqt.Union (Sqt.Union g1 g2) g3) (F (Batch m b))
 affineLayer x w c = plus (layer @m @n @b x w) (broadcast @m @b -< c)
 
 -- | The sum of the squared differences of predictions and targets.
 squaredError :: forall n. (KnownNat n) => DF '[n] ** DF '[n] ~> R1
-squaredError = toSMC @(F (DF '[n]) :** F (DF '[n])) \(prediction, target) -> SMC.do
+squaredError = runSqt @(F (DF '[n]) :** F (DF '[n])) \(prediction, target) -> Sqt.do
   d <- plus prediction (pointwise negate (const (-1)) -< target)
   dot d d
 
@@ -201,7 +204,7 @@ train optimiser passes f start bs = withLens optimiser \params update ->
 
 -- | A linear function of three inputs, on a batch: weights, an offset and the inputs.
 affine :: forall b. (KnownNat b, KnownNat (b * 3)) => Para (DF '[3, 1]) (Batch 3 b) (DF '[b])
-affine = Reader (toSMC @(F R3 :** F R1 :** F (Batch 3 b)) \(w, c, x) -> affineLayer @1 @3 @b x w c)
+affine = Reader (runSqt @(F R3 :** F R1 :** F (Batch 3 b)) \((w, c), x) -> affineLayer @1 @3 @b x w c)
 
 -- | Samples of @x - 2y + z/2 + 0.3@ on a grid.
 regressionSamples :: [Point '[3, 1]]
@@ -219,7 +222,7 @@ regressionSamples =
 perceptron :: forall b. (KnownNat b, KnownNat (b * 2)) => Para (DF '[4, 2, 2, 1]) (Batch 2 b) (DF '[b])
 perceptron =
   Reader
-    ( toSMC @(F R4 :** F R2 :** F R2 :** F R1 :** F (Batch 2 b)) \(w1, b1, w2, b2, x) -> SMC.do
+    ( runSqt @(F R4 :** F R2 :** F R2 :** F R1 :** F (Batch 2 b)) \((((w1, b1), w2), b2), x) -> Sqt.do
         h <- tanhT (affineLayer @2 @2 @b x w1 b1)
         tanhT (affineLayer @1 @2 @b h w2 b2)
     )
@@ -245,7 +248,7 @@ classifier
    . (KnownNat b, KnownNat (b * 2), KnownNat (b * 8), KnownNat (b * 3)) => Para (DF '[16, 8, 24, 3]) (Batch 2 b) (Batch 3 b)
 classifier =
   Reader
-    ( toSMC @(F (DF '[16]) :** F (DF '[8]) :** F (DF '[24]) :** F (DF '[3]) :** F (Batch 2 b)) \(w1, b1, w2, b2, x) -> SMC.do
+    ( runSqt @(F (DF '[16]) :** F (DF '[8]) :** F (DF '[24]) :** F (DF '[3]) :** F (Batch 2 b)) \((((w1, b1), w2), b2), x) -> Sqt.do
         h <- tanhT (affineLayer @8 @2 @b x w1 b1)
         affineLayer @3 @8 @b h w2 b2
     )
@@ -284,7 +287,7 @@ scores
   :: forall {c} (i :: c) j k
    . (SymMonoidal c, Frobenius k, Ob i, Ob j)
   => i ** k ** j ** k ~> i ** j
-scores = toSMC @(F i :** F k :** F j :** F k) \(a, b, c, d) -> delta b d *^ (a ** c)
+scores = Sqt.runSqt @(F i :** F k :** F j :** F k) @(F i :** F j) \(((a, b), c), d) -> delta b d *^ (a ** c)
 
 -- | The steps of single-head self-attention over a sequence @x@: projecting it with weights @w@ to
 -- queries, keys or values @s@, weighing each query against each key, @a@, mixing the values with
@@ -304,7 +307,7 @@ attentionWith
   :: forall {c} (x :: c) w s a wo o
    . (CopyDiscard c, Ob x, Ob w, Ob s, Ob a, Ob wo, Ob o)
   => AttentionSteps x w s a wo o -> w ** w ** w ** wo ** x ~> o
-attentionWith st = toSMC @(F w :** F w :** F w :** F wo :** F x) \(wq, wk, wv, wo, x) ->
+attentionWith st = runSqt @(F w :** F w :** F w :** F wo :** F x) \((((wq, wk), wv), wo), x) ->
   let q = project st -< (x, wq)
       k = project st -< (x, wk)
       v = project st -< (x, wv)

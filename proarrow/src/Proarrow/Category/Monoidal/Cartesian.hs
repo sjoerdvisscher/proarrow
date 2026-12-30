@@ -145,7 +145,7 @@ instance (Cartesian k, Closed k) => CCC k
 -- Keep @INLINE [0]@ on a delegating instance method too, to preserve delayed inlining.
 curryProd :: forall {k} (a :: k) b c. (CCC k, Ob a, Ob b) => (a && b) ~> c -> a ~> (b ~~> c)
 curryProd f = curry @k @a @b (f . tensorToProduct @_ @a @b)
--- Delay exposing the underlying curry to limit dictionary expansion in nested SMC terms.
+-- Delay exposing the underlying curry to limit dictionary expansion in nested Sequent terms.
 {-# INLINE [0] curryProd #-}
 
 -- | Evaluation with the product, obtained from 'apply' using 'productToTensor'.

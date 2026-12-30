@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw every law proarrow states as code, as string diagrams, into an HTML page or the wiki.
+"""Draw selected proarrow laws as string diagrams, into an HTML page or the wiki.
 
     python3 proarrow/tools/law-gallery/gallery.py html OUT.html
     python3 proarrow/tools/law-gallery/gallery.py zx OUT.html
@@ -33,11 +33,11 @@ SECTIONS = [
     dict(key='traced', title='Traced', parts=[('TracedStructures', 'explicitCoherence = True')],
          desc='The trace of f over u feeds its u output back to its u input, drawn as a loop round the side. It is natural in the other wires, slides along the loop, is trivial over the unit and nests over a tensor, lets a wire run past, and turns a swap into a plain wire. Drawn with explicit coherence, so the trace over the unit is a dotted loop and the regroupings the nested traces need show as brackets.'),
     dict(key='dialogue', title='Dialogue', parts=[('DialogueStructures', '')],
-         desc='Duals and linear distribution. The dual of a wire is a wire of its own, labelled with ⁻¹ and drawn hollow. A wire is bent with a cup or a cap, drawn as one bend: the half that runs backwards is the dual wire, and the style switches at the apex. Double negation is only a relabelling here, so its inverse laws are straight wires; the definition law compares it with the one derived from linDist and the duality unit.'),
+         desc='The first two equations show that curryDual and uncurryDual undo each other. Follow the wire around a bend. Its dual runs backwards, drawn hollow and labelled with ⁻¹. The remaining equations check applyDual at the unit and the definitions of dual, linear distribution in both directions and double-negation introduction.'),
     dict(key='starautonomous', title='*-autonomous', parts=[('StarAutonomousStructures', '')],
          desc='The dual is an involution: dualInv undoes dual on hom-sets, and doubleNeg undoes doubleNegInv. Double negation is only a relabelling here, so the inverse laws are straight wires.'),
     dict(key='closed', title='Closed', parts=[('ClosedStructures', '')],
-         desc='Currying and apply. The exponential is the *-autonomous one, the dual of a ⊗ b⁻¹, so curry bends a wire round, and the part running backwards is a dual wire.'),
+         desc='Right closure lets us curry the right input of a tensor and recover the original arrow by applying the result. The exponential is the *-autonomous one, the dual of a ⊗ b⁻¹, so curry bends a wire round, and the part running backwards is a dual wire.'),
     dict(key='isomix', title='Isomix', parts=[('IsoMixStructures', '')],
          desc='The unit of par is isomorphic to the unit: dualUnit and its inverse are drawn as a relabelling of the unit wire, so both inverse laws are empty diagrams. The duality counit joins a dual and its wire into the unit, drawn as one bend; its definition law compares it with the one derived from the dialogue structure, which goes into the unit of par first.'),
     dict(key='compactclosed', title='Compact closed', parts=[('CompactClosedStructures', '')],
@@ -204,7 +204,7 @@ def zx_page(svgs, target):
 
 
 WIKI_INTRO = '''\
-The laws proarrow states as code, drawn as string diagrams. Each law is an equation between two ways of building an arrow, and each picture draws both sides exactly as the law builds them, without simplifying either one. So where a law says two different constructions agree, you see two different pictures next to each other.
+Selected proarrow laws, drawn as string diagrams. Each law is an equation between two ways of building an arrow, and each picture draws both sides exactly as the law builds them, without simplifying either one. So where a law says two different constructions agree, you see two different pictures next to each other.
 
 The object variables of a law are single wires, labelled *a* to *e*, and the arbitrary arrows a law asks for are boxes with the names the law gives them. In the profunctor sections at the end, the elements a law is about are shaded boxes named *p*, *p′* and *p″* and the wires go up to *f*. Copying and merging are drawn as points, a dual wire is drawn hollow and labelled with ⁻¹, the unit is a dotted wire labelled **I**, and a trace is a loop round the side.
 

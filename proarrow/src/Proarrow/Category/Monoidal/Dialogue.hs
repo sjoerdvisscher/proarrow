@@ -5,7 +5,7 @@
 -- *-autonomous category, double negation @'Dual' ('Dual' a) ~> a@ need not exist: only its inverse
 -- 'doubleNegInv' does, which 'tripleNeg' undoes on a dual. Any closed category with a chosen
 -- answer object is one, with @'Dual' a = a ~~> r@, which is why the continuation passing
--- reading of System L in "Proarrow.Tools.SMC" needs no more than this.
+-- reading of System L in "Proarrow.Tools.Sequent" needs no more than this.
 --
 -- The *-autonomous categories of "Proarrow.Category.Monoidal.StarAutonomous" are the dialogue
 -- categories whose double negation is an isomorphism.
@@ -138,7 +138,7 @@ transpose :: forall {k} (a :: k) b. (Dialogue k, Ob a, Ob b) => (a ~> Dual b) ->
 transpose f = dual f . doubleNegInv @k @b
 
 -- | Triple negation elimination: a dual is a retract of its double negation, with 'doubleNegInv' as
--- the section, @'tripleNeg' . 'doubleNegInv' = 'id'@. For the computations of "Proarrow.Tools.SMC"
+-- the section, @'tripleNeg' . 'doubleNegInv' = 'id'@. For the computations of "Proarrow.Tools.Sequent"
 -- it runs a computation of a computation into one, like @join@. It is an isomorphism only in a
 -- *-autonomous category: in 'Data.Kind.Type' with answer object 'Prelude.Bool', @Dual ()@ has two
 -- elements and @Dual (Dual (Dual ()))@ sixteen.
@@ -147,7 +147,7 @@ tripleNeg = dual (doubleNegInv @k @a)
 
 -- | The Kleisli extension of the double negation monad at a dual: a morphism out of @a@ into a dual,
 -- extended to double negations of @a@. This is the bind of the continuation reading of System L in
--- "Proarrow.Tools.SMC". It moves @a@ to the other side of the hom, @g ** y ~> Dual a@, and dualizes.
+-- "Proarrow.Tools.Sequent". It moves @a@ to the other side of the hom, @g ** y ~> Dual a@, and dualizes.
 {-# INLINE bindDual #-}
 bindDual
   :: forall {k} (g :: k) a y

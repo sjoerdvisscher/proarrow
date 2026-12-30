@@ -1,7 +1,7 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE QualifiedDo #-}
 
--- | Cartesian SMC terms: products alone, product exponentials independently of the target's
+-- | Cartesian Sequent terms: products alone, product exponentials independently of the target's
 -- tensor, and case analysis with captured variables.
 module Examples.CCC (test) where
 
@@ -72,7 +72,7 @@ reuseAcrossBinds = toCCC1 \n -> CCC.do
 
 captureApplied :: Int -> (Int -> (Int, Int), Int)
 captureApplied = toCCC1 \x -> CCC.do
-  f <- lam @_ @_ @(F Int) (\y -> returnA -< (x, y))
+  f <- lam @(F Int) (\y -> returnA -< (x, y))
   returnA -< (f, x)
 
 embeddedSum :: Either Int Bool -> Int
