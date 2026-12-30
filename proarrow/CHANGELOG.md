@@ -111,7 +111,17 @@
   classes. The lax and oplax comparisons must be mutual inverses at the unit
   and tensor. These laws give `CommutativePromonad` for `AdjComonad` and
   `AdjMonad`, respectively.
+* **Breaking**. `RepCostar p` and `CorepStar p` no longer get blanket
+  `MonoidalProfunctor` instances from cartesian and cocartesian structure.
+  Explicit instances can use `unpar0RepCartesian` and `unparRepCartesian`,
+  or `par0CorepCocartesian` and `parCorepCocartesian`. `Id` preserves
+  any monoidal tensor, and `Op` exchanges the two strong monoidal classes.
 * **Breaking**. `AdjMonad` and `AdjComonad` are now datatypes. 
+* `PairingP p r` combines two inputs for a command in `p` with answer `r`.
+  `Chirality` moves ports between inputs and outputs via a strong monoidal
+  negation equivalence. `testChirality_` checks the inverse laws, naturality
+  and coherence with the unit and tensor.
+  Both `PairingP` and `Pole` support `Chirality` and induced `Freyd` instances.
 * **Breaking**. `premon` and `preone` are methods of `Freyd` in
   `Proarrow.Category.Monoidal.Strength`. The two strengths must commute
   and preserve identity and composition. The defaults sequence `premon`
@@ -120,7 +130,8 @@
 * **Breaking**. `first'` uses `Strong RightTensor p`. Use `firstViaSwap`
   for the old implementation via symmetry. `second'` requires only
   `Strong Tensor p`. Accordingly, `day2comp` uses right strength on the
-  first profunctor and left strength on the second.
+  first profunctor and left strength on the second. `secondViaSwap`
+  derives left strength from right strength and symmetry.
 * **Breaking**. `FromProfunctor` uses `Freyd` for its `Arrow` instances
   and implements `(***)` with `premon`. The `Promonad` instances for
   `ReaderT` and `WriterT` now require `Freyd` on the underlying promonad.

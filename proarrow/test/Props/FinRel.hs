@@ -14,15 +14,17 @@ import Proarrow.Category.Instance.FinRel (Bitstring, FINREL (..), FinRel (..))
 import Proarrow.Category.Instance.Kleisli (KleisliForget, KleisliFree)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
 import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal.Chirality (turn)
 import Proarrow.Category.Monoidal.Dialogue (Pole (..))
 import Proarrow.Core (CAT, (\\), type (+->), type (~>))
 import Proarrow.Core qualified as P
 import Proarrow.Profunctor.Corepresentable (coindex, cotabulate, withObCorep, type (%%))
 import Proarrow.Profunctor.Instance.Composition (type (:.:))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
+import Proarrow.Profunctor.Instance.Pairing (PairingP (..), fromPole, swapPairing, toPole)
 import Proarrow.Profunctor.Representable (CorepStar, RepCostar, index, tabulate, withObRep, type (%))
 import Proarrow.Promonad.Reader (Reader)
-import Proarrow.Promonad.Writer (Writer)
+import Proarrow.Promonad.Writer (Writer (..))
 
 import Proarrow.Testing
   ( SomeOf (..)
@@ -54,6 +56,14 @@ test =
     , testBinaryProducts_ @FINREL
     , testBinaryCoproducts_ @FINREL
     , testMonoidal_ @FINREL
+    , testGroup
+        "Identity preserves the tensor"
+        [ testStrongMonoidalRep @(Id :: CAT FINREL) (\ @a @b -> withTestOb2Def @a @b) (\ @a @b -> withTestOb2Def @a @b) (\r -> r)
+        , testStrongMonoidalCorep @(Id :: CAT FINREL)
+            (\ @a @b -> withTestOb2Def @a @b)
+            (\ @a @b -> withTestOb2Def @a @b)
+            (\r -> r)
+        ]
     , testSymMonoidal_ @FINREL
     , testDistributive_ @FINREL
     , testClosed_ @FINREL
@@ -96,7 +106,22 @@ test =
                   g' = cotabulate @(RepCostar Free :.: Free) @b @c (coindex g)
               expect "same composition" True =<< eqP (coindex (g' P.. f')) (coindex (g P.. f))
         ]
-    , testGroup "Pole" [testAdjunction_ @(Pole @FINREL)]
+    , testGroup
+        "Pole"
+        [ testAdjunction_ @(Pole @FINREL)
+        , testChirality_ @(Pole @FINREL)
+        , testProperty "turn exchanges the inputs of the underlying pairing" do
+            SomeP f@(Pole _) <- genProfunctorElt @(Pole @FINREL) "f"
+            expect "exchange" True =<< eqP (turn f) (toPole (swapPairing (fromPole f)))
+        ]
+    , testGroup
+        "Writer pairing"
+        [ testProfunctor @WriterPairing
+        , testAdjunction_ @WriterPairing
+        , testGroup "AdjMonad" [testFreyd_ @(AdjMonad WriterPairing)]
+        , testGroup "AdjComonad" [testFreyd_ @(AdjComonad WriterPairing)]
+        , testChirality_ @WriterPairing
+        ]
     , -- the tensor-hom (currying) adjunction @(FR Nat2 '**' -) ⊣ (FR Nat2 '~~>' -)@
       testAdjunction_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
     , testMonStrong_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
@@ -185,13 +210,21 @@ instance (TestOb a, TestOb b) => TestingEqShow (Pole @FINREL a b) where
   eqP (Pole f) (Pole g) = eqP f g \\ f
   showP (Pole f) = showP f \\ f
 
-instance TestableProfunctor (Pole @FINREL) where
-  genProfunctorElt nm = do
-    Some @x <- genOb @FINREL
-    Some @y <- genOb @FINREL
-    withOb2 @FINREL @x @y do
-      f <- genNamed @(x ** y ~> Unit) nm
-      pure (SomeP (Pole @x @y f))
+instance (TestOb a, TestOb b) => TestableType ((Pole @FINREL) a b) where
+  gen = withOb2 @FINREL @a @(P.UN OP b) (invmap Pole (\(Pole f) -> f) gen)
+
+instance TestableProfunctor (Pole @FINREL)
+
+type WriterPairing = PairingP (Writer (FR Nat2)) (FR Nat1)
+
+instance (TestOb a, TestOb b) => TestingEqShow (WriterPairing a b) where
+  eqP (Pairing (Writer f)) (Pairing (Writer g)) = eqP f g \\ f
+  showP (Pairing (Writer f)) = showP f \\ f
+
+instance (TestOb a, TestOb b) => TestableType (WriterPairing a b) where
+  gen = withOb2 @FINREL @a @(P.UN OP b) (invmap (Pairing . Writer) (\(Pairing (Writer f)) -> f) gen)
+
+instance TestableProfunctor WriterPairing
 
 type Forget = KleisliForget (Writer (FR Nat2))
 type Free = KleisliFree (Writer (FR Nat2))
@@ -218,6 +251,18 @@ instance (Adjunction (adj :: FINREL +-> n)) => TestableProfunctor (AdjComonad ad
   genProfunctorElt nm = do
     Some @a <- genOb @FINREL
     Some @b <- genOb @FINREL
+    withObCorep @(AdjComonad adj) @a do
+      m <- genNamed @(AdjComonad adj %% a ~> b) nm
+      pure (SomeP (cotabulate @(AdjComonad adj) @a @b m))
+
+instance (Adjunction (adj :: OPPOSITE FINREL +-> n), TestOb a, TestOb b) => TestingEqShow (AdjComonad adj a b) where
+  eqP l r = eqP (coindex l) (coindex r) \\ coindex l
+  showP m = showP (coindex m) \\ coindex m
+
+instance (Adjunction (adj :: OPPOSITE FINREL +-> n)) => TestableProfunctor (AdjComonad adj) where
+  genProfunctorElt nm = do
+    Some @a <- genOb @(OPPOSITE FINREL)
+    Some @b <- genOb @(OPPOSITE FINREL)
     withObCorep @(AdjComonad adj) @a do
       m <- genNamed @(AdjComonad adj %% a ~> b) nm
       pure (SomeP (cotabulate @(AdjComonad adj) @a @b m))

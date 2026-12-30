@@ -32,7 +32,14 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Product (Diag, Fst, Snd, (:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal
+  ( CommutativePromonad
+  , Monoidal (..)
+  , MonoidalProfunctor (..)
+  , StrongMonoidalCorep
+  , StrongMonoidalRep
+  , SymMonoidal (..)
+  )
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), UN, WrappedOb, type (+->))
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
@@ -40,7 +47,7 @@ import Proarrow.Limit.Terminal (HasTerminalObject (..), Semicartesian)
 import Proarrow.Object (Obj, SomeOf (..), obj)
 import Proarrow.Profunctor.Corepresentable (Corep (..), Corepresentable (..))
 import Proarrow.Profunctor.Instance.Product (prod, (:*:) (..))
-import Proarrow.Profunctor.Representable (Representable (..), withObRep)
+import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..), withObRep)
 import Proarrow.Tools.Laws (Law (..), Laws (..), (===))
 
 infixl 5 &&
@@ -280,6 +287,17 @@ instance CommutativePromonad (->)
 instance MonoidalProfunctor (->) where
   one = id
   f ** g = f *** g
+
+instance MonoidalProfunctor (RepCostar (->)) where
+  one = RepCostar one
+  RepCostar f ** RepCostar g = RepCostar (f ** g)
+
+instance MonoidalProfunctor (CorepStar (->)) where
+  one = CorepStar one
+  CorepStar f ** CorepStar g = CorepStar (f ** g)
+
+instance StrongMonoidalRep (->)
+instance StrongMonoidalCorep (->)
 
 -- | Products as monoidal structure.
 instance Monoidal Type where

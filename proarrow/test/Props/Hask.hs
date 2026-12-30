@@ -9,6 +9,7 @@ import Data.List (intercalate)
 import Data.Void (Void)
 import Proarrow.Adjunction (AdjComonad, AdjMonad)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op)
+import Proarrow.Category.Monoidal.Chirality (DoubleOp)
 import Proarrow.Category.Monoidal.Closed (ExpRep)
 import Proarrow.Category.Monoidal.Rev (REV (R), Rev)
 import Proarrow.Functor (Prelude (..))
@@ -51,6 +52,11 @@ test =
     , testInitialObject @Type
     , testBinaryProducts @Type (\r -> r)
     , testCartesian @Type (\r -> r) (\r -> r)
+    , testGroup
+        "DoubleOp"
+        [ testStrongMonoidalRep @(DoubleOp @Type) (\r -> r) (\r -> r) (\r -> r)
+        , testStrongMonoidalCorep @(DoubleOp @Type) (\r -> r) (\r -> r) (\r -> r)
+        ]
     , testStrongMonoidalRep @(Reader (OP Bool)) (\r -> r) (\r -> r) (\r -> r)
     , testStrongMonoidalCorep @(Op (Reader (OP Bool))) (\r -> r) (\r -> r) (\r -> r)
     , testGroup "AdjComonad" [testCommutativePromonad @ReadComonad (\r -> r)]

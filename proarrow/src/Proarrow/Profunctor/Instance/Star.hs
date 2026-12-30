@@ -20,6 +20,7 @@ import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..), Tensor)
 import Proarrow.Category.Monoidal.Action (CoprodAction, ProdAction, SubAction)
 import Proarrow.Category.Monoidal.Applicative (Alternative (..), Applicative (..))
+import Proarrow.Category.Monoidal.Cartesian (Cartesian, unpar0RepCartesian, unparRepCartesian)
 import Proarrow.Category.Monoidal.Distributive (Distributive, Traversable (..), Traversing, baseTraverse, repTraverse)
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd, MonStrong, Strong (..), firstViaSwap, strongId, trace)
@@ -29,7 +30,7 @@ import Proarrow.Core (CategoryOf (..), Hom, Profunctor (..), Promonad (..), lmap
 import Proarrow.Functor (Functor (..), Prelude (..), withObF)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Coproduct ((:+:) (..))
-import Proarrow.Profunctor.Representable (Representable (..), dimapRep)
+import Proarrow.Profunctor.Representable (RepCostar (..), Representable (..), dimapRep)
 
 type Star' :: j .-> k -> j +-> k
 data Star' f a b where
@@ -81,6 +82,10 @@ composeStar (Star f :.: Star g) = Star (Compose . map g . f)
 instance (Applicative f, Monoidal j, Monoidal k) => MonoidalProfunctor (Star (f :: j -> k)) where
   one = Star (pure id)
   Star @a f ** Star @b g = withOb2 @_ @a @b (Star (liftA2 @f @a @b id . (f ** g)))
+
+instance (Cartesian j, Cartesian k, Functor (f :: j -> k)) => MonoidalProfunctor (RepCostar (Star f)) where
+  one = RepCostar (unpar0RepCartesian @(Star f))
+  RepCostar @a f ** RepCostar @b g = withOb2 @j @a @b (RepCostar (unparRepCartesian @(Star f) @a @b f g))
 
 instance (Functor f, HasCoproducts j, HasCoproducts k) => MonoidalProfunctor (Coprod (Star (f :: j -> k))) where
   one = withObF @f @(InitialObject :: j) (Coprod (Star initiate))

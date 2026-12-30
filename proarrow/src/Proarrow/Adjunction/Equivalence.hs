@@ -3,8 +3,7 @@
 -- | Self-adjoint functors, involutions and adjoint equivalences.
 module Proarrow.Adjunction.Equivalence where
 
-import Proarrow.Adjunction.Core (Adjunction)
-import Proarrow.Adjunction.Induced (AdjComonad, AdjMonad, counitRep, unitRep)
+import Proarrow.Adjunction.Core (Adjunction, counitRep, unitRep)
 import Proarrow.Core (CAT, CategoryOf (..), type (+->))
 import Proarrow.Optic (PIso, iso)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
@@ -51,7 +50,7 @@ instance
   => Ambidextrous p
 
 class (Ambidextrous p) => AdjointEquivalence (p :: j +-> k) where
-  unitIso :: (Ob a, Ob a') => PIso a a' (AdjMonad p % a) (AdjMonad p % a')
+  unitIso :: (Ob a, Ob a') => PIso a a' (p % (p %% a)) (p % (p %% a'))
   unitIso @a @a' = iso (unitRep @p @a) (counitRep @(RepCostar p) @a')
-  counitIso :: (Ob a, Ob a') => PIso (AdjComonad p %% a) (AdjComonad p %% a') a a'
+  counitIso :: (Ob a, Ob a') => PIso (p %% (p % a)) (p %% (p % a')) a a'
   counitIso @a @a' = iso (counitRep @p @a) (unitRep @(CorepStar p) @a')

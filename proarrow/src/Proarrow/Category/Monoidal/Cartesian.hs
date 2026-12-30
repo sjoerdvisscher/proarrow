@@ -18,6 +18,7 @@ module Proarrow.Category.Monoidal.Cartesian
   , distLProd
   , distRProd
   , ap
+  , unpar0RepCartesian
   , unparRepCartesian
   , Struct (ProdToTensor, TensorToProd, TermToUnit, UnitToTerm)
   , prodToTensor
@@ -41,7 +42,7 @@ import Proarrow.Category.Instance.Free
   )
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Sub (IsObProd, SUBCAT (..), Sub (..), SubMonoidal)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), StrongMonoidalRep, SymMonoidal, type (**!))
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, type (**!))
 import Proarrow.Category.Monoidal.Closed (Closed, LeftClosed, RightClosed (..), uncurry)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), Traversable (..))
@@ -60,9 +61,8 @@ import Proarrow.Limit.Terminal (HasTerminalObject (..), Semicartesian (..), Stru
 import Proarrow.Limit.Terminal qualified as Terminal
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Supplies)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
-import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
-import Proarrow.Profunctor.Representable (RepCostar (..), Representable (..), withObRep)
+import Proarrow.Profunctor.Representable (Representable (..), withObRep)
 
 type TensorIsProduct :: forall {k}. k -> k -> Constraint
 class (a ** b ~ a && b) => TensorIsProduct a b
@@ -115,16 +115,11 @@ instance RightClosed (PROD Type) where
   curry (Prod f) = Prod (curryProd f)
   apply @(PR a) @(PR b) = Prod (applyProd @a @b)
 
--- | Every functor between cartesian categories is oplax monoidal, @f (a && b) ~> f a && f b@ by the
--- projections and @f Unit ~> Unit@ by terminality. On the 'RepCostar' of its representable profunctor
--- this is 'Proarrow.Category.Monoidal.OplaxMonoidal'.
-instance (Representable p, Cartesian j, Cartesian k) => MonoidalProfunctor (RepCostar (p :: j +-> k)) where
-  one = withObRep @p @Unit (RepCostar (Terminal.termToUnit . terminate))
-  RepCostar @a f ** RepCostar @b g = withOb2 @j @a @b (RepCostar (unparRepCartesian @p @a @b f g))
+-- | The unit comparison of a functor between cartesian categories, by terminality.
+unpar0RepCartesian :: forall {j} {k} (p :: j +-> k). (Representable p, Cartesian j, Cartesian k) => p % Unit ~> Unit
+unpar0RepCartesian = withObRep @p @Unit (Terminal.termToUnit . terminate)
 
-instance (Cartesian k) => StrongMonoidalRep (Id :: CAT k)
-instance StrongMonoidalRep (->)
-
+-- | Split a represented product by mapping both projections, then apply the two arrows.
 unparRepCartesian
   :: forall {j} {k} p (a :: j) b a' b'
    . ( Representable (p :: j +-> k)

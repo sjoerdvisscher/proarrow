@@ -35,11 +35,12 @@ import Proarrow.Category.Enriched.Finitary qualified as Finitary
 import Proarrow.Category.Enriched.Finitary.Sheaf qualified as FinSheaf
 import Proarrow.Category.Enriched.Finitary.Topos qualified as FinTopos
 import Proarrow.Category.Enriched.Thin qualified as Thin
-import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
+import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Sub (Sub (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Cartesian qualified as Cartesian
+import Proarrow.Category.Monoidal.Chirality (Chirality (..), moveOutput, restoreOutput)
 import Proarrow.Category.Monoidal.Closed qualified as Exponential
 import Proarrow.Category.Monoidal.CompactClosed qualified as CC
 import Proarrow.Category.Monoidal.CopyDiscard qualified as CopyDiscard
@@ -58,8 +59,11 @@ import Proarrow.Colimit.Pushout qualified as Pushout
 import Proarrow.Core
   ( CategoryOf (..)
   , Hom
+  , OB
+  , Ob'
   , Profunctor (..)
   , Promonad (..)
+  , UN
   , lmap
   , obj
   , rmap
@@ -76,7 +80,7 @@ import Proarrow.Monoid qualified as Monoid
 import Proarrow.Object (pattern Objs)
 import Proarrow.Optic (ExOptic, Flip, Optic)
 import Proarrow.Optic.Getter (GetterFl, review, view)
-import Proarrow.Profunctor.Corepresentable (Corepresentable, coindex, withObCorep, type (%%))
+import Proarrow.Profunctor.Corepresentable (Corepresentable, coindex, corepMap, withObCorep, type (%%))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Ran (Ran (..))
 import Proarrow.Profunctor.Instance.Rift (Rift (..))
@@ -316,6 +320,93 @@ testMonoidalProfunctor withTestOb2J withTestOb2K =
     "MonoidalProfunctor"
     (CategoryW :& MonoidalW (\ @a @b r -> withTestOb2J @a @b r) :& WNil)
     (CategoryW :& MonoidalW (\ @a @b r -> withTestOb2K @a @b r) :& WNil)
+
+-- | Check currification in both directions. The tensor comparisons below
+-- preserve the order of the ports, even when neither category has a swap.
+testChirality_
+  :: forall {c} {v} (p :: c +-> v) {n}
+   . (Chirality p, n ~ Negation p, TestObIsOb v, TestObIsOb c, TestableTypeP p)
+  => TestTree
+testChirality_ =
+  testGroup
+    "Chirality"
+    [ testProperty "move and restore" do
+        Some @x <- port @v
+        Some @a <- port @v
+        Some @b <- port @c
+        withObCorep @n @a $
+          M.withOb2 @v @x @a $
+            M.withOb2 @c @(UN OP (n %% a)) @b $
+              inverses (move @p @x @a @b) (restore @p @x @a @b)
+    , testProperty "moveOutput and restoreOutput" do
+        Some @x <- port @v
+        Some @a <- port @c
+        Some @b <- port @c
+        withObRep @n @(OP a) $
+          M.withOb2 @c @a @b $
+            M.withOb2 @v @x @(n % OP a) $
+              inverses (moveOutput @p @x @a @b) (restoreOutput @p @x @a @b)
+    , testProperty "naturality" do
+        Some @x <- port @v
+        Some @a <- port @v
+        Some @b <- port @c
+        Some @x' <- port @v
+        Some @a' <- port @v
+        Some @b' <- port @c
+        f <- M.withOb2 @v @x @a (command @(x M.** a) @b)
+        g <- arrow @x' @x "g"
+        h <- arrow @a' @a "h"
+        k <- arrow @b @b' "k"
+        same
+          "move"
+          (move @p @x' @a' @b' (dimap (g M.** h) k f))
+          (dimap g (underOp (corepMap @n h) M.** k) (move @p @x @a @b f))
+    , testProperty "unit" do
+        Some @x <- port @v
+        Some @b <- port @c
+        f <- command @x @b
+        let out = move @p @x @M.Unit @b (lmap (M.rightUnitor @v @x) f)
+            inp = moveOutput @p @x @M.Unit @b (rmap (M.leftUnitorInv @c @b) f)
+        same "move" f (rmap (M.leftUnitorWith @b (underOp (M.par0Corep @n))) out)
+        same "moveOutput" f (lmap (M.rightUnitorInvWith @x (M.par0Rep @n)) inp)
+    , testProperty "move a tensor" do
+        Some @x <- port @v
+        Some @a <- port @v
+        Some @b <- port @v
+        Some @y <- port @c
+        M.withOb2 @v @x @a $ M.withOb2 @v @a @b $ withObCorep @n @a $ withObCorep @n @b $ M.withOb2 @c @(UN OP (n %% b)) @y do
+          f <- M.withOb2 @v @(x M.** a) @b (command @((x M.** a) M.** b) @y)
+          let together = move @p @x @(a M.** b) @y (lmap (M.associatorInv @v @x @a @b) f)
+              apart = move @p @x @a @(UN OP (n %% b) M.** y) (move @p @(x M.** a) @b @y f)
+              split = M.associator @c @(UN OP (n %% a)) @(UN OP (n %% b)) @y . M.first @y (underOp (M.parCorep @n @a @b))
+          same "rightmost first" apart (rmap split together)
+    , testProperty "move an output tensor" do
+        Some @x <- port @v
+        Some @a <- port @c
+        Some @b <- port @c
+        Some @y <- port @c
+        M.withOb2 @c @a @b $ M.withOb2 @c @b @y $ withObRep @n @(OP a) $ withObRep @n @(OP b) $ M.withOb2 @v @x @(n % OP a) do
+          f <- M.withOb2 @c @(a M.** b) @y (command @x @((a M.** b) M.** y))
+          let together = moveOutput @p @x @(a M.** b) @y f
+              apart = moveOutput @p @(x M.** (n % OP a)) @b @y (moveOutput @p @x @a @(b M.** y) (rmap (M.associator @c @a @b @y) f))
+              join = M.second @x (M.parRep @n @(OP a) @(OP b)) . M.associator @v @x @(n % OP a) @(n % OP b)
+          same "leftmost first" apart (lmap join together)
+    ]
+  where
+    underOp :: forall (a :: OPPOSITE c) b. a ~> b -> UN OP b ~> UN OP a
+    underOp (Op f) = f
+    arrow :: forall {k} (x :: k) y. (TestObIsOb k, Ob x, Ob y) => String -> Property (x ~> y)
+    arrow name = testObFromOb @x $ testObFromOb @y $ genNamed name
+    port :: forall k. (Testable k) => Property (SomeOf (Ob' :: OB k))
+    port = do
+      Some @a <- genObSmall @k
+      obFromTestOb @k @a (pure (Some @a))
+    command :: forall x y. (Ob x, Ob y) => Property (p x y)
+    command = testObFromOb @x $ testObFromOb @y $ genNamed "f"
+    same :: forall x y. String -> p x y -> p x y -> Property ()
+    same name f@Objs g = testObFromOb @x $ testObFromOb @y $ testEq name "expected" f "actual" g
+    inverses :: forall x y a b. (Ob x, Ob y, Ob a, Ob b) => (p x y -> p a b) -> (p a b -> p x y) -> Property ()
+    inverses f g = testObFromOb @x $ testObFromOb @y $ testObFromOb @a $ testObFromOb @b $ propIsoP f g
 
 -- | Check both inverse laws for each comparison of 'M.StrongMonoidalRep'.
 testStrongMonoidalRep

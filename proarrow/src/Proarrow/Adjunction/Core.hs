@@ -18,6 +18,14 @@ class (Representable p, Corepresentable p) => Adjunction p
 
 instance (Representable p, Corepresentable p) => Adjunction p
 
+-- | The unit of the adjunction, obtained by transposing the identity on the left adjoint.
+unitRep :: forall p a. (Adjunction p, Ob a) => a ~> p % (p %% a)
+unitRep = index (corepUniv @p @a)
+
+-- | The counit of the adjunction, obtained by transposing the identity on the right adjoint.
+counitRep :: forall p a. (Adjunction p, Ob a) => p %% (p % a) ~> a
+counitRep = coindex (repUniv @p @a)
+
 -- | One direction of the adjunction isomorphism: transpose an arrow out of the left adjoint,
 -- @p '%%' a '~>' b@, to an arrow into the right adjoint, @a '~>' p '%' b@.
 leftAdjunct :: forall p a b. (Adjunction p, Ob a) => (p %% a ~> b) -> a ~> p % b

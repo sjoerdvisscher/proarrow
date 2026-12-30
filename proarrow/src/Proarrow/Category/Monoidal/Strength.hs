@@ -166,6 +166,12 @@ firstViaSwap
   :: forall {k} {p :: k +-> k} c a b. (MonStrong p, Ob c) => p a b -> p (a ** c) (b ** c)
 firstViaSwap p = dimap (swap @k @a @c) (swap @k @c @b) (second' @c p) \\ p
 
+-- | Derive the left action from the right one in a symmetric category.
+-- An instance can use @act \@x = secondViaSwap \@x@.
+secondViaSwap
+  :: forall {k} {p :: k +-> k} x a b. (SymMonoidal k, Strong RightTensor p, Ob x) => p a b -> p (x ** a) (x ** b)
+secondViaSwap f = dimap (swap @k @x @a) (swap @k @b @x) (first' @x f) \\ f
+
 first'
   :: forall {k} {p :: k +-> k} c a b. (Strong RightTensor p, Ob c) => p a b -> p (a ** c) (b ** c)
 first' = act @RightTensor @p @(R c)

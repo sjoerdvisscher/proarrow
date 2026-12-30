@@ -10,10 +10,23 @@
 -- In a sequent calculus, we can read @p x w@ as a command with input
 -- context @x@ and output context @w@. Then 'bindP' binds a value on the
 -- input side and 'bindN' binds a continuation on the output side.
-module Proarrow.Adjunction.Induced where
+module Proarrow.Adjunction.Induced
+  ( AdjMonad (..)
+  , unitRep
+  , bindRep
+  , AdjComonad (..)
+  , counitRep
+  , extendRep
+  , PositiveBind
+  , bindP
+  , NegativeBind
+  , bindN
+  , actHask
+  , actCoHask
+  ) where
 
 import Data.Kind (Type)
-import Proarrow.Adjunction.Core (Adjunction)
+import Proarrow.Adjunction.Core (Adjunction, counitRep, unitRep)
 import Proarrow.Category.Instance.Kleisli (KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Monoidal
   ( CommutativePromonad
@@ -25,12 +38,16 @@ import Proarrow.Category.Monoidal
   , OplaxMonoidalRep
   , StrongMonoidalCorep
   , StrongMonoidalRep
+  , SymMonoidal
   , Tensor
   , par0Corep
   , parCorep
   , unpar0Rep
   , unparRep
   )
+import Proarrow.Category.Monoidal.Chirality (Chirality (..), moveOutput, restoreOutput)
+import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed)
+import Proarrow.Category.Monoidal.Dialogue (Dialogue, Pole)
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength
   ( Costrong (..)
@@ -39,15 +56,18 @@ import Proarrow.Category.Monoidal.Strength
   , first'
   , firstViaSwap
   , second'
+  , secondViaSwap
   )
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), lmap, rmap, type (+->))
+import Proarrow.Object (pattern Objs)
 import Proarrow.Profunctor.Corepresentable (Corep, Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar)
 import Proarrow.Profunctor.Instance.Identity (Id)
+import Proarrow.Profunctor.Instance.Pairing (PairingP)
 import Proarrow.Profunctor.Instance.Star (Star)
 import Proarrow.Profunctor.Representable (Rep, Representable (..), withObRep)
-import Proarrow.Promonad (bind, extend, extract, return)
+import Proarrow.Promonad (bind, extend)
 import Prelude (fst, snd, ($))
 
 -- | @p :.: CorepStar p@ with the intermediate object eliminated by co-Yoneda.
@@ -76,9 +96,6 @@ instance (OplaxMonoidal p, LaxMonoidalCorep p) => MonoidalProfunctor (AdjMonad p
 
 -- The comparisons at the intermediate object cancel under composition.
 instance (StrongMonoidalCorep p) => CommutativePromonad (AdjMonad p)
-
-unitRep :: forall p a. (Adjunction p, Ob a) => a ~> AdjMonad p % a
-unitRep = return @(AdjMonad p) @a
 
 bindRep :: forall p a b. (Adjunction p, Ob b) => a ~> AdjMonad p % b -> AdjMonad p % a ~> AdjMonad p % b
 bindRep = bind @(AdjMonad p) @b
@@ -111,9 +128,6 @@ instance (LaxMonoidal p, OplaxMonoidalRep p) => MonoidalProfunctor (AdjComonad p
 
 -- The comparisons at the intermediate object cancel under composition.
 instance (StrongMonoidalRep p) => CommutativePromonad (AdjComonad p)
-
-counitRep :: forall p a. (Adjunction p, Ob a) => AdjComonad p %% a ~> a
-counitRep = extract @(AdjComonad p) @a
 
 extendRep :: forall p a b. (Adjunction p, Ob a) => (AdjComonad p %% a ~> b) -> AdjComonad p %% a ~> AdjComonad p %% b
 extendRep = extend @(AdjComonad p) @a @b
@@ -277,3 +291,48 @@ instance (Adjunction (p :.: q)) => Strong Tensor (AdjComonad (p :.: q :: Type +-
 instance (Adjunction (p :.: q)) => Strong RightTensor (AdjComonad (p :.: q :: Type +-> n)) where
   act @(R x) = firstViaSwap @x
 instance (Adjunction (p :.: q)) => Freyd (AdjComonad (p :.: q :: Type +-> n))
+
+-- Carry a computation port on the left. Move the port to the input
+-- to the universal arrow, compose, then move it back to the output.
+carryC
+  :: forall {c} {v} (p :: c +-> v) z a b
+   . (Chirality p, Representable p, Ob z) => AdjComonad p a b -> AdjComonad p (z ** a) (z ** b)
+carryC (AdjComonad f@Objs) =
+  withOb2 @c @z @a $
+    withObRep @p @(z ** a) $
+      let unpack = moveOutput @p @(p % (z ** a)) @z @a (repUniv @p @(z ** a))
+      in AdjComonad (restoreOutput @p @(p % (z ** a)) @z @b (lmap (index unpack) f))
+
+-- Carry a value port on the right. Move the port into the output
+-- of the universal arrow, compose, then restore it to the input.
+carryV
+  :: forall {c} {v} (p :: c +-> v) z a b
+   . (Chirality p, Corepresentable p, Ob z) => AdjMonad p a b -> AdjMonad p (a ** z) (b ** z)
+carryV (AdjMonad f@Objs) =
+  withOb2 @v @b @z $
+    withObCorep @p @(b ** z) $
+      let pack = move @p @b @z @(p %% (b ** z)) (corepUniv @p @(b ** z))
+      in AdjMonad (restore @p @a @z @(p %% (b ** z)) (rmap (coindex pack) f))
+
+instance (Dialogue k) => Strong RightTensor (AdjMonad (Pole @k)) where
+  act @(R x) = carryV @Pole @x
+instance (Dialogue k) => Strong Tensor (AdjMonad (Pole @k)) where
+  act @x = secondViaSwap @x
+instance (Dialogue k) => Strong Tensor (AdjComonad (Pole @k)) where
+  act @x = carryC @Pole @x
+instance (Dialogue k) => Strong RightTensor (AdjComonad (Pole @k)) where
+  act @(R x) = firstViaSwap @x
+
+instance (LeftClosed k, Representable p, Ob r) => Strong RightTensor (AdjMonad (PairingP (p :: j +-> k) r)) where
+  act @(R x) = carryV @(PairingP p r) @x
+instance (LeftClosed k, SymMonoidal k, Representable p, Ob r) => Strong Tensor (AdjMonad (PairingP (p :: j +-> k) r)) where
+  act @x = secondViaSwap @x
+instance (RightClosed k, Representable p, Ob r) => Strong Tensor (AdjComonad (PairingP (p :: j +-> k) r)) where
+  act @x = carryC @(PairingP p r) @x
+instance (RightClosed k, SymMonoidal k, Representable p, Ob r) => Strong RightTensor (AdjComonad (PairingP (p :: j +-> k) r)) where
+  act @(R x) = firstViaSwap @x
+
+instance (Dialogue k) => Freyd (AdjMonad (Pole @k))
+instance (Dialogue k) => Freyd (AdjComonad (Pole @k))
+instance (LeftClosed k, SymMonoidal k, Representable p, Ob r) => Freyd (AdjMonad (PairingP (p :: j +-> k) r))
+instance (RightClosed k, SymMonoidal k, Representable p, Ob r) => Freyd (AdjComonad (PairingP (p :: j +-> k) r))

@@ -50,7 +50,7 @@ import Proarrow.Optic (PIso, iso)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepUniv)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Identity qualified as Id
-import Proarrow.Profunctor.Representable (CorepStar, Rep, RepCostar, Representable (..), repUniv)
+import Proarrow.Profunctor.Representable (CorepStar (..), Rep, RepCostar (..), Representable (..), repUniv)
 import Proarrow.Tools.Laws (Inverses (..), Law (..), Laws (..), ProLaw (..), ProLaws (..), inverses, (=:=), (===))
 
 infixl 8 **
@@ -181,6 +181,31 @@ class (LaxMonoidal p, OplaxMonoidalRep p) => StrongMonoidalRep p
 -- unparCorep . parCorep = id
 -- @
 class (OplaxMonoidal p, LaxMonoidalCorep p) => StrongMonoidalCorep p
+
+instance (Monoidal k) => MonoidalProfunctor (RepCostar (Id.Id :: CAT k)) where
+  one = RepCostar one
+  RepCostar f ** RepCostar g = let h = f ** g in RepCostar h \\ h
+
+instance (Monoidal k) => MonoidalProfunctor (CorepStar (Id.Id :: CAT k)) where
+  one = CorepStar one
+  CorepStar f ** CorepStar g = let h = f ** g in CorepStar h \\ h
+
+instance (Monoidal k) => StrongMonoidalRep (Id.Id :: CAT k)
+instance (Monoidal k) => StrongMonoidalCorep (Id.Id :: CAT k)
+
+-- Taking opposites exchanges the two presentations of the comparison maps.
+instance (OplaxMonoidalRep (p :: j +-> k)) => MonoidalProfunctor (CorepStar (Op p)) where
+  one = CorepStar (Op (unpar0Rep @p))
+  CorepStar @a (Op f) ** CorepStar @b (Op g) =
+    withOb2 @j @(UN OP a) @(UN OP b) (CorepStar (Op ((f ** g) . unparRep @p @(UN OP a) @(UN OP b))))
+
+instance (LaxMonoidalCorep (p :: j +-> k)) => MonoidalProfunctor (RepCostar (Op p)) where
+  one = RepCostar (Op (par0Corep @p))
+  RepCostar @a (Op f) ** RepCostar @b (Op g) =
+    withOb2 @k @(UN OP a) @(UN OP b) (RepCostar (Op (parCorep @p @(UN OP a) @(UN OP b) . (f ** g))))
+
+instance (StrongMonoidalRep p) => StrongMonoidalCorep (Op p)
+instance (StrongMonoidalCorep p) => StrongMonoidalRep (Op p)
 
 -- | A monoidal category: a tensor @'**'@ with a 'Unit', associative and unital up to the coherent
 -- isomorphisms below. The tensor's action on arrows is the 'MonoidalProfunctor' method @**@ at

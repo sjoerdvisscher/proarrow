@@ -32,7 +32,7 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Product (Diag, Fst, Snd, (:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), StrongMonoidalCorep, SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), UN, WrappedOb, type (+->))
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
@@ -45,7 +45,7 @@ import Proarrow.Profunctor.Instance.Coproduct (coproduct, (:+:) (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
 import Proarrow.Profunctor.Instance.Terminal (TerminalProfunctor (..))
-import Proarrow.Profunctor.Representable (CorepStar (..), Rep (..), Representable (..))
+import Proarrow.Profunctor.Representable (Rep (..), Representable (..))
 import Proarrow.Tools.Laws (Law (..), Laws (..), (===))
 
 infixl 4 ||
@@ -133,16 +133,12 @@ instance
   (HasCoproducts k, Monoidal k, (Unit :: k) ~ InitialObject, forall (a :: k) (b :: k). TensorIsCoproduct a b)
   => Cocartesian k
 
--- | Every functor between cocartesian categories is lax monoidal, @f a || f b ~> f (a || b)@ by the
--- injections and @InitialObject ~> f InitialObject@ by initiality. On the 'CorepStar' of its
--- corepresentable profunctor this is 'Proarrow.Category.Monoidal.LaxMonoidal'.
-instance (Corepresentable p, Cocartesian j, Cocartesian k) => MonoidalProfunctor (CorepStar (p :: j +-> k)) where
-  one = withObCorep @p @Unit (CorepStar initiate)
-  CorepStar @a f ** CorepStar @b g = withOb2 @k @a @b (CorepStar (parCorepCocartesian @p @a @b f g))
+-- | The unit comparison of a functor between cocartesian categories, by initiality.
+par0CorepCocartesian
+  :: forall {j} {k} (p :: j +-> k). (Corepresentable p, Cocartesian j, Cocartesian k) => Unit ~> p %% Unit
+par0CorepCocartesian = withObCorep @p @Unit initiate
 
-instance (Cocartesian k) => StrongMonoidalCorep (Id :: CAT k)
-instance StrongMonoidalCorep (Op (->))
-
+-- | Combine the two arrows into a corepresented coproduct by mapping both injections.
 parCorepCocartesian
   :: forall {j} {k} p (a :: k) b a' b'
    . ( Corepresentable (p :: j +-> k)

@@ -14,7 +14,6 @@ import Proarrow.Category.Monoidal
   ( CommutativePromonad
   , Monoidal (..)
   , MonoidalProfunctor (..)
-  , StrongMonoidalCorep
   , StrongMonoidalRep
   , SymMonoidal (..)
   , Tensor
@@ -26,12 +25,11 @@ import Proarrow.Category.Monoidal
   , swapInner
   , unitObj
   )
-import Proarrow.Category.Monoidal.Cartesian (Cartesian)
+import Proarrow.Category.Monoidal.Cartesian (Cartesian, unpar0RepCartesian, unparRepCartesian)
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), mapExpL, uncurryL)
 import Proarrow.Category.Monoidal.Distributive (Cotraversable (..))
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
-import Proarrow.Colimit.BinaryCoproduct (Cocartesian)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, src, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
@@ -39,7 +37,7 @@ import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition (compComp, (:.:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..))
 import Proarrow.Profunctor.Instance.Star (Star, pattern Star)
-import Proarrow.Profunctor.Representable (Representable (..))
+import Proarrow.Profunctor.Representable (RepCostar (..), Representable (..))
 import Proarrow.Promonad (Procomonad (..))
 import Proarrow.Promonad.Writer (Writer (..), WriterT (..))
 
@@ -80,8 +78,11 @@ instance (Monoid (r :: k), Monoidal k) => Procomonad (Reader (OP r) :: k +-> k) 
   produplicate (Reader @a f) = Reader id :.: Reader (f . first @a (mappend @r) . associatorInv @k @r @r @a) \\ f
 
 -- Exponentiation preserves products. Pairing reads both components in the same environment.
+instance (Cartesian k, LeftClosed k, Ob r) => MonoidalProfunctor (RepCostar (Reader (OP r) :: k +-> k)) where
+  one = RepCostar (unpar0RepCartesian @(Reader (OP r)))
+  RepCostar @a f ** RepCostar @b g = withOb2 @k @a @b (RepCostar (unparRepCartesian @(Reader (OP r)) @a @b f g))
+
 instance (Cartesian k, LeftClosed k, Ob r) => StrongMonoidalRep (Reader (OP r) :: k +-> k)
-instance (Cartesian k, LeftClosed k, Ob r, Cocartesian (OPPOSITE k)) => StrongMonoidalCorep (Op (Reader (OP r) :: k +-> k))
 
 instance (CocommutativeComonoid (r :: k)) => CommutativePromonad (Reader (OP r) :: k +-> k)
 
