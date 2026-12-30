@@ -141,8 +141,7 @@ unparCorep @p @x @y = coindex @p (corepUniv @p @x ** corepUniv @p @y)
 -- | A __representable__ profunctor whose functor @p '%'@ is /oplax/ monoidal. Stating the oplax
 -- structure of a representable functor means naming that same functor in its other variance, as
 -- 'RepCostar' does. So the postfix here says which presentation @p@ is in, not which structure it
--- carries. Weaker than 'StrongMonoidalRep', which additionally asks @p@ itself to be
--- 'LaxMonoidal'.
+-- carries.
 type OplaxMonoidalRep p = (Representable p, OplaxMonoidal (RepCostar p))
 
 unpar0Rep :: (OplaxMonoidalRep p) => p % Unit ~> Unit
@@ -161,12 +160,27 @@ par0Corep @p = par0Rep @(CorepStar p)
 parCorep :: (LaxMonoidalCorep p, Ob x, Ob y) => (p %% x) ** (p %% y) ~> p %% (x ** y)
 parCorep @p @x @y = parRep @(CorepStar p) @x @y
 
--- | A representable profunctor whose functor is /strong/ monoidal: lax as it stands, and oplax in
--- its other variance.
-type StrongMonoidalRep p = (LaxMonoidal p, OplaxMonoidalRep p)
+-- | The representing functor is strong monoidal. Instances assert that the
+-- two comparisons are mutual inverses (see @testStrongMonoidalRep@).
+--
+-- @
+-- par0Rep . unpar0Rep = id
+-- unpar0Rep . par0Rep = id
+-- parRep . unparRep = id
+-- unparRep . parRep = id
+-- @
+class (LaxMonoidal p, OplaxMonoidalRep p) => StrongMonoidalRep p
 
--- | A corepresentable profunctor whose functor is /strong/ monoidal, dually.
-type StrongMonoidalCorep p = (OplaxMonoidal p, LaxMonoidalCorep p)
+-- | The corepresenting functor is strong monoidal. Instances assert that the
+-- two comparisons are mutual inverses (see @testStrongMonoidalCorep@).
+--
+-- @
+-- par0Corep . unpar0Corep = id
+-- unpar0Corep . par0Corep = id
+-- parCorep . unparCorep = id
+-- unparCorep . parCorep = id
+-- @
+class (OplaxMonoidal p, LaxMonoidalCorep p) => StrongMonoidalCorep p
 
 -- | A monoidal category: a tensor @'**'@ with a 'Unit', associative and unital up to the coherent
 -- isomorphisms below. The tensor's action on arrows is the 'MonoidalProfunctor' method @**@ at

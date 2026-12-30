@@ -16,8 +16,8 @@ module Proarrow.Category.Instance.Kleisli
   , pattern LiftF
   ) where
 
-import Proarrow.Adjunction (Proadjunction)
-import Proarrow.Adjunction qualified as Adj
+import Proarrow.Adjunction.Proadjunction (Proadjunction)
+import Proarrow.Adjunction.Proadjunction qualified as Adj
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Enriched.Thin (DecidableProfunctor (..), mapDecision)
 import Proarrow.Category.Enriched.Thin qualified as T

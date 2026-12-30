@@ -6,16 +6,21 @@ module Props.FinRel where
 import Data.Type.Nat (Nat (..), Nat0, Nat1, Nat2, Nat3, SNatI, snat, snatToNat)
 import Test.Falsify.Generator (Function (..), elem)
 import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (elem, repeat)
 
+import Proarrow.Adjunction (AdjComonad, AdjMonad, Adjunction)
 import Proarrow.Category.Instance.FinRel (Bitstring, FINREL (..), FinRel (..))
+import Proarrow.Category.Instance.Kleisli (KleisliForget, KleisliFree)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
 import Proarrow.Category.Monoidal (Monoidal (..))
 import Proarrow.Category.Monoidal.Dialogue (Pole (..))
 import Proarrow.Core (CAT, (\\), type (+->), type (~>))
+import Proarrow.Core qualified as P
 import Proarrow.Profunctor.Corepresentable (coindex, cotabulate, withObCorep, type (%%))
+import Proarrow.Profunctor.Instance.Composition (type (:.:))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
-import Proarrow.Profunctor.Representable (index, tabulate, withObRep, type (%))
+import Proarrow.Profunctor.Representable (CorepStar, RepCostar, index, tabulate, withObRep, type (%))
 import Proarrow.Promonad.Reader (Reader)
 import Proarrow.Promonad.Writer (Writer)
 
@@ -26,6 +31,7 @@ import Proarrow.Testing
   , TestableProfunctor (..)
   , TestableType (..)
   , TestingEqShow (..)
+  , expect
   , genNamed
   , genOb
   , genSomeDef
@@ -56,6 +62,40 @@ test =
     , testIsoMix_ @FINREL
     , testCompactClosed_ @FINREL
     , testTraced_ @FINREL
+    , testGroup
+        "AdjMonad KleisliForget"
+        [ testPromonad @AdjMonadWriter
+        , testRepresentable_ @AdjMonadWriter
+        , testMonStrong_ @AdjMonadWriter
+        , testFreyd_ @AdjMonadWriter
+        , testProperty "co-Yoneda preserves composition" do
+            Some @a <- genOb @FINREL
+            Some @b <- genOb @FINREL
+            Some @c <- genOb @FINREL
+            withObRep @AdjMonadWriter @b $ withObRep @AdjMonadWriter @c do
+              f <- tabulate @AdjMonadWriter @b @a <$> genNamed "f"
+              g <- tabulate @AdjMonadWriter @c @b <$> genNamed "g"
+              let f' = tabulate @(Forget :.: CorepStar Forget) @b @a (index f)
+                  g' = tabulate @(Forget :.: CorepStar Forget) @c @b (index g)
+              expect "same composition" True =<< eqP (index (g' P.. f')) (index (g P.. f))
+        ]
+    , testGroup
+        "AdjComonad KleisliFree"
+        [ testPromonad @AdjComonadWriter
+        , testCorepresentable_ @AdjComonadWriter
+        , testMonStrong_ @AdjComonadWriter
+        , testFreyd_ @AdjComonadWriter
+        , testProperty "co-Yoneda preserves composition" do
+            Some @a <- genOb @FINREL
+            Some @b <- genOb @FINREL
+            Some @c <- genOb @FINREL
+            withObCorep @AdjComonadWriter @a $ withObCorep @AdjComonadWriter @b do
+              f <- cotabulate @AdjComonadWriter @a @b <$> genNamed "f"
+              g <- cotabulate @AdjComonadWriter @b @c <$> genNamed "g"
+              let f' = cotabulate @(RepCostar Free :.: Free) @a @b (coindex f)
+                  g' = cotabulate @(RepCostar Free :.: Free) @b @c (coindex g)
+              expect "same composition" True =<< eqP (coindex (g' P.. f')) (coindex (g P.. f))
+        ]
     , testGroup "Pole" [testAdjunction_ @(Pole @FINREL)]
     , -- the tensor-hom (currying) adjunction @(FR Nat2 '**' -) ⊣ (FR Nat2 '~~>' -)@
       testAdjunction_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
@@ -152,3 +192,32 @@ instance TestableProfunctor (Pole @FINREL) where
     withOb2 @FINREL @x @y do
       f <- genNamed @(x ** y ~> Unit) nm
       pure (SomeP (Pole @x @y f))
+
+type Forget = KleisliForget (Writer (FR Nat2))
+type Free = KleisliFree (Writer (FR Nat2))
+type AdjMonadWriter = AdjMonad Forget
+type AdjComonadWriter = AdjComonad Free
+
+instance (Adjunction (adj :: n +-> FINREL), TestOb a, TestOb b) => TestingEqShow (AdjMonad adj a b) where
+  eqP l r = eqP (index l) (index r) \\ index l
+  showP m = showP (index m) \\ index m
+
+instance (Adjunction (adj :: n +-> FINREL)) => TestableProfunctor (AdjMonad adj) where
+  genProfunctorElt nm = do
+    Some @a <- genOb @FINREL
+    Some @b <- genOb @FINREL
+    withObRep @(AdjMonad adj) @b do
+      m <- genNamed @(a ~> AdjMonad adj % b) nm
+      pure (SomeP (tabulate @(AdjMonad adj) @b @a m))
+
+instance (Adjunction (adj :: FINREL +-> n), TestOb a, TestOb b) => TestingEqShow (AdjComonad adj a b) where
+  eqP l r = eqP (coindex l) (coindex r) \\ coindex l
+  showP m = showP (coindex m) \\ coindex m
+
+instance (Adjunction (adj :: FINREL +-> n)) => TestableProfunctor (AdjComonad adj) where
+  genProfunctorElt nm = do
+    Some @a <- genOb @FINREL
+    Some @b <- genOb @FINREL
+    withObCorep @(AdjComonad adj) @a do
+      m <- genNamed @(AdjComonad adj %% a ~> b) nm
+      pure (SomeP (cotabulate @(AdjComonad adj) @a @b m))

@@ -14,6 +14,8 @@ import Proarrow.Category.Monoidal
   ( CommutativePromonad
   , Monoidal (..)
   , MonoidalProfunctor (..)
+  , StrongMonoidalCorep
+  , StrongMonoidalRep
   , SymMonoidal (..)
   , Tensor
   , first
@@ -29,6 +31,7 @@ import Proarrow.Category.Monoidal.Closed (LeftClosed (..), mapExpL, uncurryL)
 import Proarrow.Category.Monoidal.Distributive (Cotraversable (..))
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
+import Proarrow.Colimit.BinaryCoproduct (Cocartesian)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, src, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
@@ -75,6 +78,10 @@ instance (Comonoid (r :: k), Monoidal k) => Promonad (Reader (OP r) :: k +-> k) 
 instance (Monoid (r :: k), Monoidal k) => Procomonad (Reader (OP r) :: k +-> k) where
   proextract (Reader f) = f . leftUnitorInvWith (mempty @r)
   produplicate (Reader @a f) = Reader id :.: Reader (f . first @a (mappend @r) . associatorInv @k @r @r @a) \\ f
+
+-- Exponentiation preserves products. Pairing reads both components in the same environment.
+instance (Cartesian k, LeftClosed k, Ob r) => StrongMonoidalRep (Reader (OP r) :: k +-> k)
+instance (Cartesian k, LeftClosed k, Ob r, Cocartesian (OPPOSITE k)) => StrongMonoidalCorep (Op (Reader (OP r) :: k +-> k))
 
 instance (CocommutativeComonoid (r :: k)) => CommutativePromonad (Reader (OP r) :: k +-> k)
 

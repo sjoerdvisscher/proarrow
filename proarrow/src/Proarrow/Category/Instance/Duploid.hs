@@ -9,7 +9,7 @@ module Proarrow.Category.Instance.Duploid where
 
 import Data.Kind (Constraint)
 
-import Proarrow.Adjunction (AdjMonad, Adjunction)
+import Proarrow.Adjunction (AdjMonad (..), Adjunction)
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), StrongMonoidalCorep, SymMonoidal (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -30,8 +30,7 @@ import Proarrow.Core
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..), pairP)
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), corepUniv, withObCorep)
-import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
-import Proarrow.Profunctor.Representable (CorepStar (..), Representable (..), repUniv, withObRep)
+import Proarrow.Profunctor.Representable (Representable (..), repUniv, withObRep)
 
 type DUPLOID :: forall {n} {p}. n +-> p -> Kind
 type data DUPLOID (adj :: n +-> p) = N n | P p
@@ -140,11 +139,8 @@ instance (Adjunction (adj :: n +-> p), StrongMonoidalCorep adj) => MonoidalProfu
       (Duploid fp, Duploid gp) ->
         withPosOb @x2 $
           withPosOb @y2 $
-            withOb2 @_ @(Pos x2) @(Pos y2) $
-              withObCorep @adj @(Pos x2 ** Pos y2) $
-                case lmap (index fp) (repUniv @(AdjMonad adj) @(Pos x2))
-                  ** lmap (index gp) (repUniv @(AdjMonad adj) @(Pos y2)) of
-                  fg :.: CorepStar h -> Duploid (rmap h fg) \\ fg
+            let fg = AdjMonad @(Pos x2) fp ** AdjMonad @(Pos y2) gp
+            in fg // Duploid (unAdjMonad fg)
 
 instance (Adjunction (adj :: n +-> p), StrongMonoidalCorep adj) => Monoidal (DUPLOID adj) where
   type x ** y = P (Pos x ** Pos y)

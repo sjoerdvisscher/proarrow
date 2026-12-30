@@ -317,6 +317,50 @@ testMonoidalProfunctor withTestOb2J withTestOb2K =
     (CategoryW :& MonoidalW (\ @a @b r -> withTestOb2J @a @b r) :& WNil)
     (CategoryW :& MonoidalW (\ @a @b r -> withTestOb2K @a @b r) :& WNil)
 
+-- | Check both inverse laws for each comparison of 'M.StrongMonoidalRep'.
+testStrongMonoidalRep
+  :: forall {j} {k} (p :: j +-> k)
+   . (M.StrongMonoidalRep p, Testable j, Testable k, TestOb (M.Unit :: j), TestOb (M.Unit :: k))
+  => WithTestOb2 j -> WithTestOb2 k -> WithTestObRep j p -> TestTree
+testStrongMonoidalRep source target image =
+  testGroup
+    "StrongMonoidalRep"
+    [ testProperty "unit" $ image @M.Unit $ propIso (M.par0Rep @p) (M.unpar0Rep @p)
+    , testProperty "tensor" do
+        Some @a <- genOb @j
+        Some @b <- genOb @j
+        obFromTestOb @_ @a $
+          obFromTestOb @_ @b $
+            source @a @b $
+              image @(a M.** b) $
+                image @a $
+                  image @b $
+                    target @(p % a) @(p % b) $
+                      propIso (M.parRep @p @a @b) (M.unparRep @p @a @b)
+    ]
+
+-- | Check both inverse laws for each comparison of 'M.StrongMonoidalCorep'.
+testStrongMonoidalCorep
+  :: forall {j} {k} (p :: k +-> j)
+   . (M.StrongMonoidalCorep p, Testable j, Testable k, TestOb (M.Unit :: j), TestOb (M.Unit :: k))
+  => WithTestOb2 j -> WithTestOb2 k -> WithTestObCorep j p -> TestTree
+testStrongMonoidalCorep source target image =
+  testGroup
+    "StrongMonoidalCorep"
+    [ testProperty "unit" $ image @M.Unit $ propIso (M.par0Corep @p) (M.unpar0Corep @p)
+    , testProperty "tensor" do
+        Some @a <- genOb @j
+        Some @b <- genOb @j
+        obFromTestOb @_ @a $
+          obFromTestOb @_ @b $
+            source @a @b $
+              image @(a M.** b) $
+                image @a $
+                  image @b $
+                    target @(p %% a) @(p %% b) $
+                      propIso (M.parCorep @p @a @b) (M.unparCorep @p @a @b)
+    ]
+
 -- | Check interchange and identities alongside 'testPromonad' and 'testMonoidalProfunctor'.
 testCommutativePromonad
   :: forall {k} (p :: k +-> k)

@@ -41,7 +41,7 @@ import Proarrow.Category.Instance.Free
   )
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Sub (IsObProd, SUBCAT (..), Sub (..), SubMonoidal)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, type (**!))
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), StrongMonoidalRep, SymMonoidal, type (**!))
 import Proarrow.Category.Monoidal.Closed (Closed, LeftClosed, RightClosed (..), uncurry)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), Traversable (..))
@@ -60,6 +60,7 @@ import Proarrow.Limit.Terminal (HasTerminalObject (..), Semicartesian (..), Stru
 import Proarrow.Limit.Terminal qualified as Terminal
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Supplies)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
+import Proarrow.Profunctor.Instance.Identity (Id)
 import Proarrow.Profunctor.Instance.Product ((:*:) (..))
 import Proarrow.Profunctor.Representable (RepCostar (..), Representable (..), withObRep)
 
@@ -120,6 +121,9 @@ instance RightClosed (PROD Type) where
 instance (Representable p, Cartesian j, Cartesian k) => MonoidalProfunctor (RepCostar (p :: j +-> k)) where
   one = withObRep @p @Unit (RepCostar (Terminal.termToUnit . terminate))
   RepCostar @a f ** RepCostar @b g = withOb2 @j @a @b (RepCostar (unparRepCartesian @p @a @b f g))
+
+instance (Cartesian k) => StrongMonoidalRep (Id :: CAT k)
+instance StrongMonoidalRep (->)
 
 unparRepCartesian
   :: forall {j} {k} p (a :: j) b a' b'

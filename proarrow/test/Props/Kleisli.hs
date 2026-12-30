@@ -12,22 +12,27 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (id, (.))
 
+import Proarrow.Adjunction (AdjComonad (..), AdjMonad (..), bindN, bindP)
 import Proarrow.Category.Enriched.Thin (Holds, Objects)
 import Proarrow.Category.Enriched.Thin.Composition (Closure)
 import Proarrow.Category.Instance.Bool (BOOL (..), Booleans)
 import Proarrow.Category.Instance.Duploid (DUPLOID (..), Duploid, fromLinear, fromThunkable, toLinear, toThunkable)
-import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliForget, KleisliFree)
+import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Coclosed ()
 import Proarrow.Category.Monoidal.Rev (Rev (..))
 import Proarrow.Category.Monoidal.Strength (first', premon, second')
+import Proarrow.Colimit.BinaryCoproduct (COPROD (..), Coprod (..))
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN, type (+->))
 import Proarrow.Functor (Prelude (..))
 import Proarrow.Limit.BinaryProduct (PROD)
+import Proarrow.Profunctor.Corepresentable (coindex, cotabulate)
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
+import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Instance.Star (Star, unStar)
+import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), index, tabulate)
 import Proarrow.Promonad qualified as P
 import Proarrow.Promonad.Cont (Cont (..))
 import Proarrow.Promonad.Reader (Reader (..))
@@ -79,6 +84,51 @@ test =
         expect "tensor" expected (tensored ((), ()))
         expect "WriterT strengths" expected (runWriterT sequencedT ((), ()))
         expect "WriterT" expected (runWriterT (liftLog left M.** liftLog right) ((), ()))
+    , testProperty "AdjMonad pairs like the composite on coproducts" do
+        let liftSum :: (a -> b) -> AdjMonad (Id :: CAT (COPROD Type)) (COPR a) (COPR b)
+            liftSum f = AdjMonad (Id (Coprod f))
+            composite :: (a -> b) -> (Id :.: CorepStar (Id :: CAT (COPROD Type))) (COPR a) (COPR b)
+            composite f = Id (Coprod f) :.: CorepStar id
+            Coprod direct = index (liftSum not M.** liftSum (+ 1))
+            Coprod original = index (composite not M.** composite (+ 1))
+        mapM_ (\x -> expect "coproduct" (original x) (direct x)) [Left True, Right (3 :: Int)]
+    , testProperty "AdjComonad pairs like the composite on products" do
+        let liftProd :: (a -> b) -> AdjComonad Id a b
+            liftProd f = AdjComonad (Id f)
+            composite :: (a -> b) -> (RepCostar Id :.: Id) a b
+            composite f = RepCostar id :.: Id f
+            direct = coindex (liftProd not M.** liftProd (+ 1))
+            original = coindex (composite not M.** composite (+ 1))
+        expect "product" (original (True, 3 :: Int)) (direct (True, 3))
+    , testProperty "Star and Costar sequence state changes from left to right" do
+        let tick () s = (not s, s)
+            f = tabulate tick :: AdjMonad (Star ((->) Bool)) () Bool
+            g = tabulate tick :: AdjMonad (Costar ((,) Bool)) () Bool
+            expected = (False, (False, True))
+        expect "Star" expected (index (premon f f) ((), ()) False)
+        expect "Costar" expected (index (premon g g) ((), ()) False)
+    , testProperty "Star and Costar preserve the store at every position" do
+        let peek (s, k) = k (not s)
+            f = cotabulate peek :: AdjComonad (Star ((->) Bool)) Bool Bool
+            g = cotabulate peek :: AdjComonad (Costar ((,) Bool)) Bool Bool
+            store = (False, \s -> (s, not s))
+        expect "Star" (True, False) (coindex (premon f f) store)
+        expect "Costar" (True, False) (coindex (premon g g) store)
+    , testProperty "both Kleisli presentations preserve the order of effects" do
+        let step :: String -> Writer [String] Int Int
+            step name = Writer (\x -> ([name], x + 1))
+            f = step "f"
+            g = step "g"
+            pos x = AdjMonad (KleisliForget x)
+            neg x = AdjComonad (KleisliFree x)
+            AdjMonad (KleisliForget (Writer pairP)) = premon (pos f) (pos g)
+            AdjComonad (KleisliFree (Writer pairN)) = premon (neg f) (neg g)
+            KleisliForget (Writer positive) = bindP (KleisliForget f) (KleisliForget (second' @Bool g))
+            KleisliFree (Writer negative) = bindN (KleisliFree (first' @Bool f)) (KleisliFree g)
+        expect "positive pairing" (["f", "g"], (4, 6)) (pairP (3, 5))
+        expect "negative pairing" (["f", "g"], (4, 6)) (pairN (3, 5))
+        expect "captured input" (["f", "g"], (True, 5)) (positive (True, 3))
+        expect "captured output" (["f", "g"], (5, True)) (negative (3, True))
     , testProperty "Reader pairs the same way for a noncocommutative environment" do
         -- In Hask^op splitting the environment is list concatenation.
         let readLog :: String -> Reader (OP (OP [String])) (OP ()) (OP ())

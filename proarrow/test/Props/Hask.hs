@@ -7,13 +7,16 @@ import Data.Falsify.ConcreteFun qualified as ConcreteFun
 import Data.Kind (Type)
 import Data.List (intercalate)
 import Data.Void (Void)
-import Proarrow.Category.Instance.Opposite (OPPOSITE)
+import Proarrow.Adjunction (AdjComonad, AdjMonad)
+import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op)
 import Proarrow.Category.Monoidal.Closed (ExpRep)
 import Proarrow.Category.Monoidal.Rev (REV (R), Rev)
 import Proarrow.Functor (Prelude (..))
+import Proarrow.Profunctor.Corepresentable (coindex, cotabulate)
 import Proarrow.Profunctor.Instance.Costar (Costar)
 import Proarrow.Profunctor.Instance.Star (Star)
-import Proarrow.Profunctor.Representable (Rep)
+import Proarrow.Profunctor.Representable (Rep, index, tabulate)
+import Proarrow.Promonad.Reader (Reader)
 import Test.Falsify.Generator (Function, choose, function, list)
 import Test.Falsify.Range (inclusive)
 import Test.Tasty (TestTree, testGroup)
@@ -48,6 +51,10 @@ test =
     , testInitialObject @Type
     , testBinaryProducts @Type (\r -> r)
     , testCartesian @Type (\r -> r) (\r -> r)
+    , testStrongMonoidalRep @(Reader (OP Bool)) (\r -> r) (\r -> r) (\r -> r)
+    , testStrongMonoidalCorep @(Op (Reader (OP Bool))) (\r -> r) (\r -> r) (\r -> r)
+    , testGroup "AdjComonad" [testCommutativePromonad @ReadComonad (\r -> r)]
+    , testGroup "AdjMonad" [testCommutativePromonad @ReadMonad (\r -> r)]
     , testMonoidal @Type (\r -> r)
     , testSymMonoidal @Type (\r -> r)
     , testCopyDiscard @Type (\r -> r)
@@ -83,6 +90,23 @@ instance Testable Type where
   obFromTestOb r = r
   showOb @a = show (typeRep @a)
   genSome = genSomeDef @'[Bool, (Bool, Bool), Maybe Bool, Void]
+
+type ReadComonad = AdjComonad (Reader (OP Bool))
+type ReadMonad = AdjMonad (Op (Reader (OP Bool)))
+
+instance (TestOb a, TestOb b) => TestingEqShow (ReadComonad a b) where
+  eqP l r = eqP (coindex l) (coindex r)
+  showP x = showP (coindex x)
+instance (TestOb a, TestOb b) => TestableType (ReadComonad a b) where
+  gen = invmap cotabulate coindex gen
+instance TestableProfunctor ReadComonad
+
+instance (TestOb a, TestOb b) => TestingEqShow (ReadMonad a b) where
+  eqP l r = eqP (index l) (index r)
+  showP x = showP (index x)
+instance (TestOb a, TestOb b) => TestableType (ReadMonad a b) where
+  gen = invmap tabulate index gen
+instance TestableProfunctor ReadMonad
 
 instance TestableProfunctor (->)
 

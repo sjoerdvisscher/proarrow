@@ -107,6 +107,11 @@
   and `StarAutonomous` instances. The first continuation to abort determines
   the answer, so interchange fails. Coproducts and the coclosure on
   `COPROD (KLEISLI (Cont r))` remain available. Use `CPS r` for dialogue.
+* **Breaking**. `StrongMonoidalRep` and `StrongMonoidalCorep` are now opt-in
+  classes. The lax and oplax comparisons must be mutual inverses at the unit
+  and tensor. These laws give `CommutativePromonad` for `AdjComonad` and
+  `AdjMonad`, respectively.
+* **Breaking**. `AdjMonad` and `AdjComonad` are now datatypes. 
 * **Breaking**. `premon` and `preone` are methods of `Freyd` in
   `Proarrow.Category.Monoidal.Strength`. The two strengths must commute
   and preserve identity and composition. The defaults sequence `premon`
