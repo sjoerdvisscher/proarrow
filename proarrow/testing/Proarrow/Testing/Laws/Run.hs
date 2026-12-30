@@ -72,6 +72,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (TestOptions, testPropertyWith)
 import Prelude hiding (fst, id, snd, (.))
 
+import Proarrow.Adjunction (AdjComonad (..), AdjMonad (..), NegativeBind, PositiveBind)
 import Proarrow.Adjunction qualified as Adj
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Enriched.Finitary (Finitary (..))
@@ -80,6 +81,7 @@ import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed qualified as Exponential
 import Proarrow.Category.Monoidal.CompactClosed qualified as CC
 import Proarrow.Category.Monoidal.CopyDiscard qualified as CopyDiscard
+import Proarrow.Category.Monoidal.Cut qualified as Cut
 import Proarrow.Category.Monoidal.Dialogue qualified as SA
 import Proarrow.Category.Monoidal.Distributive qualified as Distributive
 import Proarrow.Category.Monoidal.IsoMix qualified as IsoMix
@@ -761,3 +763,65 @@ instance (Promonad.Procomonad p, Testable k, TestObIsOb k) => Promonad.Procomona
   proextract (TestedP d x) = TestedArr (app "proextract" d) (Promonad.proextract x)
   produplicate (TestedP d x) = case Promonad.produplicate x of
     (:.:) @m l r -> (:.:) @(TLeaf m :: TESTED cs k) (TestedP (app "produplicate1" d) l) (TestedP (app "produplicate2" d) r) \\ l
+
+instance
+  (HasWitness M.Monoidal csk, HasWitness (CorepresentedBy csk p) csj, Testable k, TestOb (M.Unit :: k), PositiveBind p)
+  => Strength.Strong M.Tensor (AdjMonad (TestedP p :: TESTED csj j +-> TESTED csk k))
+  where
+  act @z @_ @a (AdjMonad (TestedP df f)) =
+    untestOb2 @z @a $
+      case Strength.act @M.Tensor @(AdjMonad p) @(Untest z) (AdjMonad @(Untest a) f) of
+        AdjMonad g -> AdjMonad (TestedP (app "act" df) g)
+
+instance
+  ( HasWitness M.Monoidal csj
+  , HasWitness M.Monoidal csk
+  , HasWitness (CorepresentedBy csk p) csj
+  , Testable j
+  , Testable k
+  , TestOb (M.Unit :: j)
+  , TestOb (M.Unit :: k)
+  , Cut.PositiveCut p
+  )
+  => Cut.PositiveCut (TestedP p :: TESTED csj j +-> TESTED csk k)
+  where
+  cutWithP @a @x @y @z @w (TestedP df f) (TestedP dg g) =
+    untestOb3 @a @x @z $
+      untestOb2 @y @w $
+        TestedP
+          (apps "cutWithP" [df, dg])
+          (Cut.cutWithP @p @(Untest a) @(Untest x) @(Untest y) @(Untest z) @(Untest w) f g)
+
+instance
+  ( HasWitness M.Monoidal csj
+  , HasWitness (RepresentedBy csj p) csk
+  , Testable j
+  , M.Monoidal j
+  , TestOb (M.Unit :: j)
+  , NegativeBind p
+  )
+  => Strength.Strong RightTensor (AdjComonad (TestedP p :: TESTED csj j +-> TESTED csk k))
+  where
+  act @(R y) @b (AdjComonad (TestedP dg g)) =
+    untestOb2 @y @b $
+      case Strength.act @RightTensor @(AdjComonad p) @(R (Untest y)) (AdjComonad @(Untest b) g) of
+        AdjComonad h -> AdjComonad (TestedP (app "first'" dg) h)
+
+instance
+  ( HasWitness M.Monoidal csj
+  , HasWitness M.Monoidal csk
+  , HasWitness (RepresentedBy csj p) csk
+  , Testable j
+  , Testable k
+  , TestOb (M.Unit :: j)
+  , TestOb (M.Unit :: k)
+  , Cut.NegativeCut p
+  )
+  => Cut.NegativeCut (TestedP p :: TESTED csj j +-> TESTED csk k)
+  where
+  cutWithN @a @x @y @z @w (TestedP df f) (TestedP dg g) =
+    untestOb3 @a @y @w $
+      untestOb2 @x @z $
+        TestedP
+          (apps "cutWithN" [df, dg])
+          (Cut.cutWithN @p @(Untest a) @(Untest x) @(Untest y) @(Untest z) @(Untest w) f g)

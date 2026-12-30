@@ -122,6 +122,9 @@
   negation equivalence. `testChirality_` checks the inverse laws, naturality
   and coherence with the unit and tensor.
   Both `PairingP` and `Pole` support `Chirality` and induced `Freyd` instances.
+* `PositiveCut` and `NegativeCut` connect commands with open inputs and outputs.
+  `testPositiveCut` and `testNegativeCut` check their laws, including agreement
+  with `bindP` and `bindN`.
 * **Breaking**. `premon` and `preone` are methods of `Freyd` in
   `Proarrow.Category.Monoidal.Strength`. The two strengths must commute
   and preserve identity and composition. The defaults sequence `premon`

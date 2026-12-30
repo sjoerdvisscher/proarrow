@@ -44,6 +44,7 @@ import Proarrow.Category.Monoidal.Chirality (Chirality (..), moveOutput, restore
 import Proarrow.Category.Monoidal.Closed qualified as Exponential
 import Proarrow.Category.Monoidal.CompactClosed qualified as CC
 import Proarrow.Category.Monoidal.CopyDiscard qualified as CopyDiscard
+import Proarrow.Category.Monoidal.Cut qualified as Cut
 import Proarrow.Category.Monoidal.Dialogue qualified as SA
 import Proarrow.Category.Monoidal.Distributive qualified as Distributive
 import Proarrow.Category.Monoidal.Hypergraph qualified as Hypergraph
@@ -1834,3 +1835,39 @@ testPlusFixes =
                  (sort [ix (FinSheaf.unitPlus @t x) | x <- Finitary.elements @q @a @b])
              ]
       )
+
+-- | Check both identities, closed composition, agreement with bind, external naturality and associativity of 'Cut.cutWithP'.
+testPositiveCut
+  :: forall {c} {v} (p :: c +-> v)
+   . (Cut.PositiveCut p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+  => WithTestOb2 c -> WithTestOb2 v -> WithTestObCorep v p -> TestTree
+testPositiveCut tensorC tensorV shift =
+  testProLaws @'[CategoryOf, M.Monoidal, CorepresentedBy '[CategoryOf, M.Monoidal] p] @'[CategoryOf, M.Monoidal]
+    @Cut.PositiveCut
+    @p
+    defaultTestOptions
+    genSome
+    "PositiveCut"
+    wc
+    wv
+  where
+    wv = CategoryW :& MonoidalW (\ @a @b r -> tensorV @a @b r) :& WNil
+    wc = CategoryW :& MonoidalW (\ @a @b r -> tensorC @a @b r) :& CorepresentedW wv (\ @a r -> shift @a r) :& WNil
+
+-- | Check both identities, closed composition, agreement with bind, external naturality and associativity of 'Cut.cutWithN'.
+testNegativeCut
+  :: forall {c} {v} (p :: c +-> v)
+   . (Cut.NegativeCut p, TestableProfunctor p, TestOb (M.Unit :: c), TestOb (M.Unit :: v))
+  => WithTestOb2 c -> WithTestOb2 v -> WithTestObRep c p -> TestTree
+testNegativeCut tensorC tensorV shift =
+  testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal, RepresentedBy '[CategoryOf, M.Monoidal] p]
+    @Cut.NegativeCut
+    @p
+    defaultTestOptions
+    genSome
+    "NegativeCut"
+    wc
+    wv
+  where
+    wc = CategoryW :& MonoidalW (\ @a @b r -> tensorC @a @b r) :& WNil
+    wv = CategoryW :& MonoidalW (\ @a @b r -> tensorV @a @b r) :& RepresentedW wc (\ @a r -> shift @a r) :& WNil

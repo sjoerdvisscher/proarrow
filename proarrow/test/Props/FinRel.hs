@@ -1,3 +1,4 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
@@ -15,6 +16,7 @@ import Proarrow.Category.Instance.Kleisli (KleisliForget, KleisliFree)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
 import Proarrow.Category.Monoidal (Monoidal (..))
 import Proarrow.Category.Monoidal.Chirality (turn)
+import Proarrow.Category.Monoidal.Cut (NegativeCut, PositiveCut)
 import Proarrow.Category.Monoidal.Dialogue (Pole (..))
 import Proarrow.Core (CAT, (\\), type (+->), type (~>))
 import Proarrow.Core qualified as P
@@ -29,6 +31,7 @@ import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing
   ( SomeOf (..)
   , SomeProfunctorElt (..)
+  , TestObIsOb
   , Testable (..)
   , TestableProfunctor (..)
   , TestableType (..)
@@ -38,6 +41,7 @@ import Proarrow.Testing
   , genOb
   , genSomeDef
   , invmap
+  , testObFromOb
   , withTestOb2Def
   , pattern GenNonEmpty
   )
@@ -50,6 +54,9 @@ test =
   testGroup
     "FinRel"
     [ testCategory @FINREL
+    , testCuts @(Id :: CAT FINREL) "Identity cuts"
+    , testCuts @(Pole @FINREL) "Pole cuts"
+    , testCuts @WriterPairing "Writer pairing cuts"
     , testDagger @FINREL
     , testTerminalObject @FINREL
     , testInitialObject @FINREL
@@ -266,3 +273,25 @@ instance (Adjunction (adj :: OPPOSITE FINREL +-> n)) => TestableProfunctor (AdjC
     withObCorep @(AdjComonad adj) @a do
       m <- genNamed @(AdjComonad adj %% a ~> b) nm
       pure (SomeP (cotabulate @(AdjComonad adj) @a @b m))
+
+testCuts
+  :: forall {c} (p :: c +-> FINREL)
+   . ( PositiveCut p
+     , NegativeCut p
+     , TestableProfunctor p
+     , TestObIsOb c
+     )
+  => String -> TestTree
+testCuts name =
+  testObFromOb @(Unit :: c) $
+    testGroup
+      name
+      [ testPositiveCut @p
+          (\ @a @b -> withTestOb2Def @a @b)
+          (\ @a @b -> withTestOb2Def @a @b)
+          (\ @a r -> withObCorep @p @a (testObFromOb @(p %% a) r))
+      , testNegativeCut @p
+          (\ @a @b -> withTestOb2Def @a @b)
+          (\ @a @b -> withTestOb2Def @a @b)
+          (\ @b r -> obFromTestOb @_ @b (withObRep @p @b r))
+      ]
