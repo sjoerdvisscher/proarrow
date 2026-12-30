@@ -17,7 +17,7 @@ import Control.Monad.Fix qualified as P
 import Proarrow.Category.Enriched.Thin (DecidableProfunctor (..), Thin, ThinProfunctor (..), mapDecision)
 import Proarrow.Category.Instance.Nat (ApplyAction, Nat' (..), type (.->) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Tensor)
+import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..), Tensor)
 import Proarrow.Category.Monoidal.Action (CoprodAction, ProdAction, SubAction)
 import Proarrow.Category.Monoidal.Applicative (Alternative (..), Applicative (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive, Traversable (..), Traversing, baseTraverse, repTraverse)
@@ -58,6 +58,8 @@ instance (Functor f) => Representable (Star f) where
 instance (Profunctor p) => Promonad (Star ((:+:) p)) where
   id = Star (Prof InjR)
   Star (Prof l) . Star (Prof r) = Star (Prof (\a -> case r a of InjL p -> InjL p; InjR b -> l b))
+
+instance CommutativePromonad (Star (Prelude P.Maybe))
 
 instance (P.Monad m) => Freyd (Star (Prelude m))
 

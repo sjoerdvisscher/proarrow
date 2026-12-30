@@ -8,7 +8,8 @@ import Prelude (($))
 import Proarrow.Category.Instance.Nat (Nat (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( CommutativePromonad
+  , Monoidal (..)
   , MonoidalProfunctor (..)
   , SymMonoidal (..)
   , Tensor
@@ -28,7 +29,7 @@ import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), ex
 import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, tgt, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
-import Proarrow.Monoid (Comonoid (..), Monoid (..))
+import Proarrow.Monoid (CommutativeMonoid, Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition (compComp, (:.:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..))
@@ -88,6 +89,8 @@ instance (Monoid (w :: k), Monoidal k) => Promonad (Writer w :: k +-> k) where
 instance (Comonoid (w :: k), Monoidal k) => Procomonad (Writer w :: k +-> k) where
   proextract (Writer f) = leftUnitorWith (counit @w) . f
   produplicate (Writer @b f) = Writer (associator @k @w @w @b . first @b (comult @w) . f) :.: Writer id \\ f
+
+instance (CommutativeMonoid (w :: k)) => CommutativePromonad (Writer w :: k +-> k)
 
 instance (Monoid (w :: k), SymMonoidal k) => Freyd (Writer w :: k +-> k)
 

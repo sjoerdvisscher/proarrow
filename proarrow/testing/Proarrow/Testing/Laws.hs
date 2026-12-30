@@ -317,6 +317,21 @@ testMonoidalProfunctor withTestOb2J withTestOb2K =
     (CategoryW :& MonoidalW (\ @a @b r -> withTestOb2J @a @b r) :& WNil)
     (CategoryW :& MonoidalW (\ @a @b r -> withTestOb2K @a @b r) :& WNil)
 
+-- | Check interchange and identities alongside 'testPromonad' and 'testMonoidalProfunctor'.
+testCommutativePromonad
+  :: forall {k} (p :: k +-> k)
+   . (M.CommutativePromonad p, TestableProfunctor p, TestOb (M.Unit :: k))
+  => WithTestOb2 k -> TestTree
+testCommutativePromonad tensor =
+  testProLaws @'[CategoryOf, M.Monoidal] @'[CategoryOf, M.Monoidal] @M.CommutativePromonad @p
+    defaultTestOptions
+    genSomeSmall
+    "CommutativePromonad"
+    ws
+    ws
+  where
+    ws = CategoryW :& MonoidalW (\ @a @b r -> tensor @a @b r) :& WNil
+
 -- | The laws of strength of @p@ for the tensor acting on its own category, stated as code
 -- ('Laws.ProLaws' @('Strength.Strong' 'M.Tensor')@). The witness says how 'TestOb' is closed under
 -- the tensor.

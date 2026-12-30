@@ -11,7 +11,8 @@ import Proarrow.Category.Instance.Nat (Nat (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( CommutativePromonad
+  , Monoidal (..)
   , MonoidalProfunctor (..)
   , SymMonoidal (..)
   , Tensor
@@ -30,7 +31,7 @@ import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), lmap, obj, rmap, src, (//), (:~>), type (+->))
 import Proarrow.Functor (Functor (..))
-import Proarrow.Monoid (Comonoid (..), Monoid (..))
+import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition (compComp, (:.:) (..))
 import Proarrow.Profunctor.Instance.Day (Day (..))
@@ -74,6 +75,8 @@ instance (Comonoid (r :: k), Monoidal k) => Promonad (Reader (OP r) :: k +-> k) 
 instance (Monoid (r :: k), Monoidal k) => Procomonad (Reader (OP r) :: k +-> k) where
   proextract (Reader f) = f . leftUnitorInvWith (mempty @r)
   produplicate (Reader @a f) = Reader id :.: Reader (f . first @a (mappend @r) . associatorInv @k @r @r @a) \\ f
+
+instance (CocommutativeComonoid (r :: k)) => CommutativePromonad (Reader (OP r) :: k +-> k)
 
 instance (Comonoid (r :: k), SymMonoidal k) => Freyd (Reader (OP r) :: k +-> k)
 

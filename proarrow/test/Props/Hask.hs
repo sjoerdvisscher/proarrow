@@ -71,6 +71,7 @@ test =
           ((Monoid.mappend . Monoid.comult @[()]) [()] /= [()])
     , testProfunctor @(Rep (ExpRep :: (OPPOSITE Type, Type) +-> Type))
     , testProfunctor @(Star (Prelude Maybe) :: Type +-> Type)
+    , testCommutativePromonad @(Star (Prelude Maybe)) (\r -> r)
     , testPromonad @(Star (Prelude Maybe) :: Type +-> Type)
     , testRepresentable @(Star (Prelude Maybe) :: Type +-> Type) (\r -> r)
     , testMonoidalProfunctor @(Star (Prelude Maybe) :: Type +-> Type) (\r -> r) (\r -> r)

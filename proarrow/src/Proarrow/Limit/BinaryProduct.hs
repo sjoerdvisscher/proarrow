@@ -32,7 +32,7 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Product (Diag, Fst, Snd, (:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), UN, WrappedOb, type (+->))
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
@@ -274,6 +274,8 @@ data FromProd f a where
 
 instance (Functor f) => Functor (FromProd f) where
   map (Prod g) (FromProd f) = FromProd (map g f)
+
+instance CommutativePromonad (->)
 
 instance MonoidalProfunctor (->) where
   one = id

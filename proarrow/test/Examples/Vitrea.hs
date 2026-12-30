@@ -3,7 +3,7 @@
 -- | The examples that ship with the @vitrea@ library (Mario Román and Bartosz Milewski,
 -- /Profunctor optics: a categorical update/), ported to proarrow's optics: lenses and a prism over
 -- records, a type-changing lens, an algebraic lens and a kaleidoscope over (a slice of) the iris
--- data set, monadic lenses as ordinary lenses in a Kleisli category, and a traversal composed with
+-- data set, lenses with effectful updates, and a traversal composed with
 -- a prism and a lens.
 module Examples.Vitrea (test) where
 
@@ -16,8 +16,6 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude hiding (Applicative (..), Functor (..), id, map, (.))
 
-import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), arr)
-import Proarrow.Category.Monoidal.Applicative (Applicative (..))
 import Proarrow.Core (Promonad (..))
 import Proarrow.Functor (Functor (..))
 import Proarrow.Optic (convert)
@@ -27,12 +25,10 @@ import Proarrow.Optic.PowerGrate (PowerGrate', powerGrate, powerGrateOf)
 import Proarrow.Optics
   ( Lens
   , Lens'
-  , MonoidalLens
   , Prism'
   , Traversal
   , foldMapOf
   , lens
-  , monLens
   , over
   , prism
   , review
@@ -43,7 +39,7 @@ import Proarrow.Optics
   , (^?)
   )
 import Proarrow.Profunctor.Instance.Costar (unCostar, pattern Costar)
-import Proarrow.Profunctor.Instance.Star (Star, unStar, pattern Star)
+import Proarrow.Profunctor.Instance.Star (Star)
 import Proarrow.Profunctor.Representable (RepCostar (..))
 import Props.Optic.Hask (assertEq)
 
@@ -193,58 +189,23 @@ iris =
   , Flower (Measurements 7.7 3.8 6.7 2.2) Virginica
   ]
 
--- * Example 3: monadic lenses are lenses in a Kleisli category
+-- * Example 3: pure views with effectful updates
 
--- | A counter monad standing in for the clock: 'tick' returns the current time and advances it.
+--
+-- The setter sequences the focus update before the record update. Neither
+-- clock ticks nor log entries commute, so keep them out of the tensor.
 newtype Clock a = Clock {runClock :: Int -> (a, Int)}
 
-instance Functor Clock where
-  map f (Clock g) = Clock (\t -> let (a, t') = g t in (f a, t'))
-instance Applicative Clock where
-  pure a () = Clock (a (),)
-  liftA2 h (Clock f, Clock g) = Clock (\t -> let (a, t') = f t; (b, t'') = g t' in (h (a, b), t''))
-instance Promonad (Star Clock) where
-  id = Star \a -> Clock (a,)
-  Star f . Star g = Star \a -> Clock (\t -> let (b, t') = runClock (g a) t in let (c, t'') = runClock (f b) t' in (c, t''))
-
-tick :: Clock Int
-tick = Clock (\t -> (t, t + 1))
-
--- | Run a Kleisli arrow of @m@ on a plain value.
-runK :: forall m a b. Kleisli (KL a :: KLEISLI (Star m)) (KL b) -> a -> m b
-runK k = unStar (unKleisli k)
-
--- | A monadic lens over 'Clock': viewing is pure, updating also stamps the time.
---
--- This is a 'MonoidalLens', not a 'Lens'. The Kleisli category of a monad has coproducts but not
--- products (@'fst' . (f '&&&' g)@ would run both effects where the law allows only @f@\'s), so
--- the monadic lenses of the paper live over the Kleisli /tensor/, with a comonoidal residual.
--- Here the residual is the whole record.
-stamp :: forall a b. MonoidalLens (KL (Timestamped a) :: KLEISLI (Star Clock)) (KL (Timestamped b)) (KL a) (KL b)
-stamp =
-  monLens @(KL (Timestamped a))
-    (arr (\x -> (x, contents' x)))
-    (Kleisli (Star (\(x, b) -> map (\t -> x{contents' = b, modified' = t}) tick)))
-
--- | A writer-like monad, for a lens that logs its updates.
-newtype Log a = Log {runLog :: ([String], a)}
-
-instance Functor Log where
-  map f (Log (w, a)) = Log (w, f a)
-instance Applicative Log where
-  pure a () = Log ([], a ())
-  liftA2 f (Log (w, a), Log (w', b)) = Log (w ++ w', f (a, b))
-instance Promonad (Star Log) where
-  id = Star (Log . ([],))
-  Star f . Star g = Star \a -> let Log (w, b) = g a in let Log (w', c) = f b in Log (w ++ w', c)
+stamp :: Lens (Timestamped a) (Clock (Timestamped b)) a (Clock b)
+stamp = lens contents' \(x, update) -> Clock \t ->
+  let (b, now) = runClock update t
+  in (x{contents' = b, modified' = now}, now + 1)
 
 newtype Box a = Box {openBox :: a} deriving (Show, Eq)
 
-box :: forall a b. (Show b) => MonoidalLens (KL (Box a) :: KLEISLI (Star Log)) (KL (Box b)) (KL a) (KL b)
-box =
-  monLens @(KL (Box a))
-    (arr (\x -> (x, openBox x)))
-    (Kleisli (Star (\(_, b) -> Log (["[box]: contents changed to " ++ show b ++ "."], Box b))))
+box :: (Show b) => Lens (Box a) ([String], Box b) a ([String], b)
+box = lens openBox \(_, (logEntries, b)) ->
+  (logEntries ++ ["[box]: contents changed to " ++ show b ++ "."], Box b)
 
 -- * Example 4: traversals
 
@@ -297,14 +258,16 @@ test =
     , testProperty "algebraic lens is a lens: view" $ assertEq (view measure setosa1) (Measurements 5.1 3.5 1.4 0.2)
     , testProperty "algebraic lens is a lens: over" $
         assertEq (species (over measure id setosa1)) Setosa
-    , testProperty "monadic lens: view is pure" $
-        assertEq (runClock (runK (view stamp) (Timestamped 0 0 "What is the answer?")) 7) ("What is the answer?", 7)
-    , testProperty "monadic lens: update stamps the time" $
+    , testProperty "the timestamped view is pure" $
+        assertEq (view stamp (Timestamped 0 0 "What is the answer?")) "What is the answer?"
+    , testProperty "the timestamp follows the focus update" $
         assertEq
-          (runClock (runK (over stamp (arr (const "42"))) (Timestamped 0 0 "What is the answer?")) 7)
-          (Timestamped 0 7 "42", 8)
-    , testProperty "monadic lens: update logs" $
-        assertEq (runLog (runK (over box (arr (+ 1))) (Box (41 :: Int)))) (["[box]: contents changed to 42."], Box 42)
+          (runClock (over stamp (const (Clock (\t -> ("42", t + 1)))) (Timestamped 0 0 "What is the answer?")) 7)
+          (Timestamped 0 8 "42", 9)
+    , testProperty "the box logs after the focus update" $
+        assertEq
+          (over box (\x -> (["increment"], x + 1)) (Box (41 :: Int)))
+          (["increment", "[box]: contents changed to 42."], Box 42)
     , testProperty "traversal over a list" $ assertEq (over each length ["a", "bb", "ccc"]) [1, 2, 3 :: Int]
     , testProperty "traversal composed with prism and lens" $
         assertEq

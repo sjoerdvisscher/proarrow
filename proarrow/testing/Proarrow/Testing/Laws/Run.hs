@@ -426,6 +426,10 @@ instance
   where
   one = prim "one" M.one
   TestedP df f ** TestedP dg g = TestedP (infixlDoc 8 " ** " df dg) (f M.** g)
+instance
+  (HasWitness M.Monoidal cs, Testable k, M.CommutativePromonad p, TestOb (M.Unit :: k))
+  => M.CommutativePromonad (TestedP p :: CAT (TESTED cs k))
+
 instance (HasWitness M.Monoidal cs, Testable k, M.Monoidal k, TestOb (M.Unit :: k)) => M.Monoidal (TESTED cs k) where
   type Unit = M.UnitF
   type a ** b = a M.**! b

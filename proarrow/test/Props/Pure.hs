@@ -71,6 +71,7 @@ test =
         , testPromonad @(WithPure Optional)
         , testMonoidalProfunctor @(WithPure Optional) (\r -> r) (\r -> r)
         , testMonStrong @(WithPure Optional) (\r -> r)
+        , testCommutativePromonad @(WithPure Optional) (\r -> r)
         , testFreyd @(WithPure Optional) (\r -> r)
         , testCategory @Routed
         , testMonoidal @Routed (\r -> r)

@@ -56,12 +56,51 @@ import Proarrow.Tools.Laws (Inverses (..), Law (..), Laws (..), ProLaw (..), Pro
 infixl 8 **
 infixl 7 ==
 
--- This is equal to a lax monoidal functor for representable profunctors
--- and to an oplax monoidal functor for corepresentable profunctors.
+-- | Unital, associative pairing natural in all maps of both endpoint
+-- categories. For representable profunctors this gives a lax monoidal
+-- functor, and for corepresentable profunctors an oplax monoidal functor.
+-- For a promonad, naturality concerns base maps. Lifting the tensor to
+-- the Kleisli category additionally requires interchange with composition.
 type MonoidalProfunctor :: forall {j} {k}. j +-> k -> Constraint
 class (Monoidal j, Monoidal k, Profunctor p) => MonoidalProfunctor (p :: j +-> k) where
   one :: p Unit Unit
   (**) :: p x1 x2 -> p y1 y2 -> p (x1 ** y1) (x2 ** y2)
+
+-- | The tensor preserves promonad identities and composition. In particular
+-- independent effects can run in either order. These are the additional
+-- laws needed for the Kleisli tensor, beyond naturality in base maps.
+--
+-- @
+-- one = id
+-- id ** id = id
+-- (g . f) ** (k . h) = (g ** k) . (f ** h)
+-- @
+type CommutativePromonad :: forall {k}. CAT k -> Constraint
+class (Promonad p, MonoidalProfunctor p) => CommutativePromonad p
+
+instance (Monoidal k) => CommutativePromonad (Id.Id :: CAT k)
+instance (CommutativePromonad p) => CommutativePromonad (Op p)
+
+-- Split interchange into functoriality in each slot and the two
+-- factorisations of a pair. This needs at most three generated arrows.
+instance ProLaws CommutativePromonad where
+  proLaws =
+    [ ProLaw "unit identity" \ @p _ _ _ -> one @p =:= id @p @Unit
+    , ProLaw "tensor identity" \ @p @a @b _ _ _ ->
+        withOb2 @_ @a @b (id @p @a ** id @p @b =:= id)
+    , ProLaw3 "first preserves composition" \ @p @_ @b @c @_ @x f g _ mor _ -> do
+        h <- mor @b @c "h"
+        let q = lmap h g
+        (q . f) ** id @p @x =:= (q ** id @p @x) . (f ** id @p @x)
+    , ProLaw3 "second preserves composition" \ @p @_ @b @c @_ @x f g _ mor _ -> do
+        h <- mor @b @c "h"
+        let q = lmap h g
+        id @p @x ** (q . f) =:= (id @p @x ** q) . (id @p @x ** f)
+    , ProLaw3 "left then right" \ @p @_ @b @c f g _ _ _ ->
+        f ** g =:= (id @p @b ** g) . (f ** id @p @c)
+    , ProLaw3 "right then left" \ @p @a @_ @_ @d f g _ _ _ ->
+        f ** g =:= (f ** id @p @d) . (id @p @a ** g)
+    ]
 
 instance MonoidalProfunctor U.Unit where
   one = U.Unit

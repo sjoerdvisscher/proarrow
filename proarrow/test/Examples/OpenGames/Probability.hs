@@ -20,6 +20,9 @@ import Control.Monad (ap)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as M
+import Proarrow.Category.Monoidal (CommutativePromonad)
+import Proarrow.Functor qualified as F
+import Proarrow.Profunctor.Instance.Star (Star)
 import Prelude
 
 -- Deterministic structural arrows need no probability multiplication or
@@ -93,6 +96,10 @@ instance Monad Distribution where
       branch (x, p) = case f x of
         Certain y -> [(y, p)]
         Distribution ys -> [(y, p * q) | (y, q) <- ys]
+
+-- Independent draws multiply rational weights. Their enumeration order
+-- disappears when comparing the total mass of each outcome.
+instance CommutativePromonad (Star (F.Prelude Distribution))
 
 instance (Ord a) => Eq (Distribution a) where
   xs == ys = probabilities xs == probabilities ys

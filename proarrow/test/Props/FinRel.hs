@@ -30,6 +30,7 @@ import Proarrow.Testing
   , genOb
   , genSomeDef
   , invmap
+  , withTestOb2Def
   , pattern GenNonEmpty
   )
 import Proarrow.Testing.Laws
@@ -59,7 +60,12 @@ test =
     , -- the tensor-hom (currying) adjunction @(FR Nat2 '**' -) ⊣ (FR Nat2 '~~>' -)@
       testAdjunction_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
     , testMonStrong_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
-    , testFreyd_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
+    , testGroup "Writer" [testCommutativePromonad @(Writer (FR Nat2) :: FINREL +-> FINREL) (\ @a @b -> withTestOb2Def @a @b)]
+    , testGroup
+        "Reader"
+        [ testCommutativePromonad @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL) (\ @a @b -> withTestOb2Def @a @b)
+        , testFreyd_ @(Reader (OP (FR Nat2)) :: FINREL +-> FINREL)
+        ]
     , testGroup "Id" [testFreyd_ @(Id :: CAT FINREL)]
     , testMonCostrong_ @FinRel
     , testGroup "Id -| Id" [testProadjunction @(Id :: CAT FINREL) @Id]

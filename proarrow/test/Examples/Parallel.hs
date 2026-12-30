@@ -24,7 +24,7 @@ import Prelude qualified as P
 
 import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
 import Proarrow.Category.Instance.OpenHypergraph qualified as HG
-import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor, type (**))
+import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal, MonoidalProfunctor, type (**))
 import Proarrow.Category.Monoidal.Hypergraph (Sized (..))
 import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CategoryOf (..), Profunctor, Promonad (..))
@@ -203,6 +203,10 @@ runJob (Job (Star f)) = Async.runConcurrently P.. unPrelude P.. f
 instance Promonad Job where
   id = fromIO pure
   g . f = fromIO (runJob f >=> runJob g)
+
+-- Only the isolated jobs above inhabit this private model. Equality
+-- observes the build result, ignoring scheduling and diagnostic events.
+instance CommutativePromonad Job
 
 instance Sized (KLEISLI Job) where
   sizeOf = 2

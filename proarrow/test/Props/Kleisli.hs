@@ -95,6 +95,7 @@ test =
         , testInitialObject @(KLEISLI (Star (Prelude Maybe)))
         , testMonoidal @(KLEISLI (Star (Prelude Maybe))) (\r -> r)
         , testSymMonoidal @(KLEISLI (Star (Prelude Maybe))) (\r -> r)
+        , testCommutativeMonoid @(KL () :: KLEISLI (Star (Prelude Maybe))) (\r -> r)
         , testCopyDiscard @(KLEISLI (Star (Prelude Maybe))) (\r -> r)
         , kleisliCoproducts @(Star (Prelude Maybe))
         , testProperty "KleisliForget turns a partial function into a Kleisli arrow" do
@@ -106,25 +107,23 @@ test =
         ]
     , testGroup
         "Continuation promonad"
-        [ testCategory @(KLEISLI (Cont Void))
-        , -- No terminal object, products or 'testCartesian' here: those lift to the co-Kleisli
-          -- category of a 'Comonad', and @'Cont' r@ is a monad, not a comonad. They did hold at
-          -- @'Cont' 'Void'@, but only because every hom-set in this group is a singleton (see the
-          -- note below), not for any reason that generalises.
-          testInitialObject @(KLEISLI (Cont Void))
+        [ testProperty "the first abort wins, so interchange fails" do
+            let abort :: Bool -> Cont Bool () ()
+                abort answer = Cont \_ _ -> answer
+                run :: Cont Bool ((), ()) ((), ()) -> Bool
+                run (Cont h) = h (const False) ((), ())
+                skip = id :: Cont Bool () ()
+            expect "left first" False (run (abort False M.** abort True))
+            expect "right first" True (run ((abort False M.** skip) . (skip M.** abort True)))
+        , testCategory @(KLEISLI (Cont Void))
+        , testInitialObject @(KLEISLI (Cont Void))
         , kleisliCoproducts @(Cont Void)
-        , testClosed @(KLEISLI (Cont Void)) (\r -> r) (\r -> r)
         , testGroup
             "Bool continuation laws"
             [ kleisliCoproducts @(Cont Bool)
             , testRepresentable @(Cont Bool) (\r -> r)
             , testClosed @(PROD (OPPOSITE (KLEISLI (Cont Bool)))) (\r -> r) (\r -> r)
             ]
-        , -- The Void tests are close to vacuous: @Cont Void a b@ is @(b -> Void) -> (a -> Void)@,
-          -- and every object in the palette is inhabited, so every hom-set here is a singleton and
-          -- every law holds trivially. The Bool group above checks representation and the
-          -- coproduct-based coclosed structure with a non-empty answer type.
-          testMonoidal @(KLEISLI (Cont Void)) (\r -> r)
         ]
     , testGroup
         "Pair comonad"
@@ -139,6 +138,7 @@ test =
                 f = fromLinear (\(Prelude (Pair (_, b))) -> b)
                 Kleisli (Costar g) = toThunkable f
             expect "second" True (g (Prelude (Pair (False, True))))
+        , testCommutativePromonad @(Costar (Prelude Pair)) (\r -> r)
         , testCartesian @(KLEISLI (Costar (Prelude Pair))) (\r -> r) (\r -> r)
         , testMonoidal @(KLEISLI (Costar (Prelude Pair))) (\r -> r)
         ]
@@ -171,6 +171,8 @@ instance (TestableType a) => TestableType (Pair a) where
 instance (TestingEqShow a) => TestingEqShow (Pair a) where
   eqP (Pair (l1, l2)) (Pair (r1, r2)) = liftA2 (&&) (eqP l1 r1) (eqP l2 r2)
   showP (Pair (x, y)) = "Pair " ++ showP x ++ " " ++ showP y
+
+instance M.CommutativePromonad (Costar (Prelude Pair))
 
 instance Promonad (Costar (Prelude Pair)) where
   id = Costar \(Prelude (Pair (x, _))) -> x
