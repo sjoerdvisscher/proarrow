@@ -7,7 +7,7 @@ module Proarrow.Tools.Sequent.Internal.Do where
 import Data.Kind (Constraint, Type)
 
 import GHC.TypeNats (Nat)
-import Proarrow.Category.Monoidal (Monoidal (..), Tensor, first, second)
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, Tensor, first, second)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..))
@@ -257,14 +257,38 @@ instance {-# OVERLAPPING #-} (Bind (Expr @p sc d g (I :: Form p P)) () cont r) =
 instance {-# OVERLAPPING #-} (Bind (Expr sc d g (I :: DialogueForm k N)) () cont r) => Bind (Expr sc d g (I :: DialogueForm k N)) Ignore cont r where
   m >>= k = m >>= \() -> k Ignore
 
+-- An open command has no focus to bind. Pair it with the next command,
+-- keeping both their inputs and their outputs at the same depth.
+instance
+  (PairTerms p P N, Merge g h, Unmerge d e, cont ~ Sequent p sc depth h e, r ~ Sequent p sc depth (Union g h) (Union d e))
+  => Bind (Sequent p sc depth (g :: Context p) (d :: CoContext p)) Ignore cont r
+  where
+  {-# INLINE (>>=) #-}
+  m >>= k = m ** k Ignore
+
 infixl 1 >>
 
 -- | Sequence a statement without naming its result. An unused value is
 -- discarded by its counit and an unused stack receives the monoid unit.
 -- Structural units need neither. A dialogue command uses the IsoMix map.
+-- Two open commands combine with '(**)', merging their named ports.
+-- The model determines the effect order, just as for an explicit tensor.
 {-# INLINE (>>) #-}
 (>>) :: (Bind m Ignore cont r) => m -> cont -> r
 m >> rest = m >>= \(_ :: Ignore) -> rest
+
+-- | Repeat an open command over a Haskell collection. Each iteration
+-- uses the same ports. They must support both sharing and omission.
+for_
+  :: ( P.Foldable t
+     , MonoidalProfunctor p
+     , PairTerms p P N
+     , Thin g '[]
+     , Thin delta '[]
+     , Wiring p g delta g delta
+     )
+  => t a -> (a -> Sequent p sc d g delta) -> Sequent p sc d g delta
+for_ xs body = P.foldr (\x rest -> body x >> rest) skip xs
 
 -- A bare action in a bind is applied to the empty input.
 instance

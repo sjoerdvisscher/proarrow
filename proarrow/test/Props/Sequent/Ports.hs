@@ -29,7 +29,7 @@ import Proarrow.Testing (expect)
 import Proarrow.Tools.Kleisli qualified as KP
 import Proarrow.Tools.Sequent (Expr, Form, N, P, SYN (..), mu, receive, (<|), (|>), type F, type G)
 import Proarrow.Tools.Sequent qualified as Sqt
-import Proarrow.Tools.Sequent.Examples (Bit, BitState, checkout, foldOrdered, foldShared, through)
+import Proarrow.Tools.Sequent.Examples (Bit, BitState, checkout, fold, through)
 import Proarrow.Tools.Sequent.Internal.Context (CoContext, Context, Env, Local)
 import Proarrow.Tools.Sequent.Internal.Model (unrotate)
 import Proarrow.Tools.Sequent.Internal.Pattern (muTilde)
@@ -156,14 +156,11 @@ test :: TestTree
 test =
   testGroup
     "Open ports"
-    [ testProperty "ordered fold preserves the order of a noncommutative monoid" do
-        expect "empty" "" (foldOrdered [])
-        expect "order" "abc" (foldOrdered ["a", "b", "c"])
-        expect "reverse" "cba" (foldOrdered ["c", "b", "a"])
-    , testProperty "one destination receives the whole list" do
-        expect "empty" (Cents 0) (foldShared [])
-        expect "singleton" (Cents 250) (foldShared [Cents 250])
-        expect "shared till" (Cents 875) (foldShared [Cents 250, Cents 375, Cents 250])
+    [ testProperty "one destination receives the whole list" do
+        let shared xs = fold (map const xs) ()
+        expect "empty" (Cents 0) (shared [])
+        expect "singleton" (Cents 250) (shared [Cents 250])
+        expect "shared till" (Cents 875) (shared [Cents 250, Cents 375, Cents 250])
     , testProperty "rec combines the feedback and the external payment at one covariable" do
         let addFee :: Cents -> (Cents, Cents)
             addFee total = (total, Cents 25)
@@ -303,6 +300,17 @@ test =
         expect "empty output" [True] (runPlain (Sqt.input finish Sqt.>>= const empty) ())
         expect "discard input" False (runPlain (Sqt.output start Sqt.>>= const keep) True)
         expect "introduce output" ([True], False) (runPlain (Sqt.input finish Sqt.>>= const keep) True)
+    , testProperty "bare commands preserve Writer log order" $ do
+        let record :: String -> Scalar W sc d
+            record name = Sequent (Writer (\() -> ([name], ())))
+            program :: Scalar W () 0
+            program = Sqt.do
+              record "first"
+              record "second"
+            Writer run = unSequent program
+            Writer repeated = unSequent (Sqt.for_ ["first", "second"] record :: Scalar W () 0)
+        expect "effect order" (["first", "second"], ()) (run ())
+        expect "iteration order" (run ()) (repeated ())
     , testProperty "discarding the value still runs the producer" $ do
         let Writer run = KP.proc @I @Bit \() -> Sqt.do
               _ <- tickN ["start"]

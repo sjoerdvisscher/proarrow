@@ -15,6 +15,11 @@
   When an unused port requires a missing instance, look for `UnusedPort`
   in GHC's error context to find its id, formula and a hint.
   Tuple patterns, constants, bare statements and feedback work with qualified `do`.
+  `asStack` and `asConsumer` convert between a consumer of `a` and a stack
+  for `Up a` while preserving the open outputs.
+  Open commands in a block combine with `(**)`. Use `skip` for the empty
+  command and `for_` to repeat a command over a Haskell collection using
+  the same ports each time.
   [Sequent examples](src/Proarrow/Tools/Sequent/Examples.hs) show how to
   keep ports open across a cut and send several values to one covariable.
   The [duoidal model](test/Examples/Sequent/DuoidalCuts.hs) combines parallel

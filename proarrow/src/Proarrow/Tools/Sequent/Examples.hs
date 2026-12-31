@@ -43,13 +43,13 @@ module Proarrow.Tools.Sequent.Examples
     -- * Open ports
   , through
   , checkout
-  , foldShared
-  , foldOrdered
+  , fold
   ) where
 
 import Data.Kind (Type)
+import Prelude qualified as P
 import Proarrow.Adjunction (PositiveBind)
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
+import Proarrow.Category.Monoidal (Monoidal (..), State, SymMonoidal)
 import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Closed qualified as Closed
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
@@ -65,7 +65,6 @@ import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
 import Proarrow.Monoid (CommutativeMonoid)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Representable (Rep (..))
-import Prelude qualified as P
 
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Tools.Sequent
@@ -343,21 +342,11 @@ checkout a b =
     (\((first, second), till) -> ((first, till), (second, till)))
     (a, b)
 
--- | Allocate one covariable for the entire recursion.
-foldShared :: forall m. (CommutativeMonoid m) => [m] -> m
-foldShared xs = Sqt.runClosed @(->) @(Up (F m)) (mu (go xs)) ()
-  where
-    go
-      :: [m]
-      -> Sqt.Coexpr @(->) sc d (Local 0 (Up (F m))) (Up (F m))
-      -> Sequent (->) sc d ('[] :: Context (->)) (Local 0 (Up (F m)))
-    go [] k = Sqt.empty @(Up (F m)) k <| Sqt.operation P.id
-    go (y : ys) k = (k <| Sqt.give (P.const y)) Sqt.** go ys k
-
--- | Explicit multiplication uses k once and fixes the order of the inputs.
-foldOrdered :: forall m. (P.Monoid m) => [m] -> m
-foldOrdered xs = Sqt.runCoexpr @(->) @I @(G m) (go xs) ()
-  where
-    go :: [m] -> Sqt.Coexpr @(->) sc d (Local 0 (G m)) (G m) -> Sqt.Coexpr @(->) sc d (Local 0 (G m)) (I :: Form (->) N)
-    go [] k = Sqt.empty k
-    go (y : ys) k = go ys (Sqt.liftCoexpr @(G m) (y,) (Sqt.append k))
+-- | Send every state to the same covariable. An empty list sends nothing.
+fold :: forall {k} (m :: k). (CommutativeMonoid m) => [State m] -> State m
+fold xs =
+  runClosed @Id
+    ( mu \k ->
+        for_ xs \x ->
+          k <| give x
+    )

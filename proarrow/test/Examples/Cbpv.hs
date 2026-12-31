@@ -38,6 +38,8 @@ import Proarrow.Tools.Sequent
   , N
   , SYN (I, (:**))
   , Up
+  , asConsumer
+  , asStack
   , force
   , give
   , liftExpr
@@ -53,7 +55,6 @@ import Proarrow.Tools.Sequent
   )
 import Proarrow.Tools.Sequent qualified as Sqt
 import Proarrow.Tools.Sequent.Examples (Bit, BitState, Choose, alternatives, bindT, both, delayed, flipBit, twice)
-import Props.Sequent.Dual (stackForce, stackThunk)
 
 -- | The category: functions, with the actions @m ()@ as the answer object.
 type K m = CPS (m () :: Type)
@@ -283,7 +284,7 @@ byValue = runExpr @BitState @I @(Up (Bit :** Bit)) \() -> Sqt.do
 -- the returned bit, so the argument only has to supply one value.
 byValueBackwards :: BitState () Bits
 byValueBackwards = Sqt.runCoexpr @BitState @I @(Up (Bit :** Bit)) \k -> Sqt.do
-  j <- stackThunk (Sqt.liftCoexpr @Bit (\x -> (x, x)) (stackForce k))
+  j <- asStack (Sqt.liftCoexpr @Bit (\x -> (x, x)) (asConsumer k))
   Sqt.liftDn @I (Sqt.runClosed flipBit) j
 
 -- A use of a by-name variable forces its suspension. The caller builds

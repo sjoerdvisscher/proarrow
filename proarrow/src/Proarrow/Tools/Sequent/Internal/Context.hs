@@ -67,7 +67,7 @@ type family KnownPorts (g :: Ports p s) :: Constraint where
 
 -- | A context that is known to be empty or not, all the way down.
 type KnownCtx :: forall {v} {c} (p :: Model c v) {s}. Ports p s -> Constraint
-class (KnownPorts g) => KnownCtx @(p :: Model c v) (g :: Ports p s) where
+class (KnownPorts g, Union g g ~ g) => KnownCtx @(p :: Model c v) (g :: Ports p s) where
   -- | Case analysis on the context, which is what lets @'Env' ('(n, a) ': g)@ reduce.
   ctxCase :: ((g ~ '[]) => r) -> (forall n a g'. (g ~ ('(n, a) ': g')) => r) -> r
 

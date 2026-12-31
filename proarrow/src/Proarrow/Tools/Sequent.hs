@@ -180,10 +180,14 @@ module Proarrow.Tools.Sequent
   , runExpr1
   , runCoexpr
   , operation
+  , skip
+  , for_
   , give
   , receive
   , thunk
   , force
+  , asStack
+  , asConsumer
   , unitV
   , runClosed
 
@@ -367,6 +371,13 @@ import Proarrow.Tools.Sequent.Internal.Term
 --
 -- Use 'thunk' and 'force' to move between computations and values
 -- using 'Proarrow.Profunctor.Representable.index' and 'Proarrow.Profunctor.Representable.tabulate'.
+--
+-- Dually, 'asStack' and 'asConsumer' move between a consumer of @a@ and
+-- a stack for @Up a@. The two cuts below send the same value to the same
+-- destinations. The first focuses on @Up a@ and the second on @a@.
+--
+-- > k <| give x
+-- > asConsumer k <| x
 --
 -- For a closed computation, 'runClosed' indexes @p@ to give a base
 -- morphism from the tensor unit.

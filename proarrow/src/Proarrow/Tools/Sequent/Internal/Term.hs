@@ -7,7 +7,7 @@ module Proarrow.Tools.Sequent.Internal.Term where
 import Data.Kind (Constraint, Type)
 import Data.Type.Equality (type (~~))
 import GHC.TypeNats (Nat)
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (one))
 import Proarrow.Core (CategoryOf (..), Ob', Profunctor (..), Promonad (..), lmap, obj, rmap)
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
@@ -244,6 +244,13 @@ type DepthOf :: Type -> Nat
 type family DepthOf t where
   DepthOf (Judgement p sc d g delta) = d
 
+-- | The empty command. The surrounding type fixes the ports to leave unused.
+-- Discard each input with its comonoid and fill each output with its monoid unit.
+skip
+  :: forall {sc} {p} {d} (g :: Context p) (delta :: CoContext p)
+   . (MonoidalProfunctor p, Thin g '[], Thin delta '[]) => Sequent p sc d g delta
+skip = Sequent (dimap (thin @p @g @'[]) (thin @p @delta @'[]) (one @p))
+
 -- | Introduce a primitive computation with no free variables.
 operation :: p Unit (C b) -> Expr @p sc d '[] b
 operation = Sequent
@@ -339,6 +346,21 @@ force
   :: forall {sc} {c} {v} (p :: Model c v) b d g e
    . (Representable p, KnownObj b) => Expr @p sc e g (Dn b) -> Expr sc d g b
 force (Sequent f) = withSynOb @p @b (Sequent (tabulate @p @(C b) f))
+
+-- | Use a consumer of @a@ as a stack for computations returning @a@.
+-- The output context stays open. This is the dual of 'thunk'.
+{-# INLINE asStack #-}
+asStack :: (Corepresentable p) => Coexpr @p sc d delta a -> Coexpr sc d delta (Up a)
+asStack (Sequent k) = Sequent (coindex k)
+
+-- | Use a stack for @Up a@ as a consumer of @a@, including under a later binder.
+-- This is the dual of 'force'.
+{-# INLINE asConsumer #-}
+asConsumer
+  :: forall {sc} {c} {v} (p :: Model c v) a d delta e
+   . (Corepresentable p, KnownObj a) => Coexpr @p sc e delta (Up a) -> Coexpr sc d delta a
+asConsumer (Sequent k) =
+  withSynOb @p @a (Sequent (cotabulate @p @(V a) k))
 
 -- | Interpret a closed command as a value morphism from the unit.
 runClosed

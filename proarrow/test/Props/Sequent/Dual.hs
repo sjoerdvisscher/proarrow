@@ -2,7 +2,7 @@
 {-# LANGUAGE QualifiedDo #-}
 {-# OPTIONS_GHC -O0 #-}
 
-module Props.Sequent.Dual (test, stackThunk, stackForce) where
+module Props.Sequent.Dual (test) where
 
 import Data.Bifunctor (second)
 import Data.Functor.Compose (Compose (..))
@@ -48,16 +48,6 @@ import Proarrow.Tools.Sequent.Internal.Term
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude (Bool (..), Either (..), Int, either, map, uncurry, ($), (*), (+), (-), (==))
-
--- The stack duals of thunk and force. The output context stays open.
-stackThunk :: (Corepresentable p) => Coexpr @p sc d delta a -> Coexpr sc d delta (Up a)
-stackThunk (Sequent k) = Sequent (coindex k)
-
-stackForce
-  :: forall {sc} {c} {v} (p :: Model c v) a d delta e
-   . (Corepresentable p, KnownObj a) => Coexpr @p sc e delta (Up a) -> Coexpr sc d delta a
-stackForce (Sequent k) =
-  withSynOb @p @a (Sequent (cotabulate @p @(V a) k))
 
 -- A stack in the original model becomes a value in the opposite model.
 opStack
@@ -435,26 +425,32 @@ test =
     , testProperty "copair also accepts commands with a positive input" $ do
         let send :: Coexpr @(KleisliFree (State Int)) () 1 (Local 0 (G [Int])) (Dn (G Int))
             send = Sequent (KleisliFree (State \(s, n) -> (s + n, [n])))
-            skip :: Coexpr @(KleisliFree (State Int)) () 1 '[] (Dn (G Bool))
-            skip = Sequent (KleisliFree (State \(s, _) -> (s * 2, ())))
-        case unSequent (copair send skip) of
+            doubleState :: Coexpr @(KleisliFree (State Int)) () 1 '[] (Dn (G Bool))
+            doubleState = Sequent (KleisliFree (State \(s, _) -> (s * 2, ())))
+        case unSequent (copair send doubleState) of
           KleisliFree (State run) -> do
             expect "send" (7, [2]) (run (5, Left 2))
-            expect "skip" (10, []) (run (5, Right True))
+            expect "doubleState" (10, []) (run (5, Right True))
     , testProperty "stack shifts preserve the command and its open outputs" $ do
         let k :: Coexpr @Counter () 3 Counters (F Bool)
             k = Sequent (KleisliForget (State \(s, b) -> (s + 1, (s, if b then s else 0))))
             rotated :: Expr @(OpModel Counter) () 3 (Mirrored Counters) (G (Rot Bool))
             rotated = Sequent (rotate (unSequent k))
-            stack = stackThunk k
+            stack = asStack k
             Kleisli (State byThunk) = unRotArrow (unSequent (thunk rotated))
             suspended :: Expr @(OpModel Counter) () 3 (Mirrored Counters) (Dn (G (Rot Bool)))
             suspended = reindexTerm (opStack stack)
             KleisliForget (State byForce) = unrotate (unSequent (force suspended))
             Kleisli (State run) = unSequent stack
-            KleisliForget (State restored) = unSequent (stackForce @Counter stack)
+            KleisliForget (State restored) = unSequent (asConsumer @Counter stack)
             KleisliForget (State original) = unSequent k
-            Kleisli (State again) = unSequent (stackThunk (stackForce @Counter stack))
+            Kleisli (State again) = unSequent (asStack (asConsumer @Counter stack))
+            x :: Expr @Counter () 3 (Local 0 (F Bool)) (F Bool)
+            x = Sequent id
+            KleisliForget (State positive) = unSequent (asConsumer stack <| x)
+            KleisliForget (State negative) = unSequent (asStack k <| give x)
+        expect "positive cut" (original (5, False)) (positive (5, False))
+        expect "negative cut" (original (5, False)) (negative (5, False))
         expect "both outputs" (6, (5, 0)) (run (5, False))
         expect "rotated thunk" (run (5, False)) (byThunk (5, False))
         expect "rotated force" (restored (5, False)) (byForce (5, False))
