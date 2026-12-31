@@ -21,7 +21,7 @@ import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscardStructures)
 import Proarrow.Category.Monoidal.Dialogue (DialogueStructures)
 import Proarrow.Category.Monoidal.Hypergraph (FrobeniusStructures)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomousStructures)
-import Proarrow.Category.Monoidal.Strength (TracedStructures)
+import Proarrow.Category.Monoidal.Strength (TracedStructures, rightTrace)
 import Proarrow.Category.Monoidal.Strictified (withIsListOf)
 import Proarrow.Core (CategoryOf (..), Promonad (..), UN)
 import Proarrow.Monoid (CocommutativeComonoid, CommutativeMonoid, Comonoid (..), Monoid (..), Supplies)
@@ -42,6 +42,8 @@ import Proarrow.Tools.Diagrams.Svg
   , node
   , render
   , renderWith
+  , revLawSvgsWith
+  , reverseTensor
   , slide
   , wires
   , withIsListErase
@@ -97,6 +99,7 @@ test =
                   , lawSvgsWith @'[Monoidal] o
                   , lawSvgsWith @SymMonoidalStructures o
                   , lawSvgsWith @ClosedStructures o
+                  , revLawSvgsWith @ClosedStructures o
                   , lawSvgsWith @DialogueStructures o
                   , lawSvgsWith @StarAutonomousStructures o
                   , lawSvgsWith @CompactClosedStructures o
@@ -126,6 +129,7 @@ test =
         forM_
           @[]
           [ tree (traceIdxT @(S '[Wire "A"]) (node "f"))
+          , tree (rightTrace @Svg @(S '[Wire "X"]) @(S '[Wire "A", I]) @(S '[Co "B"]) (node "f"))
           , tree (hadamardT @(S '[Wire "A"]) @(S '[Wire "B"]) (node "f") (node "g"))
           , tree (matMulT @(S '[Wire "A"]) @(S '[Wire "B"]) @(S '[Wire "A"]) (node "f") (node "g"))
           , tree (loopCC @(S '[Wire "A"]) @(S '[Wire "B"]) @(S '[Wire "A"]) (node "h"))
@@ -137,6 +141,11 @@ test =
           \d -> do
             -- with the unit wires shown, as with explicit coherence, and with them hidden
             forM_ @[] [d, hideUnits d] \h -> do
+              let reflected = reverseTensor h
+              check
+                "reflection changed the wires"
+                (kindsIn reflected == reverse (kindsIn h) && kindsOut reflected == reverse (kindsOut h))
+              check "the reflected stack does not match" (matching reflected)
               check "a stack's wires do not match before" (matching h)
               forM_ @[] [slide h, bends h, bends (slide h)] \d' -> do
                 check "a stack's wires do not match" (matching d')
@@ -159,7 +168,7 @@ test =
     matching = \case
       Seq a b -> kindsOut a == kindsIn b && matching a && matching b
       Beside a b -> matching a && matching b
-      Trace _ d -> matching d
+      Trace _ _ d -> matching d
       _ -> True
 
 -- | Up to two wires, each a plain wire, a dual wire or the unit wire, so that the laws are checked

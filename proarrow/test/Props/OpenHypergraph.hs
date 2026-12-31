@@ -116,7 +116,7 @@ diagramParts :: Svg.Diagram -> [Svg.Diagram]
 diagramParts = \case
   Svg.Seq a b -> diagramParts a ++ diagramParts b
   Svg.Beside a b -> diagramParts a ++ diagramParts b
-  Svg.Trace _ d -> diagramParts d
+  Svg.Trace _ _ d -> diagramParts d
   d -> [d]
 
 boxNames :: Svg.Diagram -> [String]

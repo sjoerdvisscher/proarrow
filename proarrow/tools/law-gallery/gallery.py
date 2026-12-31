@@ -30,14 +30,16 @@ SECTIONS = [
          desc='Unitors and associator are invertible and natural, the tensor is a bifunctor, and the triangle and pentagon commute. Drawn with explicit coherence. The unit is a wire of its own, drawn dotted and labelled 𝐈, so a unitor is a unit wire running into another wire or out of it. The associator is drawn with brackets: at the top the pair grouped in its input, at the bottom the pair grouped in its output. Without explicit coherence, both sides of these laws draw the same. Tensor interchange draws the same either way: that string diagrams do not tell the two apart is what the law says.'),
     dict(key='symmetric', title='Symmetric monoidal', parts=[('SymMonoidalStructures', 'explicitSwaps = True')],
          desc='The swap undoes itself, is natural, and satisfies the hexagon. Drawn with explicit swaps, so each swap is a crossing of its own; without them, a swap only moves wires and most of these draw the same.'),
-    dict(key='traced', title='Traced', parts=[('TracedStructures', 'explicitCoherence = True')],
-         desc='The trace of f over u feeds its u output back to its u input, drawn as a loop round the side. It is natural in the other wires, slides along the loop, is trivial over the unit and nests over a tensor, lets a wire run past, and turns a swap into a plain wire. Drawn with explicit coherence, so the trace over the unit is a dotted loop and the regroupings the nested traces need show as brackets.'),
+    dict(key='traced', title='Traced', paired=True,
+         parts=[('TracedStructures', 'explicitCoherence = True, explicitSwaps = True')],
+         desc='Follow the feedback wire on the left or on the right. Each pair shows the same law with tensor order reversed. Superposing puts the extra wire on the side opposite the loop. The last row uses symmetry. Coherence moves feedback across the diagram with two swaps, and yanking straightens a traced swap.'),
     dict(key='dialogue', title='Dialogue', parts=[('DialogueStructures', '')],
          desc='The first two equations show that curryDual and uncurryDual undo each other. Follow the wire around a bend. Its dual runs backwards, drawn hollow and labelled with ⁻¹. The remaining equations check applyDual at the unit and the definitions of dual, linear distribution in both directions and double-negation introduction.'),
     dict(key='starautonomous', title='*-autonomous', parts=[('StarAutonomousStructures', '')],
          desc='The dual is an involution: dualInv undoes dual on hom-sets, and doubleNeg undoes doubleNegInv. Double negation is only a relabelling here, so the inverse laws are straight wires.'),
-    dict(key='closed', title='Closed', parts=[('ClosedStructures', '')],
-         desc='Right closure lets us curry the right input of a tensor and recover the original arrow by applying the result. The exponential is the *-autonomous one, the dual of a ⊗ b⁻¹, so curry bends a wire round, and the part running backwards is a dual wire.'),
+    dict(key='closed', title='Closed', paired=True,
+         parts=[('ClosedStructures', ''), ('ClosedStructures', '', 'rev')],
+         desc='Follow the input b as it bends into a hollow wire. Left closure curries b out of b ⊗ a → c. Right closure curries it out of a ⊗ b → c. The left column reverses tensor order throughout the right closure laws. The crossings come from the way SVG represents the internal hom using dual wires. Neither law set assumes symmetry.'),
     dict(key='isomix', title='Isomix', parts=[('IsoMixStructures', '')],
          desc='The unit of par is isomorphic to the unit: dualUnit and its inverse are drawn as a relabelling of the unit wire, so both inverse laws are empty diagrams. The duality counit joins a dual and its wire into the unit, drawn as one bend; its definition law compares it with the one derived from the dialogue structure, which goes into the unit of par first.'),
     dict(key='compactclosed', title='Compact closed', parts=[('CompactClosedStructures', '')],
@@ -84,6 +86,8 @@ import Proarrow.Category.Monoidal.Strength (Strong, Costrong)
 def call(structures, opts, kind='laws'):
     """The Haskell expression drawing the laws of one structure list, or of one profunctor class
     when kind is 'pro'."""
+    if kind == 'rev':
+        return f'revLawSvgsWith @{structures} defaultOptions'
     fn = 'proLawSvgs' if kind == 'pro' else 'lawSvgs'
     if opts:
         return f'{fn}With @{structures} defaultOptions{{{opts}}}'
@@ -157,6 +161,24 @@ def render_pictures(wiki, subdir, script):
             print(f'written to {target}')
 
 
+def figures(section, rows):
+    """Keep the original file ids while placing corresponding laws in adjacent columns."""
+    items = [(fid, name) for fid, key, name in rows if key == section['key']]
+    if not section.get('paired'):
+        return items
+    if section['key'] == 'closed':
+        names = {'curry left inverse': 'curry then uncurry', 'curry right inverse': 'uncurry then curry'}
+        half = len(items) // 2
+        return [(fid, side + ' closure · ' + names.get(name, name))
+                for right, left in zip(items[:half], items[half:])
+                for side, (fid, name) in [('Left', left), ('Right', right)]]
+    by_name = {name: fid for fid, name in items}
+    laws = [name.split(' ', 1)[1] for _, name in items if name.startswith('left ')]
+    pairs = [(by_name[side + ' ' + law], side.title() + ' trace · ' + law)
+             for law in laws for side in ('left', 'right')]
+    return pairs + [(fid, name) for fid, name in items if not name.startswith(('left ', 'right '))]
+
+
 def html_page(svgs, rows, target, sections=SECTIONS, title='Law diagrams', intro=None):
     template = read(os.path.join(HERE, 'template.html'))
     if intro is not None:
@@ -171,16 +193,15 @@ def html_page(svgs, rows, target, sections=SECTIONS, title='Law diagrams', intro
         out.append('</nav>')
     for s in sections:
         codes = ''.join(f'<p><code>{html.escape(call(*p))}</code></p>' for p in s['parts'])
+        grid = 'grid paired' if s.get('paired') else 'grid'
         out.append(f'<section id="{s["key"]}"><div class="sh"><h2>{s["title"]}</h2><p>{html.escape(s["desc"])}</p>'
-                   f'{codes}</div><div class="grid">')
-        for fid, key, name in rows:
-            if key != s['key']:
-                continue
+                   f'{codes}</div><div class="{grid}">')
+        for fid, name in figures(s, rows):
             svg = read(os.path.join(svgs, fid + '.svg'))
             svg = svg[svg.index('<svg '):]
             svg = svg.replace('<svg ', '<svg role="img" aria-label="' + html.escape(name) + '" ', 1)
             w = float(re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+)', svg).group(1))
-            cls = ' class="wide"' if w > 520 else ''
+            cls = ' class="wide"' if w > 520 and not s.get('paired') else ''
             out.append(f'<figure{cls}><figcaption>{html.escape(name)}</figcaption><div class="dia">{svg}</div></figure>')
         out.append('</div></section>')
     if intro is None:
@@ -231,16 +252,16 @@ def wiki_page(svgs, rows, wiki):
     anchor = lambda title: title.lower().replace(' ', '-').replace('*', '')
     out = [WIKI_INTRO, ' · '.join(f'[{s["title"]}](#{anchor(s["title"])})' for s in SECTIONS) + '\n']
     for s in SECTIONS:
-        codes = '  \n'.join(f'`{call(*p)}`' for p in s['parts'])
+        separator = '<br>\n' if s.get('paired') else '  \n'
+        codes = separator.join(f'`{call(*p)}`' for p in s['parts'])
         out.append(f'\n## {s["title"]}\n\n{s["desc"]}\n\n{codes}\n')
+        columns = 2 if s.get('paired') else 3
         cells = []
-        for fid, key, name in rows:
-            if key != s['key']:
-                continue
+        for fid, name in figures(s, rows):
             w = float(re.search(r'width="([\d.]+)"', read(os.path.join(svgs, fid + '.svg'))).group(1))
             cells.append(f'<td align="center" valign="top"><b>{html.escape(name)}</b><br>'
                          f'<img src="images/law-diagrams/{fid}.svg" alt="{html.escape(name)}" width="{min(300, round(w))}"></td>')
-        out.append('\n<table>\n' + ''.join('<tr>' + ''.join(cells[i:i + 3]) + '</tr>\n' for i in range(0, len(cells), 3))
+        out.append('\n<table>\n' + ''.join('<tr>' + ''.join(cells[i:i + columns]) + '</tr>\n' for i in range(0, len(cells), columns))
                    + '</table>\n')
     write(os.path.join(wiki, 'Law-diagrams.md'), ''.join(out))
     print(f'{len(rows)} diagrams written to {wiki}')

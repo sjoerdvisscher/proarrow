@@ -1141,6 +1141,36 @@ testHypergraph_ = testHypergraph @k (\ @a @b -> withTestOb2Def @a @b)
 
 -- * Traced monoidal categories
 
+-- | The left trace laws of "Proarrow.Category.Monoidal.Strength" ('Strength.LeftTracedStructures').
+testLeftTraced
+  :: forall k. (Testable k, Strength.LeftTraced k, TestOb (M.Unit @k)) => WithTestOb2 k -> TestTree
+testLeftTraced withTestOb2 =
+  testLawsWith @Strength.LeftTracedStructures
+    (genObSmall @k)
+    "LeftTraced"
+    ( MonoidalW (\ @a @b r -> withTestOb2 @a @b r)
+        :& LeftTracedW
+        :& WNil
+    )
+
+testLeftTraced_ :: forall k. (Testable k, Strength.LeftTraced k, TestObIsOb k) => TestTree
+testLeftTraced_ = testLeftTraced @k (\ @a @b -> withTestOb2Def @a @b)
+
+-- | The right trace laws of "Proarrow.Category.Monoidal.Strength" ('Strength.RightTracedStructures').
+testRightTraced
+  :: forall k. (Testable k, Strength.RightTraced k, TestOb (M.Unit @k)) => WithTestOb2 k -> TestTree
+testRightTraced withTestOb2 =
+  testLawsWith @Strength.RightTracedStructures
+    (genObSmall @k)
+    "RightTraced"
+    ( MonoidalW (\ @a @b r -> withTestOb2 @a @b r)
+        :& RightTracedW
+        :& WNil
+    )
+
+testRightTraced_ :: forall k. (Testable k, Strength.RightTraced k, TestObIsOb k) => TestTree
+testRightTraced_ = testRightTraced @k (\ @a @b -> withTestOb2Def @a @b)
+
 -- | The trace laws of "Proarrow.Category.Monoidal.Strength" ('Strength.TracedStructures').
 testTraced
   :: forall k. (Testable k, Strength.TracedMonoidal k, TestOb (M.Unit @k)) => WithTestOb2 k -> TestTree
@@ -1150,7 +1180,7 @@ testTraced withTestOb2 =
   testLawsWith @Strength.TracedStructures
     (genObSmall @k)
     "Traced"
-    (MonoidalW (\ @a @b r -> withTestOb2 @a @b r) :& SymMonoidalW :& TracedW :& WNil)
+    (MonoidalW (\ @a @b r -> withTestOb2 @a @b r) :& SymMonoidalW :& LeftTracedW :& RightTracedW :& TracedW :& WNil)
 
 testTraced_ :: forall k. (Testable k, Strength.TracedMonoidal k, TestObIsOb k) => TestTree
 testTraced_ = testTraced @k (\ @a @b -> withTestOb2Def @a @b)

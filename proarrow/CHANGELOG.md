@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* SVG law diagrams support reversed tensor order with `revLawSvgsWith`.
+  The `Trace` diagram constructor now takes a `Side` before the wire kinds
+  so right feedback can be drawn without introducing swaps.
+
 * **Breaking**. [`Proarrow.Tools.Sequent`](src/Proarrow/Tools/Sequent.hs) replaces `Proarrow.Tools.SMC`.
   Use `runSqt` and `runSqt1` for ordinary morphisms, `(-<)` for value arrows
   and `Proarrow.Tools.Kleisli.proc` with `Kleisli f -$ x` for promonads.
@@ -159,6 +163,12 @@
   and implements `(***)` with `premon`. The `Promonad` instances for
   `ReaderT` and `WriterT` now require `Freyd` on the underlying promonad.
   The `StateT` instance no longer requires strength.
+* **Breaking**. `TracedMonoidal` now requires an explicit instance asserting
+  yanking and agreement of both traces under symmetry. `LeftTraced` and
+  `RightTraced` follow automatically from monoidality and costrength of the
+  hom for `Tensor` and `RightTensor` respectively. Use `leftTrace` and
+  `rightTrace` for direct feedback without symmetry. Value and stack `rec`
+  now trace on the same side as `loop` and `coLoop` respectively.
 * `traceL` derives left feedback from right costrength and symmetry, dual
   to `trace`. Functions, `Free` with trace, `Arr` with `ArrowLoop`, and
   `Star (Prelude m)` and `Control.Arrow.Kleisli m` with `MonadFix m`

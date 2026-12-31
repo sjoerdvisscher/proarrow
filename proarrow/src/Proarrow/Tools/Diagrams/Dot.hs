@@ -33,8 +33,9 @@ import Proarrow.Category.Monoidal.Hypergraph
   , linDistInvHG
   )
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev qualified as Rev
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal, trace)
 import Proarrow.Category.Monoidal.Strictified (IsList (..), type (++))
 import Proarrow.Core (CAT, CategoryOf (..), Is, Kind, Profunctor (..), Promonad (..), UN, dimapDefault)
 import Proarrow.Monoid (CocommutativeComonoid, CommutativeMonoid, Comonoid (..), Monoid (..))
@@ -316,6 +317,11 @@ instance Costrong Tensor Dot where
               , nodes = ns
               }
           )
+
+instance Costrong Rev.RightTensor Dot where
+  coact @(Rev.R u) = trace @Dot @u
+
+instance TracedMonoidal DOT
 
 -- | A fed-back wire. One that returns to the node it leaves is attached at corners of its ports, so
 -- that Graphviz draws the loop beside the node and not across it; one between two nodes attaches

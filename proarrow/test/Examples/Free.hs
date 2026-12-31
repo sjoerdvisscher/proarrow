@@ -36,7 +36,17 @@ import Proarrow.Category.Instance.Sub (Forget, SUBCAT (..), Sub (..))
 import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), (**))
 import Proarrow.Category.Monoidal.Closed (ClosedStructures, RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (distL, distR), DistributiveStructures, distLInv)
-import Proarrow.Category.Monoidal.Strength (TracedMonoidal, TracedStructures, trace)
+import Proarrow.Category.Monoidal.Strength
+  ( LeftTraced
+  , LeftTracedStructures
+  , RightTraced
+  , RightTracedStructures
+  , TracedMonoidal
+  , TracedStructures
+  , leftTrace
+  , rightTrace
+  , trace
+  )
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (lft, rgt, (|||)), type (||))
 import Proarrow.Colimit.BinaryCoproduct qualified as Coproduct
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -134,6 +144,8 @@ type RewriteStructures =
    , RightClosed
    , Semicartesian
    , Distributive
+   , LeftTraced
+   , RightTraced
    , TracedMonoidal
    ]
 type RewriteTest = Sub Test :: CAT (SUBCAT Typeable)
@@ -255,14 +267,23 @@ test =
           , "((f2 . snd) &&& (f3 . fst)) . (f0 &&& f1) = (f2 . f1) &&& (f3 . f0)"
           ]
           rendered
-    , testProperty "default simplification splits feedback over a tensor" P.$ do
-        let increment = emb (Sub Succ) :: Free (EMB (SUB IntTy) :: FREE TracedStructures RewriteTest) (EMB (SUB IntTy))
+    , testProperty "default simplification splits right feedback over a tensor" P.$ do
+        let increment = emb (Sub Succ) :: Free (EMB (SUB IntTy) :: FREE RightTracedStructures RewriteTest) (EMB (SUB IntTy))
             feedback = Nil @(EMB (SUB (D BoolTy')) ** Unit)
-            source = trace @Free (increment ** feedback)
+            source = rightTrace @Free (increment ** feedback)
         result <- P.either testFailed P.pure (simplifyFreeDefault source)
         expect "normal form" NormalForm (simplificationStatus result)
         check "splitting should expose a unit trace to simplify" (simplificationRewrites result P.>= 2)
-        let interpreted = fold @TracedStructures @RewriteInterp (\(Sub g) -> interp g) (simplifiedTerm result)
+        let interpreted = fold @RightTracedStructures @RewriteInterp (\(Sub g) -> interp g) (simplifiedTerm result)
+        expect "fold preserves the meaning" 41 (interpreted 40)
+    , testProperty "default simplification splits left feedback over a tensor" P.$ do
+        let increment = emb (Sub Succ) :: Free (EMB (SUB IntTy) :: FREE LeftTracedStructures RewriteTest) (EMB (SUB IntTy))
+            feedback = Nil @(Unit ** EMB (SUB (D BoolTy')))
+            source = leftTrace @Free (feedback ** increment)
+        result <- P.either testFailed P.pure (simplifyFreeDefault source)
+        expect "normal form" NormalForm (simplificationStatus result)
+        check "splitting should expose a unit trace to simplify" (simplificationRewrites result P.>= 2)
+        let interpreted = fold @LeftTracedStructures @RewriteInterp (\(Sub g) -> interp g) (simplifiedTerm result)
         expect "fold preserves the meaning" 41 (interpreted 40)
     , testProperty "product law rewriting rebuilds and folds a typed term" P.$ do
         let input = Nil @RewriteString
@@ -339,15 +360,15 @@ test =
             ident = Nil @RewriteInt
             exchange = swap @RewriteSyntax @RewriteInt @RewriteInt
             body = exchange . (increment ** ident)
-            yank = trace @Free @RewriteInt @RewriteInt @RewriteInt exchange
+            yank = rightTrace @Free @RewriteInt @RewriteInt @RewriteInt exchange
             naturality =
-              trace @Free @RewriteInt @RewriteInt @RewriteString ((format ** ident) . body . (increment ** ident))
-            sliding = trace @Free @RewriteInt @RewriteInt @RewriteInt (exchange . (ident ** increment))
-            overUnit = trace @Free @Unit @RewriteInt @RewriteInt (increment ** Nil @Unit)
+              rightTrace @Free @RewriteInt @RewriteInt @RewriteString ((format ** ident) . body . (increment ** ident))
+            sliding = rightTrace @Free @RewriteInt @RewriteInt @RewriteInt (exchange . (ident ** increment))
+            overUnit = rightTrace @Free @Unit @RewriteInt @RewriteInt (increment ** Nil @Unit)
             overTensor =
-              trace @Free @(RewriteBool ** Unit) @RewriteInt @RewriteInt (increment ** Nil @(RewriteBool ** Unit))
+              rightTrace @Free @(RewriteBool ** Unit) @RewriteInt @RewriteInt (increment ** Nil @(RewriteBool ** Unit))
             superposing =
-              trace @Free @RewriteBool @((Unit :: RewriteSyntax) ** RewriteInt) @((Unit :: RewriteSyntax) ** RewriteInt)
+              rightTrace @Free @RewriteBool @((Unit :: RewriteSyntax) ** RewriteInt) @((Unit :: RewriteSyntax) ** RewriteInt)
                 ( associatorInv @RewriteSyntax @Unit @RewriteInt @RewriteBool
                     . (Nil @Unit ** (increment ** Nil @RewriteBool))
                     . associator @RewriteSyntax @Unit @RewriteInt @RewriteBool
@@ -356,6 +377,11 @@ test =
         rules <- P.either testFailed P.pure (compileFreeLaws @TracedStructures)
         yanked <- P.either testFailed P.pure (simplifyFree limit rules rewriteKey yank)
         expect "yanking removes the trace" P.True P.$ case simplifiedTerm yanked of
+          Nil -> P.True
+          _ -> P.False
+        let viaSwap = trace @Free @RewriteInt @RewriteInt @RewriteInt exchange
+        coherent <- P.either testFailed P.pure (simplifyFree (RewriteLimits (P.Just 2) P.Nothing) rules rewriteKey viaSwap)
+        expect "coherence exposes yanking" P.True P.$ case simplifiedTerm coherent of
           Nil -> P.True
           _ -> P.False
         hoisted <- P.either testFailed P.pure (simplifyFree limit rules rewriteKey naturality)

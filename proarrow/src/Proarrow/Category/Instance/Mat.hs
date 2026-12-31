@@ -29,8 +29,9 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), distLInv, distRInv)
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius, Hypergraph, Sized (..), cap, cup)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev qualified as Rev
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal, trace)
 import Proarrow.Category.Topos (HasEpiMonoFactorization (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), HasBiproducts)
 import Proarrow.Colimit.Coequalizer (HasCoequalizers (..))
@@ -336,6 +337,11 @@ instance (P.Num a) => CompactClosed (MatK a) where
 
 instance (P.Num a, MonoidalAction (t :: (MatK a, MatK a) +-> MatK a)) => Costrong t (Mat :: CAT (MatK a)) where
   coact @x = coactCC @t @x
+
+instance (P.Num a) => Costrong Rev.RightTensor (Mat :: CAT (MatK a)) where
+  coact @(Rev.R u) = trace @(Mat :: CAT (MatK a)) @u
+
+instance (P.Num a) => TracedMonoidal (MatK a)
 
 -- | Monoids are associative, unital algebras.
 instance (P.Num a, IsNat n) => Monoid (M n :: MatK a) where

@@ -58,7 +58,8 @@ import Proarrow.Category.Instance.Simulator (SIMULATOR (..), Simulator (..), run
 import Proarrow.Category.Instance.Unit ()
 import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Rev qualified as Rev
+import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal, trace)
 import Proarrow.Core (CAT, CategoryOf (..), Is, Profunctor (..), Promonad (..), UN, dimapDefault, type (+->))
 import Proarrow.Functor (FunctorForRep (..))
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
@@ -208,6 +209,11 @@ instance Costrong Tensor Circuit where
       BPair feedback' y -> do
         connect feedback feedback'
         pure y
+
+instance Costrong Rev.RightTensor Circuit where
+  coact @(Rev.R u) = trace @Circuit @u
+
+instance TracedMonoidal Wires
 
 -- | A constant bit, independent of the clock.
 constant :: Bool -> Empty ~> Bit

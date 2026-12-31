@@ -9,7 +9,7 @@ import Data.Kind (Constraint, Type)
 import GHC.TypeNats (Nat)
 import Proarrow.Category.Monoidal (Monoidal (..), Tensor, first, second)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
-import Proarrow.Category.Monoidal.Rev (RightTensor)
+import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), type (+->))
 import Prelude (type (~))
@@ -426,10 +426,10 @@ type RecWiring p (g :: Context p) vars gc feedback inputs outputs captured =
   , inputs ~ Minus g vars
   , outputs ~ Inter gc vars
   , captured ~ Minus gc vars
-  , Unmerge @p feedback inputs
-  , Union feedback inputs ~ g
-  , Thin vars (Union feedback outputs)
-  , Merge feedback outputs
+  , Unmerge @p inputs feedback
+  , Union inputs feedback ~ g
+  , Thin vars (Union outputs feedback)
+  , Merge outputs feedback
   , Merge captured inputs
   , Unmerge captured outputs
   , Union captured outputs ~ gc
@@ -438,7 +438,7 @@ type RecWiring p (g :: Context p) vars gc feedback inputs outputs captured =
 finishRec
   :: forall {c} {v} (p :: Model c v) (g :: Context p) vars gc feedback inputs outputs captured b
    . ( PositiveBind p
-     , Costrong Tensor (AdjMonad p)
+     , Costrong RightTensor (AdjMonad p)
      , Monoidal v
      , RecWiring p g vars gc feedback inputs outputs captured
      )
@@ -448,15 +448,15 @@ finishRec body rest =
     withCtxOb @p @inputs P.$
       withCtxOb @p @outputs P.$
         withCtxOb @p @vars P.$
-          let block = rmap (thin @p @vars @(Union feedback outputs)) (AdjMonad @(Env vars) body)
+          let block = rmap (thin @p @vars @(Union outputs feedback)) (AdjMonad @(Env vars) body)
               -- Vanishing at the unit. With no feedback, tracing can
               -- otherwise force a recursive unit in lazy models.
               traced :: AdjMonad p (Env inputs) (Env outputs)
               traced =
                 ctxCase @p @feedback
                   block
-                  ( coact @Tensor @(AdjMonad p) @(Env feedback) @(Env inputs) @(Env outputs)
-                      (dimap (unmerge @p @feedback @inputs) (merge @p @feedback @outputs) block)
+                  ( coact @RightTensor @(AdjMonad p) @(R (Env feedback)) @(Env inputs) @(Env outputs)
+                      (dimap (unmerge @p @inputs @feedback) (merge @p @outputs @feedback) block)
                   )
               after = lmap (unmerge @p @captured @outputs) rest
           in mergeInputs @p @captured @inputs P.$
@@ -469,7 +469,7 @@ finishRec body rest =
 instance
   ( PositiveBind p
   , Monoidal v
-  , Costrong Tensor (AdjMonad p)
+  , Costrong RightTensor (AdjMonad p)
   , AnyDepth t t'
   , AnyDepth t' t
   , RecVars p P t'
@@ -485,10 +485,10 @@ instance
       Sequent rest -> Sequent (finishRec @p @g @vars @gc body rest)
 
 -- Rotate both commands and their free ports. Reversing tensor turns
--- left feedback into right feedback, without exchanging any wires.
+-- right feedback into left feedback, without exchanging any wires.
 instance
   ( NegativeBind p
-  , Costrong RightTensor (AdjComonad p)
+  , Costrong Tensor (AdjComonad p)
   , Monoidal c
   , AnyDepth t t'
   , AnyDepth t' t

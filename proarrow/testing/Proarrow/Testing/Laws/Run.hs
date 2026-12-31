@@ -255,6 +255,8 @@ newtype instance Witness SA.Dialogue k = DialogueW (WithTestObDual k)
 data instance Witness SA.StarAutonomous k = StarAutonomousW
 data instance Witness IsoMix.IsoMix k = IsoMixW
 data instance Witness CC.CompactClosed k = CompactClosedW
+data instance Witness Strength.LeftTraced k = LeftTracedW
+data instance Witness Strength.RightTraced k = RightTracedW
 data instance Witness Strength.TracedMonoidal k = TracedW
 data instance Witness CopyDiscard.CopyDiscard k = CopyDiscardW
 data instance Witness (Monoid.Supplies Monoid.Monoid) k = MonoidSupplyW
@@ -644,6 +646,18 @@ instance
   where
   coact @a @x @y (TestedP df f) =
     untestOb3 @a @x @y (TestedP (app "coact" df) (Strength.coact @M.Tensor @p @(Untest a) @(Untest x) @(Untest y) f))
+
+instance
+  (HasWitness M.Monoidal cs, Testable k, M.Monoidal k, Strength.Costrong RightTensor p, TestOb (M.Unit :: k))
+  => Strength.Costrong RightTensor (TestedP p :: CAT (TESTED cs k))
+  where
+  coact @(R a) @x @y (TestedP df f) =
+    untestOb3 @a @x @y
+      (TestedP (app "coactR" df) (Strength.coact @RightTensor @p @(R (Untest a)) @(Untest x) @(Untest y) f))
+
+instance
+  (HasWitness M.Monoidal cs, Testable k, Strength.TracedMonoidal k, TestOb (M.Unit :: k))
+  => Strength.TracedMonoidal (TESTED cs k)
 
 -- | Copying and discarding in the category the objects stand for.
 instance

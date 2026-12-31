@@ -21,8 +21,9 @@ import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Hypergraph (ExpHG, Frobenius, Hypergraph, Sized (..), applyHG, cap, cup, curryHG)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev qualified as Rev
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal, trace)
 import Proarrow.Colimit.BinaryCoproduct
   ( HasBinaryCoproducts (..)
   , HasCoproducts
@@ -140,6 +141,14 @@ instance
   => Costrong t (DecCospan :: CAT (DECCOSPAN (f :: k -> Type)))
   where
   coact @a = coactCC @t @a
+
+instance
+  (HasPushouts k, HasCoproducts k, Alternative f)
+  => Costrong Rev.RightTensor (DecCospan :: CAT (DECCOSPAN (f :: k -> Type)))
+  where
+  coact @(Rev.R u) = trace @(DecCospan :: CAT (DECCOSPAN (f :: k -> Type))) @u
+
+instance (HasPushouts k, HasCoproducts k, Alternative f) => TracedMonoidal (DECCOSPAN (f :: k -> Type))
 
 instance (HasPushouts k, Alternative f) => DaggerProfunctor (DecCospan :: CAT (DECCOSPAN (f :: k -> Type))) where
   dagger (DecCospan f g s) = DecCospan g f s

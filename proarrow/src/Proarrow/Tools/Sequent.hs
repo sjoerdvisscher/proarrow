@@ -495,12 +495,10 @@ import Proarrow.Tools.Sequent.Internal.Term
 --
 -- Bind an effectful sum before using 'caseOf'. Each branch may produce a
 -- value or a computation, provided the two result formulas agree.
--- At @q@, 'loop' uses @Costrong RightTensor (AdjMonad q)@ and
--- 'coLoop' uses @Costrong Tensor (AdjComonad q)@. Neither needs symmetry.
--- 'loop' binds its feedback input on the right, and 'coLoop' binds its output on the left.
--- A value @rec@ block routes feedback to the left, using @Costrong Tensor (AdjMonad q)@
--- as supplied for ordinary arrows by 'Proarrow.Category.Monoidal.Strength.TracedMonoidal'.
--- Dually, stack @rec@ routes feedback to the right using @Costrong RightTensor (AdjComonad q)@.
+-- 'loop' and value @rec@ feed back on the right with @Costrong RightTensor (AdjMonad q)@.
+-- 'coLoop' and stack @rec@ feed back on the left with @Costrong Tensor (AdjComonad q)@.
+-- For ordinary arrows these are 'Proarrow.Category.Monoidal.Strength.RightTraced'
+-- and 'Proarrow.Category.Monoidal.Strength.LeftTraced'. Feedback itself needs no symmetry.
 -- Sharing a stack between the block and its continuation combines their
 -- contributions using a commutative monoid. For @proc@, 'Control.Arrow.ArrowLoop'
 -- supplies feedback for 'Proarrow.Profunctor.Instance.Arrow.Arr'.

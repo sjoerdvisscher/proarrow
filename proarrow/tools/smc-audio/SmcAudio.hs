@@ -10,7 +10,8 @@ import Proarrow.Category.Instance.Kleisli (Kleisli (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Prelude hiding ((.))
 
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
+import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
+import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong, Freyd)
 import Proarrow.Core (CAT)
 import Proarrow.Monoid (CocommutativeComonoid)
@@ -25,7 +26,7 @@ import Proarrow.Tools.Sequent qualified as Sqt
 {-# INLINE echoWith #-}
 echoWith
   :: forall {k} (a :: k) (p :: CAT k)
-   . (SymMonoidal k, Freyd p, Costrong Tensor p, CocommutativeComonoid a)
+   . (SymMonoidal k, Freyd p, Costrong RightTensor p, CocommutativeComonoid a)
   => p (a ** a) a
   -> p a a
   -> p a a

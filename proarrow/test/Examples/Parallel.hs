@@ -360,7 +360,7 @@ stages = \case
   Svg.Node _ title _ _ -> [[title]]
   Svg.Seq a b -> stages a ++ stages b
   Svg.Beside a b -> together (stages a) (stages b)
-  Svg.Trace _ d -> stages d
+  Svg.Trace _ _ d -> stages d
   _ -> []
   where
     together [] bs = bs

@@ -25,7 +25,8 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..), dualityCounitDefault)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Rev qualified as Rev
+import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal, trace)
 import Proarrow.Category.Monoidal.Strictified ()
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), HasBiproducts)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -226,6 +227,11 @@ instance HasParamNNO KIND where
 
 instance (MonoidalAction (t :: (KIND, KIND) +-> KIND)) => Costrong t Cat where
   coact @u = coactCC @t @u
+
+instance Costrong Rev.RightTensor Cat where
+  coact @(Rev.R u) = trace @Cat @u
+
+instance TracedMonoidal KIND
 
 instance Semicartesian KIND
 instance Cartesian KIND

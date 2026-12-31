@@ -49,7 +49,7 @@ module Proarrow.Tools.Sequent.Examples
 
 import Data.Kind (Type)
 import Proarrow.Adjunction (PositiveBind)
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, Tensor)
+import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
 import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Closed qualified as Closed
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
@@ -57,11 +57,10 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Par)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
-import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))
-import Proarrow.Category.Monoidal.Strength (Costrong, TracedMonoidal)
+import Proarrow.Category.Monoidal.Strength (LeftTraced, RightTraced)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
-import Proarrow.Core (CategoryOf (..), Hom, type (+->))
+import Proarrow.Core (CategoryOf (..), type (+->))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
 import Proarrow.Monoid (CommutativeMonoid)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
@@ -109,7 +108,7 @@ rotT = runSqt @(F a :** F b :** F c) \((a, b), c) -> (b, c, a)
 -- >>> import Prelude (Int, take)
 -- >>> traceT @Int @[Int] @[Int] (\(a, u) -> (take 3 u, a : u)) 1
 -- [1,1,1]
-traceT :: forall {k} (a :: k) b u. (TracedMonoidal k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
+traceT :: forall {k} (a :: k) b u. (RightTraced k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
 traceT h = runSqt @(F a) @(F b) \a -> Sqt.do
   rec (b, u) <- liftExpr @(F b :** F u) h (a, u)
   b
@@ -120,7 +119,7 @@ traceT h = runSqt @(F a) @(F b) \a -> Sqt.do
 -- >>> loopT @Int @[Int] @[Int] (\(a, u) -> (take 3 u, a : u)) 1
 -- [1,1,1]
 loopT
-  :: forall {k} (a :: k) b u. (Monoidal k, Costrong RightTensor (Hom k), Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
+  :: forall {k} (a :: k) b u. (RightTraced k, Ob a, Ob b, Ob u) => (a ** u ~> b ** u) -> a ~> b
 loopT h = runSqt @(F a) @(F b) \a -> loop @(F u) @(F b) \u -> h -< (a, u)
 
 -- | Feed back the left output with 'coLoop'. Like 'loopT', this needs no swap.
@@ -129,7 +128,7 @@ loopT h = runSqt @(F a) @(F b) \a -> loop @(F u) @(F b) \u -> h -< (a, u)
 -- >>> coLoopT @Int @[Int] @[Int] (\(u, a) -> (a : u, take 3 u)) 1
 -- [1,1,1]
 coLoopT
-  :: forall {k} (a :: k) b u. (Monoidal k, Costrong Tensor (Hom k), Ob a, Ob b, Ob u) => (u ** a ~> u ** b) -> a ~> b
+  :: forall {k} (a :: k) b u. (LeftTraced k, Ob a, Ob b, Ob u) => (u ** a ~> u ** b) -> a ~> b
 coLoopT h = unId P.$ runCoexpr @Id @(Dn (G a)) @(G b) (\b -> coLoop @(G u) @(G a) \u -> (u, b) >- h)
 
 -- | A trace from the duality alone, so for any compact closed category: feed @u@ in along one

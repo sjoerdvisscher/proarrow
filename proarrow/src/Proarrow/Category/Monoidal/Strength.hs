@@ -1,11 +1,11 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
 -- | Profunctor strength for a monoidal action: @'Strong' t p@ lets @p@ absorb the action of @t@
--- via 'act', with 'MonStrong' the self-action (tensor) case; 'Costrong' is the dual, and a
--- 'TracedMonoidal' category is one whose hom-profunctor is costrong for its own tensor.
+-- via 'act', with 'MonStrong' the self-action (tensor) case; 'Costrong' is the dual, and the
+-- two tensor actions give 'LeftTraced' and 'RightTraced' on hom-profunctors.
 module Proarrow.Category.Monoidal.Strength where
 
-import Data.Kind (Constraint)
+import Data.Kind (Constraint, Type)
 import Prelude qualified as P
 
 import Type.Reflection (SomeTypeRep (..), typeRep)
@@ -260,16 +260,45 @@ traceL
    . (Costrong RightTensor p, Ob x, Ob y, Ob u, SymMonoidal k) => p (u ** x) (u ** y) -> p x y
 traceL p = coact @RightTensor @p @(R u) @x @y (dimap (swap @k @x @u) (swap @k @u @y) p) \\ p
 
-class (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
-instance (Costrong Tensor (Hom k), SymMonoidal k) => TracedMonoidal k
+-- | Trace the leftmost wire. Tensoring on the right commutes with this trace.
+class (Monoidal k, Costrong Tensor (Hom k)) => LeftTraced k
 
--- | The structures the free category needs for trace, and those its laws are stated for.
+instance (Monoidal k, Costrong Tensor (Hom k)) => LeftTraced k
+
+-- | Trace the rightmost wire. Tensoring on the left commutes with this trace.
+class (Monoidal k, Costrong RightTensor (Hom k)) => RightTraced k
+
+instance (Monoidal k, Costrong RightTensor (Hom k)) => RightTraced k
+
+-- | Both traces agree under symmetry and tracing a swap gives the identity.
+-- An instance asserts these additional laws.
+class (SymMonoidal k, LeftTraced k, RightTraced k) => TracedMonoidal k
+
+instance TracedMonoidal Type
+
+leftTrace :: forall {k} (p :: CAT k) u x y. (Costrong Tensor p, Ob u, Ob x, Ob y) => p (u ** x) (u ** y) -> p x y
+leftTrace = coact @Tensor @p @u @x @y
+
+rightTrace :: forall {k} (p :: CAT k) u x y. (Costrong RightTensor p, Ob u, Ob x, Ob y) => p (x ** u) (y ** u) -> p x y
+rightTrace = coact @RightTensor @p @(R u) @x @y
+
+type LeftTracedStructures = '[Monoidal, LeftTraced]
+type RightTracedStructures = '[Monoidal, RightTraced]
 type TracedStructures :: [Kind -> Constraint]
-type TracedStructures = '[Monoidal, SymMonoidal, TracedMonoidal]
+type TracedStructures = '[Monoidal, SymMonoidal, LeftTraced, RightTraced, TracedMonoidal]
 
+instance (TracedStructures `Elems` cs) => TracedMonoidal (FREE cs p)
 instance (TracedStructures `Elems` cs) => HasStructure cs (p :: CAT k) TracedMonoidal where
-  data Struct TracedMonoidal a b where
-    CoactTensor :: forall u a b. (Ob u, Ob a, Ob b) => (u **! a) ~> (u **! b) -> Struct TracedMonoidal a b
+  data Struct TracedMonoidal a b
+  sameStructure x = case x of {}
+  foldStructure _ x = case x of {}
+
+instance P.Show (Struct TracedMonoidal a b) where
+  showsPrec _ x = case x of {}
+
+instance (LeftTracedStructures `Elems` cs) => HasStructure cs (p :: CAT k) LeftTraced where
+  data Struct LeftTraced a b where
+    CoactTensor :: forall u a b. (Ob u, Ob a, Ob b) => (u **! a) ~> (u **! b) -> Struct LeftTraced a b
   sameStructure CoactTensor{} CoactTensor{} = P.True
   rebuildStructure @x @y (CoactTensor _) resolve [FreeChild @input body] = do
     (Some @u, _) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @input))
@@ -280,33 +309,81 @@ instance (TracedStructures `Elems` cs) => HasStructure cs (p :: CAT k) TracedMon
     withLowerOb @f @u (withLowerOb @f @a (withLowerOb @f @b (coact @Tensor @_ @(Lower f u))))
       P.<$> go body
 
-instance (WithShow a) => P.Show (Struct TracedMonoidal a b) where
+instance (WithShow a) => P.Show (Struct LeftTraced a b) where
   showsPrec d (CoactTensor body) = P.showParen (d P.> 10) (P.showString "coact " . P.showsPrec 11 body)
 
-instance (TracedStructures `Elems` cs) => Costrong Tensor (Free :: CAT (FREE cs p)) where
+instance (LeftTracedStructures `Elems` cs) => Costrong Tensor (Free :: CAT (FREE cs p)) where
   coact @u body = St (CoactTensor @u body) Nil
 
-instance (TracedStructures `Elems` cs) => Costrong RightTensor (Free :: CAT (FREE cs p)) where
-  coact @(R u) = trace @Free @u
+instance (RightTracedStructures `Elems` cs) => HasStructure cs (p :: CAT k) RightTraced where
+  data Struct RightTraced a b where
+    CoactRightTensor :: forall u a b. (Ob u, Ob a, Ob b) => (a **! u) ~> (b **! u) -> Struct RightTraced a b
+  sameStructure CoactRightTensor{} CoactRightTensor{} = P.True
+  rebuildStructure @x @y (CoactRightTensor _) resolve [FreeChild @input body] = do
+    (_, Some @u) <- freeObjectPair (typeRep @(x **! x)) resolve (SomeTypeRep (typeRep @input))
+    body' <- checkFree @(x **! u) @(y **! u) body
+    P.pure (coact @RightTensor @Free @(R u) body')
+  rebuildStructure _ _ _ = P.Nothing
+  foldStructure @f go (CoactRightTensor @u @a @b body) =
+    withLowerOb @f @u (withLowerOb @f @a (withLowerOb @f @b (coact @RightTensor @_ @(R (Lower f u)))))
+      P.<$> go body
 
--- | The trace laws, for 'trace' over @u@ of @f : x ** u ~> y ** u@: natural in @x@ and @y@,
--- dinatural in @u@ (sliding), trivial over the unit and iterated over a tensor (vanishing),
--- compatible with tensoring on the left (superposing), and the trace of a swap is the identity
--- (yanking). Naturality and superposing move maps outside the trace.
-instance Laws TracedStructures where
+instance (WithShow a) => P.Show (Struct RightTraced a b) where
+  showsPrec d (CoactRightTensor body) = P.showParen (d P.> 10) (P.showString "coactR " . P.showsPrec 11 body)
+
+instance (RightTracedStructures `Elems` cs) => Costrong RightTensor (Free :: CAT (FREE cs p)) where
+  coact @(R u) body = St (CoactRightTensor @u body) Nil
+
+instance Laws LeftTracedStructures where
+  laws =
+    [ Law "naturality" \ @x @y @u @d @e mor -> withOb2 @_ @u @x $ withOb2 @_ @u @y $ withOb2 @_ @u @e $ withOb2 @_ @u @d do
+        f <- mor @(u ** x) @(u ** y) "f"
+        g <- mor @y @d "g"
+        h <- mor @e @x "h"
+        leftTrace @(~>) @u @e @d ((obj @u ** g) . f . (obj @u ** h)) === g . leftTrace @(~>) @u @x @y f . h
+    , Law "sliding" \ @x @y @u @v mor -> withOb2 @_ @u @x $ withOb2 @_ @u @y $ withOb2 @_ @v @x $ withOb2 @_ @v @y do
+        f <- mor @(v ** x) @(u ** y) "f"
+        g <- mor @u @v "g"
+        leftTrace @(~>) @u @x @y (f . (g ** obj @x)) === leftTrace @(~>) @v @x @y ((g ** obj @y) . f)
+    , Law "vanishing (unit)" \ @x @y mor -> withOb2 @_ @Unit @x $ withOb2 @_ @Unit @y do
+        f <- mor @(Unit ** x) @(Unit ** y) "f"
+        leftTrace @(~>) @Unit @x @y f === leftUnitor @_ @y . f . leftUnitorInv @_ @x
+    , Law "vanishing (tensor)" \ @x @y @u @v mor ->
+        withOb2 @_ @u @v $
+          withOb2 @_ @(u ** v) @x $
+            withOb2 @_ @(u ** v) @y $
+              withOb2 @_ @v @x $
+                withOb2 @_ @v @y $
+                  withOb2 @_ @u @(v ** x) $ withOb2 @_ @u @(v ** y) do
+                    f <- mor @((u ** v) ** x) @((u ** v) ** y) "f"
+                    leftTrace @(~>) @(u ** v) @x @y f
+                      === leftTrace @(~>) @v @x @y
+                        (leftTrace @(~>) @u @(v ** x) @(v ** y) (associator @_ @u @v @y . f . associatorInv @_ @u @v @x))
+    , Law "superposing" \ @x @y @u @w mor ->
+        withOb2 @_ @u @x $
+          withOb2 @_ @u @y $
+            withOb2 @_ @x @w $
+              withOb2 @_ @y @w $
+                withOb2 @_ @(u ** x) @w $ withOb2 @_ @(u ** y) @w do
+                  f <- mor @(u ** x) @(u ** y) "f"
+                  leftTrace @(~>) @u @(x ** w) @(y ** w) (associator @_ @u @y @w . (f ** obj @w) . associatorInv @_ @u @x @w)
+                    === leftTrace @(~>) @u @x @y f ** obj @w
+    ]
+
+instance Laws RightTracedStructures where
   laws =
     [ Law "naturality" \ @x @y @u @d @e mor -> withOb2 @_ @x @u $ withOb2 @_ @y @u $ withOb2 @_ @e @u $ withOb2 @_ @d @u do
         f <- mor @(x ** u) @(y ** u) "f"
         g <- mor @y @d "g"
         h <- mor @e @x "h"
-        trace @(~>) @u @e @d ((g ** obj @u) . f . (h ** obj @u)) === g . trace @(~>) @u @x @y f . h
+        rightTrace @(~>) @u @e @d ((g ** obj @u) . f . (h ** obj @u)) === g . rightTrace @(~>) @u @x @y f . h
     , Law "sliding" \ @x @y @u @v mor -> withOb2 @_ @x @u $ withOb2 @_ @y @u $ withOb2 @_ @x @v $ withOb2 @_ @y @v do
         f <- mor @(x ** v) @(y ** u) "f"
         g <- mor @u @v "g"
-        trace @(~>) @u @x @y (f . (obj @x ** g)) === trace @(~>) @v @x @y ((obj @y ** g) . f)
+        rightTrace @(~>) @u @x @y (f . (obj @x ** g)) === rightTrace @(~>) @v @x @y ((obj @y ** g) . f)
     , Law "vanishing (unit)" \ @x @y mor -> withOb2 @_ @x @Unit $ withOb2 @_ @y @Unit do
         f <- mor @(x ** Unit) @(y ** Unit) "f"
-        trace @(~>) @Unit @x @y f === rightUnitor @_ @y . f . rightUnitorInv @_ @x
+        rightTrace @(~>) @Unit @x @y f === rightUnitor @_ @y . f . rightUnitorInv @_ @x
     , Law "vanishing (tensor)" \ @x @y @u @v mor ->
         withOb2 @_ @u @v $
           withOb2 @_ @x @(u ** v) $
@@ -316,8 +393,9 @@ instance Laws TracedStructures where
                   withOb2 @_ @(x ** u) @v $
                     withOb2 @_ @(y ** u) @v do
                       f <- mor @(x ** (u ** v)) @(y ** (u ** v)) "f"
-                      trace @(~>) @(u ** v) @x @y f
-                        === trace @(~>) @u @x @y (trace @(~>) @v @(x ** u) @(y ** u) (associatorInv @_ @y @u @v . f . associator @_ @x @u @v))
+                      rightTrace @(~>) @(u ** v) @x @y f
+                        === rightTrace @(~>) @u @x @y
+                          (rightTrace @(~>) @v @(x ** u) @(y ** u) (associatorInv @_ @y @u @v . f . associator @_ @x @u @v))
     , Law "superposing" \ @x @y @u @w mor ->
         withOb2 @_ @x @u $
           withOb2 @_ @y @u $
@@ -326,7 +404,16 @@ instance Laws TracedStructures where
                 withOb2 @_ @w @(x ** u) $
                   withOb2 @_ @w @(y ** u) do
                     f <- mor @(x ** u) @(y ** u) "f"
-                    trace @(~>) @u @(w ** x) @(w ** y) (associatorInv @_ @w @y @u . (obj @w ** f) . associator @_ @w @x @u)
-                      === obj @w ** trace @(~>) @u @x @y f
-    , Law "yanking" \ @u _ -> withOb2 @_ @u @u (trace @(~>) @u @u @u (swap @_ @u @u) === obj @u)
+                    rightTrace @(~>) @u @(w ** x) @(w ** y) (associatorInv @_ @w @y @u . (obj @w ** f) . associator @_ @w @x @u)
+                      === obj @w ** rightTrace @(~>) @u @x @y f
     ]
+
+instance Laws TracedStructures where
+  laws =
+    [Law ("left " P.++ name) (\ @a @b @c @d @e @f -> law @a @b @c @d @e @f) | Law name law <- laws @LeftTracedStructures]
+      P.++ [Law ("right " P.++ name) (\ @a @b @c @d @e @f -> law @a @b @c @d @e @f) | Law name law <- laws @RightTracedStructures]
+      P.++ [ Law "coherence" \ @x @y @u mor -> withOb2 @_ @x @u $ withOb2 @_ @y @u do
+               f <- mor @(x ** u) @(y ** u) "f"
+               trace @(~>) @u @x @y f === rightTrace @(~>) @u @x @y f
+           , Law "yanking" \ @u _ -> withOb2 @_ @u @u (rightTrace @(~>) @u @u @u (swap @_ @u @u) === obj @u)
+           ]

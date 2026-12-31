@@ -42,8 +42,9 @@ import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius, Hypergraph, Sized (..), cap, cup)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev qualified as Rev
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal)
 import Proarrow.Category.Monoidal.Strictified
   ( IsList (..)
   , Strictified (Str, unStr)
@@ -504,7 +505,18 @@ instance Costrong Tensor Svg where
     withEraseAppend @as @xs $
       withEraseAppend @as @ys $
         withIsListErase @as $
-          svg (coact @Tensor @Dot @(Dot.D (Erase as)) @(Dot.D (Erase xs)) @(Dot.D (Erase ys)) f) (Trace (wireKinds @as) l)
+          svg (coact @Tensor @Dot @(Dot.D (Erase as)) @(Dot.D (Erase xs)) @(Dot.D (Erase ys)) f) (Trace OnLeft (wireKinds @as) l)
+
+instance Costrong Rev.RightTensor Svg where
+  coact @(Rev.R (S as)) @(S xs) @(S ys) (Svg f l) =
+    withEraseAppend @xs @as $
+      withEraseAppend @ys @as $
+        withIsListErase @as $
+          svg
+            (coact @Rev.RightTensor @Dot @(Rev.R (Dot.D (Erase as))) @(Dot.D (Erase xs)) @(Dot.D (Erase ys)) f)
+            (Trace OnRight (wireKinds @as) l)
+
+instance TracedMonoidal SVG
 
 -- | Derived operations are drawn as what they are made of.
 instance Labelled SVG where
@@ -574,8 +586,8 @@ data Diagram
     Seq Diagram Diagram
   | -- | two diagrams side by side
     Beside Diagram Diagram
-  | -- | the first inputs and outputs, of the given kinds, fed back
-    Trace [WireKind] Diagram
+  | -- | inputs and outputs on the given side fed back
+    Trace Side [WireKind] Diagram
   deriving (Show)
 
 -- | What a box stands for: an arrow, drawn as an outline, or an element of a profunctor that a
@@ -595,7 +607,7 @@ data BendKind = Cup | Cap
 data Grouping = LeftFirst | RightFirst
   deriving (Show)
 
--- | Which side of the other wires a unit wire joins them.
+-- | Which end of a tensor a unitor or trace acts on.
 data Side = OnLeft | OnRight
   deriving (Show)
 
@@ -619,7 +631,7 @@ hideUnits = \case
   UnitStart -> straight []
   Seq a b -> rebuild [hideUnits a, hideUnits b]
   Beside a b -> besides [hideUnits a, hideUnits b]
-  Trace ks d -> Trace (noUnits ks) (hideUnits d)
+  Trace side ks d -> Trace side (noUnits ks) (hideUnits d)
   where
     straight ks = Straight ks ks
 
@@ -654,7 +666,7 @@ kindsIn = \case
   UnitStart -> []
   Seq a _ -> kindsIn a
   Beside a b -> kindsIn a ++ kindsIn b
-  Trace ks d -> drop (length ks) (kindsIn d)
+  Trace side ks d -> snd (splitFeedback side (length ks) (kindsIn d))
 
 -- | The kinds of the wires coming out of a diagram.
 kindsOut :: Diagram -> [WireKind]
@@ -678,7 +690,7 @@ kindsOut = \case
   UnitStart -> [UnitWire]
   Seq _ b -> kindsOut b
   Beside a b -> kindsOut a ++ kindsOut b
-  Trace ks d -> drop (length ks) (kindsOut d)
+  Trace side ks d -> snd (splitFeedback side (length ks) (kindsOut d))
 
 -- | The steps of a stack, top to bottom.
 steps :: Diagram -> [Diagram]
@@ -767,7 +779,7 @@ slide = along False . along True
       _ -> False
     inner down = \case
       d@(Seq _ _) -> along down d
-      Trace ks d -> Trace ks (along down d)
+      Trace side ks d -> Trace side ks (along down d)
       d -> d
     -- the wire at position @q@ followed through the steps: @Nothing@ once the point is put just
     -- before what uses it, and the position it leaves at if it passes all of them
@@ -813,7 +825,7 @@ bends = rebuild . fuse . concatMap inner . steps
   where
     inner = \case
       Beside a b -> [Beside (bends a) (bends b)]
-      Trace ks d -> [Trace ks (bends d)]
+      Trace side ks d -> [Trace side ks (bends d)]
       d -> [d]
     fuse = \case
       Points MergePoint ks : rest
@@ -864,7 +876,7 @@ layout o =
       UnitStart -> Stage (mirror unitEnd)
       Seq a b -> compose (go b) (go a)
       Beside a b -> tensor (go a) (go b)
-      Trace ks d -> Stage (loops (length ks) (toGeo slot (go d)))
+      Trace side ks d -> Stage (loops side (length ks) (toGeo slot (go d)))
 
 -- | The boundary wires that are drawn with the given options.
 visible :: Options -> [(String, WireKind)] -> [(String, WireKind)]
@@ -1288,30 +1300,40 @@ mirror g = g{geoIns = geoOuts g, geoOuts = geoIns g, geoShapes = map flipShape (
       Boundary a s -> Boundary (f a) s
       Equals a -> Equals (f a)
 
--- | The first @k@ wires fed back from the outputs to the inputs, each looping round the side where
+-- | Separate the feedback wires from those continuing through the diagram.
+splitFeedback :: Side -> Int -> [a] -> ([a], [a])
+splitFeedback OnLeft k xs = splitAt k xs
+splitFeedback OnRight k xs = let (rest, feedback) = splitAt (length xs - k) xs in (feedback, rest)
+
+-- | The outer @k@ wires fed back from the outputs to the inputs, each looping round the side where
 -- it crosses fewer other wires. The loops on one side are nested: the one whose ends are nearest
 -- that side runs innermost.
-loops :: Int -> Geo -> Geo
-loops k g =
+loops :: Side -> Int -> Geo -> Geo
+loops side k g =
   Geo
     { geoWidth = left + w + right
     , geoHeight = depth + h + depth
-    , geoIns = map (shiftPort left) (drop k (geoIns g))
-    , geoOuts = map (shiftPort left) (drop k (geoOuts g))
+    , geoIns = map (shiftPort left) inputs
+    , geoOuts = map (shiftPort left) outputs
     , geoShapes =
         map (move left depth) (geoShapes g)
-          ++ [Piece u (Line (x + left, 0) (x + left, depth)) | Port x u _ <- drop k (geoIns g)]
-          ++ [Piece u (Line (x + left, depth + h) (x + left, depth + h + depth)) | Port x u _ <- drop k (geoOuts g)]
+          ++ [Piece u (Line (x + left, 0) (x + left, depth)) | Port x u _ <- inputs]
+          ++ [Piece u (Line (x + left, depth + h) (x + left, depth + h + depth)) | Port x u _ <- outputs]
           ++ zipWith (loop 0 (\d -> left - d)) [1 ..] (List.sortOn (\(a, b, _) -> min a b) lefts)
-          ++ zipWith (loop (loopGap / 2) (\d -> left + w + d)) [1 ..] (List.sortOn (\(a, b, _) -> negate (max a b)) rights)
+          ++ zipWith
+            (loop (if null lefts then 0 else loopGap / 2) (\d -> left + w + d))
+            [1 ..]
+            (List.sortOn (\(a, b, _) -> negate (max a b)) rights)
     }
   where
     w = geoWidth g
     h = geoHeight g
-    (lefts, rights) = List.partition goesLeft [(portX a, portX b, portKind a) | (a, b) <- take k (zip (geoIns g) (geoOuts g))]
+    (ins, inputs) = splitFeedback side k (geoIns g)
+    (outs, outputs) = splitFeedback side k (geoOuts g)
+    (lefts, rights) = List.partition goesLeft [(portX a, portX b, portKind a) | (a, b) <- zip ins outs]
     -- a loop goes round the side where it crosses fewer of the wires that carry on, and round the
     -- side its ends are nearest to when that is a tie
-    carryOn = map portX (drop k (geoIns g) ++ drop k (geoOuts g))
+    carryOn = map portX (inputs ++ outputs)
     goesLeft (a, b, _) =
       let crossLeft = length (filter (< min a b) carryOn)
           crossRight = length (filter (> max a b) carryOn)
@@ -1438,7 +1460,40 @@ lawSvgs = lawSvgsWith @cs defaultOptions
 -- variables are single wires @'Wire' "a"@ to @'Wire' "f"@, and the arrows a law asks for are 'node's with the names
 -- it gives them.
 lawSvgsWith :: forall (cs :: [Kind -> Constraint]). (Laws cs, All cs SVG) => Options -> [(String, String)]
-lawSvgsWith o = [(lawName law, draw law) | law <- laws @cs]
+lawSvgsWith o = drawLaws @cs (renderEquationWith o)
+
+-- | Draw the same equations with tensor order reversed, as in 'Rev.REV'.
+-- In particular, the right closure laws become the left closure laws.
+revLawSvgsWith :: forall (cs :: [Kind -> Constraint]). (Laws cs, All cs SVG) => Options -> [(String, String)]
+revLawSvgsWith o = drawLaws @cs draw
+  where
+    draw :: forall as bs. Svg (S as) (S bs) -> Svg (S as) (S bs) -> String
+    draw (Svg _ l) (Svg _ r) = sideBySideWithBoundary o (reverse (wires @as)) (reverse (wires @bs)) (map reverseTensor [l, r])
+
+-- | Reflect a diagram across its vertical axis before laying out wires and labels.
+reverseTensor :: Diagram -> Diagram
+reverseTensor = \case
+  Ident ks -> Ident (reverse ks)
+  Permute c ks p -> Permute c (reverse ks) (map (\i -> length ks - 1 - i) (reverse p))
+  Straight ks ls -> Straight (reverse ks) (reverse ls)
+  Node bk s ks os -> Node bk s (reverse ks) (reverse os)
+  Points pk ks -> Points pk (reverse ks)
+  Bend b ka kd -> Bend b (reverse kd) (reverse ka)
+  Rebracket g ka kb kc -> Rebracket (case g of LeftFirst -> RightFirst; RightFirst -> LeftFirst) (reverse kc) (reverse kb) (reverse ka)
+  Unitor s d ks -> Unitor (other s) d (reverse ks)
+  UnitEnd -> UnitEnd
+  UnitStart -> UnitStart
+  Seq a b -> Seq (reverseTensor a) (reverseTensor b)
+  Beside a b -> Beside (reverseTensor b) (reverseTensor a)
+  Trace s ks d -> Trace (other s) (reverse ks) (reverseTensor d)
+  where
+    other OnLeft = OnRight
+    other OnRight = OnLeft
+
+drawLaws
+  :: forall (cs :: [Kind -> Constraint])
+   . (Laws cs, All cs SVG) => (forall as bs. Svg (S as) (S bs) -> Svg (S as) (S bs) -> String) -> [(String, String)]
+drawLaws renderLaw = [(lawName law, draw law) | law <- laws @cs]
   where
     draw :: Law cs -> String
     draw (Law _ body) = withSides
@@ -1446,7 +1501,7 @@ lawSvgsWith o = [(lawName law, draw law) | law <- laws @cs]
           (body @(S '[Wire "a"]) @(S '[Wire "b"]) @(S '[Wire "c"]) @(S '[Wire "d"]) @(S '[Wire "e"]) @(S '[Wire "f"]) lawNode)
       )
       \l@Svg{} r ->
-        renderEquationWith o l r
+        renderLaw l r
 
 -- | The laws of the profunctor class @c@ drawn with the 'defaultOptions', see 'proLawSvgsWith'.
 proLawSvgs :: forall (c :: (SVG +-> SVG) -> Constraint). (ProLaws c, c (Id :: CAT SVG)) => [(String, String)]

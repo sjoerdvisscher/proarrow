@@ -64,8 +64,9 @@ import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius, Hypergraph, Sized (..), cap, cup)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
+import Proarrow.Category.Monoidal.Rev qualified as Rev
 import Proarrow.Category.Monoidal.StarAutonomous (ExpSA, StarAutonomous (..), applySA, currySA, expSA)
-import Proarrow.Category.Monoidal.Strength (Costrong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal, trace)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), HasBiproducts)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CAT, CategoryOf (..), Is, Profunctor (..), Promonad (..), UN, dimapDefault, type (+->))
@@ -629,6 +630,11 @@ instance (Scalar e) => CompactClosed (TNET e) where
 
 instance (Scalar e, MonoidalAction (t :: (TNET e, TNET e) +-> TNET e)) => Costrong t (TensorNetwork :: CAT (TNET e)) where
   coact @x = coactCC @t @x
+
+instance (Scalar e) => Costrong Rev.RightTensor (TensorNetwork :: CAT (TNET e)) where
+  coact @(Rev.R u) = trace @(TensorNetwork :: CAT (TNET e)) @u
+
+instance (Scalar e) => TracedMonoidal (TNET e)
 
 -- | Merging each wire with its partner, and the unit.
 instance (Scalar e, KnownListOf KnownNat ns) => Monoid (TN ns :: TNET e) where

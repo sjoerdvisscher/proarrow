@@ -138,7 +138,7 @@ contractionTree = \case
   Svg.Node _ title _ _ -> title
   Svg.Seq a b -> join (contractionTree a) (contractionTree b)
   Svg.Beside a b -> join (contractionTree a) (contractionTree b)
-  Svg.Trace _ d -> contractionTree d
+  Svg.Trace _ _ d -> contractionTree d
   _ -> ""
   where
     join "" b = b
