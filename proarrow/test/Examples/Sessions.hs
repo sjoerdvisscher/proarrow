@@ -20,7 +20,7 @@ import Prelude hiding (id, (*), (**), (.))
 
 import Proarrow.Adjunction (AdjMonad)
 import Proarrow.Category.Instance.Linear (LINEAR (..), Linear (..), Ur (..), counitUr, unLinear)
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole, dualityCounitSA)
 import Proarrow.Category.Monoidal.StarAutonomous (StarAutonomous (..))

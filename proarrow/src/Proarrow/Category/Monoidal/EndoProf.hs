@@ -13,7 +13,7 @@ import Data.Kind (Constraint)
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Sub (SUBCAT (..), Sub (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
 import Proarrow.Category.Monoidal.Distributive (Traversable)
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..))
@@ -63,7 +63,9 @@ instance (CategoryOf k) => MonoidalProfunctor (Endo :: CAT (ENDO k)) where
   one = Endo Path.idN
   Endo f ** Endo g = Endo (f `o` g)
 
-instance (CategoryOf k) => Monoidal (ENDO k) where
+instance (CategoryOf k) => Monoidal (ENDO k)
+
+instance (CategoryOf k) => Premonoidal (ENDO k) where
   type Unit = E Id
   type E p ** E q = E (p :.: q)
   withOb2 @(E _) @(E _) r = r

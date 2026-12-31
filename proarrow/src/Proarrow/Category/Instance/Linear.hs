@@ -21,7 +21,7 @@ import Unsafe.Coerce (unsafeCoerce)
 import Prelude (Bool (..), Either (..), Eq (..), Show (..), error, showParen, showString, (&&), (>))
 import Prelude qualified as P
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (CoprodAction)
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -72,7 +72,9 @@ instance MonoidalProfunctor Linear where
   Linear f ** Linear g = Linear \(x, y) -> (f x, g y)
 
 -- | Tuples as monoidal tensor. Tuples are not the binary product in LINEAR.
-instance Monoidal LINEAR where
+instance Monoidal LINEAR
+
+instance Premonoidal LINEAR where
   {-# INLINE withOb2 #-}
   {-# INLINE leftUnitor #-}
   {-# INLINE leftUnitorInv #-}

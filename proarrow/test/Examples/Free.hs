@@ -33,7 +33,7 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.OpenHypergraph (sameSort)
 import Proarrow.Category.Instance.Paths (EqGen (..), SomeGenerator (..))
 import Proarrow.Category.Instance.Sub (Forget, SUBCAT (..), Sub (..))
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), (**))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), SymMonoidal (..), (**))
 import Proarrow.Category.Monoidal.Closed (ClosedStructures, RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (distL, distR), DistributiveStructures, distLInv)
 import Proarrow.Category.Monoidal.Strength

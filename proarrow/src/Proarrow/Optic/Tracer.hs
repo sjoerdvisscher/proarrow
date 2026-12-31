@@ -16,7 +16,7 @@ module Proarrow.Optic.Tracer where
 
 import Prelude (($))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Tensor, type (**))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), Tensor, type (**))
 import Proarrow.Category.Monoidal.Action (ActionAt)
 import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), obj, (\\), type (+->))

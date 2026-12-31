@@ -17,7 +17,7 @@ import Prelude qualified as P
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.FinSet (FINSET (..), FinSet (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
@@ -167,7 +167,9 @@ instance MonoidalProfunctor FinRel where
       withOb2 @_ @(FR ml) @(FR mr) $
         FinRel (concatMap (\l' -> P.fmap (mult l') r) l)
 
-instance Monoidal FINREL where
+instance Monoidal FINREL
+
+instance Premonoidal FINREL where
   type FR a ** FR b = FR (Mult a b)
   type Unit = FR Nat1
   withOb2 @(FR a) @b r = case snat @a of

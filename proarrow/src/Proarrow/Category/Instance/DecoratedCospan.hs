@@ -12,7 +12,7 @@ module Proarrow.Category.Instance.DecoratedCospan where
 import Data.Kind (Type)
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
 import Proarrow.Category.Monoidal.Applicative (Alternative (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
@@ -71,7 +71,9 @@ instance (HasPushouts k, HasCoproducts k, Alternative f) => MonoidalProfunctor (
   one = id
   DecCospan @c1 l1 l2 s ** DecCospan @c2 r1 r2 t =
     withObCoprod @k @c1 @c2 (DecCospan (l1 +++ r1) (l2 +++ r2) (alt id (s, t))) \\ l1 \\ r1
-instance (HasPushouts k, HasCoproducts k, Alternative f) => Monoidal (DECCOSPAN (f :: k -> Type)) where
+instance (HasPushouts k, HasCoproducts k, Alternative f) => Monoidal (DECCOSPAN (f :: k -> Type))
+
+instance (HasPushouts k, HasCoproducts k, Alternative f) => Premonoidal (DECCOSPAN (f :: k -> Type)) where
   type DC a ** DC b = DC (a || b)
   type Unit = DC InitialObject
   withOb2 @(DC a) @(DC b) r = withObCoprod @k @a @b r

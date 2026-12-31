@@ -90,7 +90,7 @@ import Prelude qualified as P
 import Proarrow.Category.Instance.DecoratedCospan (DECCOSPAN (..), DecCospan (..))
 import Proarrow.Category.Instance.FinHask (FINHASK (..), FinHask (..), unionFind)
 import Proarrow.Category.Instance.Sub (SUBCAT (..), Sub (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, Tensor, type (**))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal, Tensor, type (**))
 import Proarrow.Category.Monoidal.Applicative (Alternative (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius, Hypergraph, Sized (..), cupS, traceHG)

@@ -10,7 +10,7 @@ import Proarrow.Category.Instance.Kleisli (Kleisli (..))
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Prelude hiding ((.))
 
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
+import Proarrow.Category.Monoidal (Premonoidal (..), SymMonoidal)
 import Proarrow.Category.Monoidal.Rev (RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong, Freyd)
 import Proarrow.Core (CAT)

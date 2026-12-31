@@ -3,7 +3,13 @@
 module Proarrow.Category.Monoidal.Rev where
 
 import Proarrow.Category.Instance.Product ((:**:) (..))
-import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal
+  ( CommutativePromonad
+  , Monoidal
+  , MonoidalProfunctor (..)
+  , Premonoidal (..)
+  , SymMonoidal (..)
+  )
 import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
@@ -57,7 +63,11 @@ instance (MonoidalProfunctor p) => MonoidalProfunctor (Rev p) where
   Rev f ** Rev g = Rev (g ** f)
 
 -- | The flipped tensor.
-instance (Monoidal k) => Monoidal (REV k) where
+instance (Monoidal k) => Monoidal (REV k)
+
+instance (Premonoidal k) => Premonoidal (REV k) where
+  wireRight (Rev f) @(R x) = Rev (wireLeft f @x)
+  wireLeft (Rev f) @(R x) = Rev (wireRight f @x)
   type Unit = R Unit
   type R a ** R b = R (b ** a)
   withOb2 @(R a) @(R b) r = withOb2 @k @b @a r

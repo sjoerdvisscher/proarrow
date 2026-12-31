@@ -12,7 +12,7 @@ module Proarrow.Category.Instance.Cps (CPS (..), Cps (..), answerUnit) where
 
 import Prelude (type (~))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), toEl)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), linDistDefault, linDistInvDefault)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix (..))
@@ -44,7 +44,9 @@ instance (Monoidal k) => MonoidalProfunctor (Cps :: CAT (CPS (r :: k))) where
   one = Cps one
   Cps f ** Cps g = Cps (f ** g)
 
-instance (Monoidal k) => Monoidal (CPS (r :: k)) where
+instance (Monoidal k) => Monoidal (CPS (r :: k))
+
+instance (Monoidal k) => Premonoidal (CPS (r :: k)) where
   type Unit = C Unit
   type a ** b = C (UN C a ** UN C b)
   withOb2 @(C a) @(C b) r = withOb2 @k @a @b r

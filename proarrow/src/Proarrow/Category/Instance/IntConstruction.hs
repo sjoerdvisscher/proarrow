@@ -9,7 +9,15 @@ module Proarrow.Category.Instance.IntConstruction where
 
 import Prelude (($), type (~))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, SymMonoidal (..), first, second, swap)
+import Proarrow.Category.Monoidal
+  ( Monoidal
+  , MonoidalProfunctor
+  , Premonoidal (..)
+  , SymMonoidal (..)
+  , first
+  , second
+  , swap
+  )
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
@@ -71,7 +79,9 @@ instance (TracedMonoidal k) => MonoidalProfunctor (IntConstruction :: CAT (INT k
           ((am, cm), (bp, dp))
 
 -- | The monoidal tensor is pointwise, tensoring of the plus and minus parts.
-instance (TracedMonoidal k) => Monoidal (INT k) where
+instance (TracedMonoidal k) => Monoidal (INT k)
+
+instance (TracedMonoidal k) => Premonoidal (INT k) where
   type Unit = I Unit Unit
   type a ** b = I (IntPlus a ** IntPlus b) (IntMinus a ** IntMinus b)
   withOb2 @a @b r = withOb2 @k @(IntPlus a) @(IntPlus b) (withOb2 @k @(IntMinus a) @(IntMinus b) r)

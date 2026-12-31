@@ -9,8 +9,9 @@ import Proarrow.Category.Instance.Nat (Nat (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
   ( CommutativePromonad
-  , Monoidal (..)
+  , Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (..)
   , Tensor
   , first

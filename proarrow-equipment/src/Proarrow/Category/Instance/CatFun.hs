@@ -64,7 +64,9 @@ instance M.MonoidalProfunctor (Bi :: CAT (BI FUNK)) where
   one = id
   Bi @(FUN f) ** Bi @(FUN g) = Bi @(FUN (f :**: g))
 
-instance M.Monoidal (BI FUNK) where
+instance M.Monoidal (BI FUNK)
+
+instance M.Premonoidal (BI FUNK) where
   type Unit = B ()
   type j ** k = B (UN B j, UN B k)
   withOb2 r = r

@@ -21,8 +21,8 @@ import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..), KleisliFo
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Coclosed ()
-import Proarrow.Category.Monoidal.Rev (Rev (..))
-import Proarrow.Category.Monoidal.Strength (first', premon, second')
+import Proarrow.Category.Monoidal.Rev (Rev (..), RightTensor)
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..), first', premon, second')
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), Coprod (..))
 import Proarrow.Core (CAT, CategoryOf (..), Promonad (..), UN, type (+->))
 import Proarrow.Functor (Prelude (..))
@@ -72,12 +72,16 @@ test =
             liftLog w = WriterT (id :.: w)
             expected = (["left", "right"], ("left", "right"))
             Writer sequenced = second' @String right . first' @() left
+            Kleisli (Writer leftFirst) = M.second @(KL String) (Kleisli right) . M.first @(KL ()) (Kleisli left)
+            Kleisli (Writer rightFirst) = M.first @(KL String) (Kleisli left) . M.second @(KL ()) (Kleisli right)
             sequencedT = second' @String (liftLog right) . first' @() (liftLog left)
             Op (Writer opposite) = Op left M.** Op right
             Rev (Op (Writer reversed)) = premon (Rev (Op left)) (Rev (Op right))
             Writer paired = premon left right
             Writer tensored = left M.** right
         expect "strengths" expected (sequenced ((), ()))
+        expect "Kleisli left first" expected (leftFirst ((), ()))
+        expect "Kleisli right first" (["right", "left"], ("left", "right")) (rightFirst ((), ()))
         expect "opposite" expected (opposite ((), ()))
         expect "reversed tensor" (["right", "left"], ("right", "left")) (reversed ((), ()))
         expect "premon" expected (paired ((), ()))
@@ -222,6 +226,11 @@ instance (TestingEqShow a) => TestingEqShow (Pair a) where
   eqP (Pair (l1, l2)) (Pair (r1, r2)) = liftA2 (&&) (eqP l1 r1) (eqP l2 r2)
   showP (Pair (x, y)) = "Pair " ++ showP x ++ " " ++ showP y
 
+instance Strong M.Tensor (Costar (Prelude Pair)) where
+  act f = id M.** f
+instance Strong RightTensor (Costar (Prelude Pair)) where
+  act f = f M.** id
+instance Freyd (Costar (Prelude Pair))
 instance M.CommutativePromonad (Costar (Prelude Pair))
 
 instance Promonad (Costar (Prelude Pair)) where

@@ -31,7 +31,7 @@ import Prelude hiding (id, (**), (.))
 import Proarrow.Category.Instance.Circuit
 import Proarrow.Category.Instance.OpenHypergraph qualified as HG
 import Proarrow.Category.Instance.Simulator (runSimulator)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal)
 import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)

@@ -26,7 +26,7 @@ import Proarrow.Category.Instance.Free
   )
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Closed (Closed, RightClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), DualF, dualObj)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), obj)

@@ -25,7 +25,7 @@ import Proarrow.Category.Enriched.Thin
   , withLookupMapWrap
   )
 import Proarrow.Category.Instance.Bool (BOOL (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
@@ -327,7 +327,9 @@ instance (MonoidalOrdinal n) => MonoidalProfunctor (LTE :: CAT (ORDINAL n)) wher
   one = id
   f ** g = f *** g
 
-instance (MonoidalOrdinal n) => Monoidal (ORDINAL n) where
+instance (MonoidalOrdinal n) => Monoidal (ORDINAL n)
+
+instance (MonoidalOrdinal n) => Premonoidal (ORDINAL n) where
   type Unit = TerminalObject
   type a ** b = a && b
   withOb2 @a @b = withObProd @(ORDINAL n) @a @b

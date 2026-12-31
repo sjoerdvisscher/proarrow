@@ -8,7 +8,7 @@
 module Proarrow.Optic.Getter where
 
 import Data.Kind (Type)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..))
 import Prelude (($))
 
 import Proarrow.Colimit.BinaryCoproduct (Coproduct, HasCoproducts, rgt)

@@ -38,7 +38,7 @@ module Proarrow.Tools.Sequent.Internal.Sequent
 
 import Data.Kind (Type)
 import GHC.TypeNats (Nat)
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..))
 import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), lmap, rmap)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))

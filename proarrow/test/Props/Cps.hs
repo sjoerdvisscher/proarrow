@@ -12,7 +12,7 @@ import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.Duploid (DUPLOID, Duploid (..))
 import Proarrow.Category.Instance.Duploid qualified as D
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (unOp))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), uncurry, uncurryL)
 import Proarrow.Category.Monoidal.Cut (cutWithN, cutWithP)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole (..), uncurryDual)

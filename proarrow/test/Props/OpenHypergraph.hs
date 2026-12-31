@@ -63,7 +63,7 @@ import Proarrow.Category.Instance.OpenHypergraph
   , unsafeOpenHypergraph
   )
 import Proarrow.Category.Instance.Sub (SUBCAT (..), Sub (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Hypergraph (Hypergraph, Sized (..), cap, cup, traceHG)
 import Proarrow.Category.Monoidal.Strictified (Fold, Strictified (..), singleton)
 import Proarrow.Core (Any, CAT, CategoryOf (..), Promonad (..), UN, obj)

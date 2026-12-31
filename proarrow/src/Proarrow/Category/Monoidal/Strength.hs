@@ -24,7 +24,14 @@ import Proarrow.Category.Instance.Free
   )
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor, type (**!))
+import Proarrow.Category.Monoidal
+  ( Monoidal
+  , MonoidalProfunctor (..)
+  , Premonoidal (..)
+  , SymMonoidal (..)
+  , Tensor
+  , type (**!)
+  )
 import Proarrow.Category.Monoidal.Action (Act, CoprodAction, MonoidalAction, ProdAction, actHom)
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), swapCoprod)

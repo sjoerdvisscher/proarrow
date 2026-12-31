@@ -11,7 +11,7 @@ import Data.Kind (Type)
 import Prelude (const)
 
 import Proarrow.Adjunction (Adjunction)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
 import Proarrow.Colimit.BinaryCoproduct (Coprod (..), HasBinaryCoproducts (..), HasCoproducts)
 import Proarrow.Colimit.Initial (HasInitialObject (..))

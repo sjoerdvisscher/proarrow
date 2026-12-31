@@ -11,7 +11,7 @@ import Data.Type.Nat (Nat (..))
 import Prelude qualified as P
 
 import Proarrow.Category.Enriched.Thin (Enumerable (..), Finite (..), Indexed (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
@@ -39,7 +39,9 @@ instance (Monoid m) => CategoryOf (MONOID m) where
 instance (CommutativeMonoid m) => MonoidalProfunctor (Mon :: CAT (MONOID m)) where
   one = Mon mempty
   Mon f ** Mon g = Mon (combine f g)
-instance (CommutativeMonoid m) => Monoidal (MONOID m) where
+instance (CommutativeMonoid m) => Monoidal (MONOID m)
+
+instance (CommutativeMonoid m) => Premonoidal (MONOID m) where
   type Unit = M
   type M ** M = M
   withOb2 r = r

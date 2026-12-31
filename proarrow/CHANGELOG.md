@@ -122,8 +122,17 @@
   with `dual` requires `Num` on the entries. To replace `ZX.transpose`, wrap
   the sparse matrix in `ZX` first, which requires `KnownNat` for both dimensions.
   For complex matrices, `dagger` still conjugates the entries as well.
-* **Breaking**. The tensor on `KLEISLI p` now requires `CommutativePromonad p`
-  from `Proarrow.Category.Monoidal`. Use `testCommutativePromonad` to check
+* **Breaking**. `Premonoidal` is the new superclass of `Monoidal`.
+  Move `Unit`, type `(**)`, `withOb2`, the unitors and associators to
+  `instance Premonoidal k` and keep an empty `instance Monoidal k`.
+  Import `Premonoidal (..)` for the moved methods and associated types.
+  The new methods `wireLeft` and `wireRight` default to the monoidal
+  tensor. `first` and `second` now need only `Premonoidal`.
+* **Breaking**. `Freyd p` gives `Premonoidal (KLEISLI p)`. Sequent's `(**)`,
+  `skip` and `for_` now support commands with empty contexts in both
+  `KleisliFree p` and `KleisliForget p`, including ordered effects.
+  `Monoidal (KLEISLI p)` additionally requires `CommutativePromonad p`.
+  Use `testCommutativePromonad` to check
   that pairing preserves identities and satisfies interchange. Instances
   include `Writer` with a commutative log monoid and `Reader` with a
   cocommutative environment comonoid. For ordered effects use `premon` from `Freyd`.

@@ -24,7 +24,7 @@ import Prelude hiding (Monoid, id, (**), (.))
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.Cost (withPlusIsNat)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
@@ -150,7 +150,9 @@ instance MonoidalProfunctor ZX where
             ]
 
 -- | Addition of the number of qubits as monoidal tensor. This is the Kronecker product of the matrices.
-instance Monoidal Nat where
+instance Monoidal Nat
+
+instance Premonoidal Nat where
   type Unit = 0
   type p ** q = p + q
   withOb2 @a @b r = withPlusIsNat @a @b r

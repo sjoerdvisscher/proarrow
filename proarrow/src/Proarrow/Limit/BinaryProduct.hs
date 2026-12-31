@@ -34,8 +34,9 @@ import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit qualified as U
 import Proarrow.Category.Monoidal
   ( CommutativePromonad
-  , Monoidal (..)
+  , Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , StrongMonoidalCorep
   , StrongMonoidalRep
   , SymMonoidal (..)
@@ -261,7 +262,9 @@ instance (HasProducts k, cat ~ Hom k) => MonoidalProfunctor (Prod cat) where
   f ** g = f *** g
 
 -- | Products as monoidal structure.
-instance (HasProducts k) => Monoidal (PROD k) where
+instance (HasProducts k) => Monoidal (PROD k)
+
+instance (HasProducts k) => Premonoidal (PROD k) where
   type Unit = TerminalObject
   type a ** b = a && b
   withOb2 @(PR a) @(PR b) r = withObProd @k @a @b r
@@ -300,7 +303,9 @@ instance StrongMonoidalRep (->)
 instance StrongMonoidalCorep (->)
 
 -- | Products as monoidal structure.
-instance Monoidal Type where
+instance Monoidal Type
+
+instance Premonoidal Type where
   type Unit = TerminalObject
   type a ** b = a && b
   withOb2 r = r
@@ -319,7 +324,9 @@ instance MonoidalProfunctor Booleans where
   f ** g = f *** g
 
 -- | Products as monoidal structure.
-instance Monoidal BOOL where
+instance Monoidal BOOL
+
+instance Premonoidal BOOL where
   type Unit = TerminalObject
   type a ** b = a && b
   withOb2 @a @b = withObProd @BOOL @a @b

@@ -12,7 +12,15 @@ import Data.Type.Nat (SNatI)
 import Prelude (Int, ($))
 
 import Proarrow.Category.Instance.Free (FREE)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), NFold, NFoldS, SymMonoidal (..), (==))
+import Proarrow.Category.Monoidal
+  ( Monoidal
+  , MonoidalProfunctor (..)
+  , NFold
+  , NFoldS
+  , Premonoidal (..)
+  , SymMonoidal (..)
+  , (==)
+  )
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed)
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), obj1, singleton, swap2)
 import Proarrow.Core (CategoryOf (..), Kind, Profunctor (..), Promonad (..), obj)

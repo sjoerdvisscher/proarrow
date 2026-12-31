@@ -18,7 +18,7 @@ import Proarrow.Category.Instance.Sub qualified as Full
 import Proarrow.Category.Instance.Unit qualified as U
 import Prelude (Maybe (..), fmap, type (~))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..))
 import Proarrow.Core (CategoryOf (..), Hom, Kind, Profunctor (..), Promonad (..), UN, VacuousOb, obj, type (+->))
 import Proarrow.Object (pattern Objs)
 import Proarrow.Optic

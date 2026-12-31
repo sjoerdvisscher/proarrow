@@ -10,7 +10,7 @@ import Prelude (($), (++))
 
 import Proarrow.Category.Instance.FinRel (FINREL (..), FinRel)
 import Proarrow.Category.Instance.IntConstruction (INT (..), IntConstruction (..), IntMinus, IntPlus)
-import Proarrow.Category.Monoidal (Monoidal (..), type (**))
+import Proarrow.Category.Monoidal (Premonoidal (..), type (**))
 import Proarrow.Core (CAT, CategoryOf (..), (\\))
 
 import Proarrow.Testing (Testable (..), TestableProfunctor, TestableType (..), TestingEqShow (..), genSomeDef, invmap)

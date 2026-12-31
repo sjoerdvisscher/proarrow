@@ -24,7 +24,7 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), UnitF)
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), UnitF)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Profunctor (..), Promonad (..), obj, type (+->))
 import Proarrow.Object (SomeOf (..))
 import Proarrow.Profunctor.Corepresentable (Corep (..))

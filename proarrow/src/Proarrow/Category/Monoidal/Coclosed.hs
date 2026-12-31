@@ -8,7 +8,7 @@ module Proarrow.Category.Monoidal.Coclosed where
 
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Unit (Unit (..))
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
 import Proarrow.Category.Monoidal.Rev (REV (R), Rev (..))
 import Proarrow.Colimit.BinaryCoproduct

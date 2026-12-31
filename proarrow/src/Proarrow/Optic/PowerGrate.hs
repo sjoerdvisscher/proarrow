@@ -28,9 +28,10 @@ module Proarrow.Optic.PowerGrate
 import Data.Type.Nat (Nat, Nat2, SNat (..), SNatI, snat)
 import Proarrow.Adjunction (Proadjunction (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
   , NFold
+  , Premonoidal (..)
   , SymMonoidal
   , swapInner
   , withObNFold

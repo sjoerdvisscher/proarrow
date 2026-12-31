@@ -25,7 +25,7 @@ import Proarrow.Category.Instance.OpenHypergraph
   , simplify
   )
 import Proarrow.Category.Instance.Sub (Forget, On, SUBCAT (..), Sub (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), swap)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), swap)
 import Proarrow.Category.Monoidal.Applicative (Applicative (..))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.Dialogue (Dual, dualObj)

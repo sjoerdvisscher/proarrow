@@ -8,7 +8,7 @@ module Proarrow.Tools.Sequent.Internal.Pattern where
 import Data.Kind (Constraint, Type)
 import GHC.TypeNats (Nat, type (+))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Chirality (Chirality (Negation))
 import Proarrow.Category.Monoidal.Dialogue (Pole)

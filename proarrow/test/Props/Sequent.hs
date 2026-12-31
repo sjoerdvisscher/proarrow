@@ -27,7 +27,7 @@ import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.FinRel (FINREL (..))
 import Proarrow.Category.Instance.Mat (Mat (..), MatK (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.Closed qualified as Closed
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (doubleNegInv), Pole (..), dualityCounitSA)
 import Proarrow.Category.Monoidal.Hypergraph (cap, cup)

@@ -16,7 +16,7 @@ module Proarrow.Category.Instance.Simulator
 import Data.Kind (Type)
 import Prelude hiding (id, (**), (.))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Core (CAT, CategoryOf (..), Is, Profunctor (..), Promonad (..), UN, dimapDefault)
 import Proarrow.Monoid (CocommutativeComonoid, Comonoid (..))
@@ -52,7 +52,9 @@ instance MonoidalProfunctor Simulator where
     let (x', f') = f x
         (y', g') = g y
     in ((x', y'), f' ** g')
-instance Monoidal SIMULATOR where
+instance Monoidal SIMULATOR
+
+instance Premonoidal SIMULATOR where
   type Unit = Sim ()
   type a ** b = Sim (UN Sim a, UN Sim b)
   withOb2 r = r

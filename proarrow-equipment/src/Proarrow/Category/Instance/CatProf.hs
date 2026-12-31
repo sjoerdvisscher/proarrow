@@ -9,7 +9,7 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..), UnOp (..))
 import Proarrow.Category.Instance.Product (Diag, Fst, Snd, (:**:) (..))
 import Proarrow.Category.Instance.Unit (Unit (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal, Premonoidal (..)
   , MonoidalProfunctor (..)
   , MultRep
   , SymMonoidal (..)
@@ -109,7 +109,9 @@ instance MonoidalProfunctor Cat where
   Cat @p ** Cat @q = Cat @(p :**: q)
 
 -- | Products as monoidal structure.
-instance Monoidal KIND where
+instance Monoidal KIND
+
+instance Premonoidal KIND where
   type Unit = K ()
   type l ** r = K (UN K l, UN K r)
   withOb2 r = r

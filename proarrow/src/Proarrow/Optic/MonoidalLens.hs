@@ -18,7 +18,7 @@
 -- be projected out.
 module Proarrow.Optic.MonoidalLens where
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt)
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
 import Proarrow.Category.Monoidal.Strength (Strong (..))

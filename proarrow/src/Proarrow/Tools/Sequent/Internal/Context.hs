@@ -10,7 +10,7 @@ import Data.Type.Equality (type (~~))
 import GHC.TypeLits (Symbol)
 import GHC.TypeNats (CmpNat, Nat, type (+))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Premonoidal (..)
   , SymMonoidal (..)
   , associator'
   , associatorInv'
@@ -77,7 +77,7 @@ class (KnownPorts g, Union g g ~ g) => KnownCtx @(p :: Model c v) (g :: Ports p 
 
   -- | The tensor of a context is an object. A method rather than a function over 'ctxCase', so that
   -- at a known context it is not recursive and can be inlined.
-  withCtxOb :: (Monoidal (Base s)) => ((Ob (Env g)) => r) -> r
+  withCtxOb :: (Premonoidal (Base s)) => ((Ob (Env g)) => r) -> r
 
 instance KnownCtx @(p :: Model c v) ('[] :: Ports p s) where
   {-# INLINE ctxCase #-}
@@ -109,21 +109,21 @@ instance (KnownObj (a :: Form p N), KnownCtx g) => KnownCtx @p ('(n, a) ': g) wh
 {-# INLINE ctxOb #-}
 ctxOb
   :: forall {v} {c} (p :: Model c v) {s} (g :: Ports p s)
-   . (Monoidal (Base s), KnownCtx g) => Obj (Env g)
+   . (Premonoidal (Base s), KnownCtx g) => Obj (Env g)
 ctxOb = withCtxOb @p @g (obj @(Env g))
 
 -- | Append an input to its context.
 {-# INLINE snoc #-}
 snoc
   :: forall {v} {c} (p :: Model c v) n (a :: Form p P) g
-   . (Monoidal v, KnownObj a, KnownCtx g) => Env g ** Interp a ~> Env ('(n, a) ': g)
+   . (Premonoidal v, KnownObj a, KnownCtx g) => Env g ** Interp a ~> Env ('(n, a) ': g)
 snoc = ctxCase @p @g (withSynOb @p @a leftUnitor) (ctxOb @p @('(n, a) ': g))
 
 -- | Prepend an output to its context.
 {-# INLINE cons #-}
 cons
   :: forall {v} {c} (p :: Model c v) n (a :: Form p N) g
-   . (Monoidal c, KnownObj a, KnownCtx g) => Interp a ** Env g ~> Env ('(n, a) ': g)
+   . (Premonoidal c, KnownObj a, KnownCtx g) => Interp a ** Env g ~> Env ('(n, a) ': g)
 cons = ctxCase @p @g (withSynOb @p @a rightUnitor) (ctxOb @p @('(n, a) ': g))
 
 -- | The context of two terms used side by side.
@@ -143,18 +143,18 @@ type family UnionBy o g1 g2 where
 {-# INLINE unsnoc #-}
 unsnoc
   :: forall {v} {c} (p :: Model c v) n (a :: Form p P) g
-   . (Monoidal v, KnownObj a, KnownCtx g) => Env ('(n, a) ': g) ~> Env g ** Interp a
+   . (Premonoidal v, KnownObj a, KnownCtx g) => Env ('(n, a) ': g) ~> Env g ** Interp a
 unsnoc = ctxCase @p @g (withSynOb @p @a leftUnitorInv) (ctxOb @p @('(n, a) ': g))
 
 -- | Inverse of 'cons'.
 {-# INLINE uncons #-}
 uncons
   :: forall {v} {c} (p :: Model c v) n (a :: Form p N) g
-   . (Monoidal c, KnownObj a, KnownCtx g) => Env ('(n, a) ': g) ~> Interp a ** Env g
+   . (Premonoidal c, KnownObj a, KnownCtx g) => Env ('(n, a) ': g) ~> Interp a ** Env g
 uncons = ctxCase @p @g (withSynOb @p @a rightUnitorInv) (ctxOb @p @('(n, a) ': g))
 
 -- | Split a context into two. A shared input is copied using its
--- cocommutative comonoid. Output contexts must be disjoint.
+-- cocommutative comonoid. The dual operation combines shared outputs with their commutative monoid.
 type Merge :: forall {v} {c} (p :: Model c v) {s}. Ports p s -> Ports p s -> Constraint
 class (KnownCtx g1, KnownCtx g2) => Merge @(p :: Model c v) g1 g2 where
   merge :: Env (Union g1 g2) ~> Env g1 ** Env g2
@@ -167,7 +167,7 @@ type family Mergeable (g :: Ports p s) (h :: Ports p s) :: Constraint where
   Mergeable ('(n, a) ': g) ('(m, b) ': h) = MergeBy (CmpNat n m) ('(n, a) ': g) ('(m, b) ': h)
 
 instance
-  (Monoidal (Base s), KnownCtx g, KnownCtx h, Mergeable g h)
+  (Premonoidal (Base s), KnownCtx g, KnownCtx h, Mergeable g h)
   => Merge @(p :: Model c v) (g :: Ports p s) h
   where
   {-# INLINE merge #-}
@@ -189,7 +189,7 @@ class (KnownCtx g1, KnownCtx g2) => MergeBy @(p :: Model c v) o g1 g2 where
 -- as is, which the equality says for GHC. If the newest variable is alone on its side, merging is
 -- one swap or nothing.
 instance
-  ( Monoidal c
+  ( Premonoidal c
   , Merge g1 ('(m, b) ': g2)
   , KnownObj (a :: Form (p :: Model c v) N)
   , Env ('(n, a) ': Union g1 ('(m, b) ': g2)) ~ (Interp a ** Env (Union g1 ('(m, b) ': g2)))
@@ -201,11 +201,11 @@ instance
     ctxCase @p @g1
       (ctxOb @p @('(n, a) ': '(m, b) ': g2))
       ( associatorInv' (synOb @p @a) (ctxOb @p @g1) (ctxOb @p @('(m, b) ': g2))
-          . (synOb @p @a M.** merge @p @g1 @('(m, b) ': g2))
+          . withSynOb @p @a (wireLeft (merge @p @g1 @('(m, b) ': g2)) @(Interp a))
       )
 
 instance
-  ( Monoidal v
+  ( Premonoidal v
   , Merge ('(n, a) ': g1) g2
   , KnownObj (b :: Form (p :: Model c v) P)
   , Env ('(m, b) ': Union ('(n, a) ': g1) g2) ~ (Env (Union ('(n, a) ': g1) g2) ** Interp b)
@@ -217,7 +217,7 @@ instance
     ctxCase @p @g2
       (ctxOb @p @('(m, b) ': '(n, a) ': g1))
       ( associator' (ctxOb @p @('(n, a) ': g1)) (ctxOb @p @g2) (synOb @p @b)
-          . (merge @p @('(n, a) ': g1) @g2 M.** synOb @p @b)
+          . withSynOb @p @b (wireRight (merge @p @('(n, a) ': g1) @g2) @(Interp b))
       )
 
 instance
@@ -302,11 +302,11 @@ type family Weakening g h where
   Weakening (g :: Context p) h = Env g ~> Env h
   Weakening (g :: CoContext p) h = Env h ~> Env g
 
-instance (Monoidal v) => Thin @(p :: Model c v) ('[] :: Context p) '[] where
+instance (Premonoidal v) => Thin @(p :: Model c v) ('[] :: Context p) '[] where
   {-# INLINE thin #-}
   thin = obj @(Unit :: v)
 
-instance (Monoidal c) => Thin @(p :: Model c v) ('[] :: CoContext p) '[] where
+instance (Premonoidal c) => Thin @(p :: Model c v) ('[] :: CoContext p) '[] where
   {-# INLINE thin #-}
   thin = obj @(Unit :: c)
 
@@ -318,18 +318,18 @@ type family SamePort n a h where
   SamePort n a h = ()
 
 instance
-  (Monoidal v, KnownObj a, KnownCtx h, SamePort n a h, BindVar n a h r, Thin g r)
+  (Premonoidal v, KnownObj a, KnownCtx h, SamePort n a h, BindVar n a h r, Thin g r)
   => Thin @(p :: Model c v) ('(n, a) ': g :: Context p) h
   where
   {-# INLINE thin #-}
-  thin = bindVar @p @n @a @h @r . (thin @p @g @r M.** synOb @p @a) . unsnoc @p @n @a @g
+  thin = bindVar @p @n @a @h @r . withSynOb @p @a (wireRight (thin @p @g @r) @(Interp a)) . unsnoc @p @n @a @g
 
 instance
-  (Monoidal c, KnownObj a, KnownCtx h, BindVar n a h r, Thin g r)
+  (Premonoidal c, KnownObj a, KnownCtx h, BindVar n a h r, Thin g r)
   => Thin @(p :: Model c v) ('(n, a) ': g :: CoContext p) h
   where
   {-# INLINE thin #-}
-  thin = cons @p @n @a @g . (synOb @p @a M.** thin @p @g @r) . bindVar @p @n @a @h @r
+  thin = cons @p @n @a @g . withSynOb @p @a (wireLeft (thin @p @g @r) @(Interp a)) . bindVar @p @n @a @h @r
 
 -- | A binding supplies a value to the body or receives a computation
 -- from it. The newest input is on the right, the newest output on the left.
@@ -366,14 +366,14 @@ class BindVarBy @p o n a g r | o n g -> r where
 -- A wire may have embedded the variable as F (V a). Its id
 -- and interpreted object must still agree with the binder.
 instance
-  (Monoidal v, KnownObj (b :: Form (p :: Model c v) P), V a ~ V b, KnownCtx g)
+  (Premonoidal v, KnownObj (b :: Form (p :: Model c v) P), V a ~ V b, KnownCtx g)
   => BindVarBy @p EQ n a ('(m, b) ': g) g
   where
   {-# INLINE bindVarBy #-}
   bindVarBy = snoc @p @m @b @g
 
 instance
-  (Monoidal c, KnownObj (b :: Form (p :: Model c v) N), a ~ b, KnownCtx g)
+  (Premonoidal c, KnownObj (b :: Form (p :: Model c v) N), a ~ b, KnownCtx g)
   => BindVarBy @p EQ n a ('(m, b) ': g) g
   where
   {-# INLINE bindVarBy #-}

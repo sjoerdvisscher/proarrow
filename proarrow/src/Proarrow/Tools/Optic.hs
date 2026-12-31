@@ -50,7 +50,7 @@ import Proarrow.Category.Instance.OpenHypergraph
   )
 import Proarrow.Category.Instance.Product (Fst, Snd)
 import Proarrow.Category.Instance.Sub (Sub (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, Tensor)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), SymMonoidal, Tensor)
 import Proarrow.Category.Monoidal.Strictified
   ( Fold
   , Strictified (..)

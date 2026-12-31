@@ -23,7 +23,7 @@ import Proarrow.Category.Instance.FinSet qualified as FS
 import Proarrow.Category.Instance.OpenHypergraph (W1, W2)
 import Proarrow.Category.Instance.OpenHypergraph qualified as HG
 import Proarrow.Category.Instance.Simplex (IsNat (..), Nat, SNat (..), Simplex (..))
-import Proarrow.Category.Monoidal (Monoidal (withOb2), MonoidalProfunctor ((**)), SymMonoidal (swap))
+import Proarrow.Category.Monoidal (MonoidalProfunctor ((**)), Premonoidal (withOb2), SymMonoidal (swap))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts ((+++)))
 import Proarrow.Core (CategoryOf, Promonad (id, (.)), type (~>))
 import Proarrow.Object (SomeOb, SomeOf (..))

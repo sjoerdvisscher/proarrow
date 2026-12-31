@@ -56,7 +56,7 @@ import Proarrow.Category.Instance.OpenHypergraph (W1)
 import Proarrow.Category.Instance.OpenHypergraph qualified as HG
 import Proarrow.Category.Instance.Simulator (SIMULATOR (..), Simulator (..), runSimulator, step)
 import Proarrow.Category.Instance.Unit ()
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Rev qualified as Rev
 import Proarrow.Category.Monoidal.Strength (Costrong (..), TracedMonoidal, trace)
@@ -184,7 +184,9 @@ instance Promonad Circuit where
 instance MonoidalProfunctor Circuit where
   one = Circuit pure
   Circuit f ** Circuit g = Circuit \(BPair a b) -> BPair <$> f a <*> g b
-instance Monoidal Wires where
+instance Monoidal Wires
+
+instance Premonoidal Wires where
   type Unit = Empty
   type a ** b = Pair a b
   withOb2 r = r
@@ -499,7 +501,9 @@ instance Promonad Prepared where
 instance MonoidalProfunctor Prepared where
   one = Prepared one
   Prepared f ** Prepared g = Prepared (f ** g)
-instance Monoidal PREPARED where
+instance Monoidal PREPARED
+
+instance Premonoidal PREPARED where
   type Unit = Ready Empty
   type a ** b = Ready (Pair (UN Ready a) (UN Ready b))
   withOb2 r = r

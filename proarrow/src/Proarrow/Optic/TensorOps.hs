@@ -21,7 +21,7 @@ module Proarrow.Optic.TensorOps where
 import Data.Kind (Constraint)
 import Prelude (($))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), obj, (\\), type (+->))
 import Proarrow.Monoid (Comonoid (..))

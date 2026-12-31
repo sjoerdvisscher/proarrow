@@ -19,7 +19,7 @@ import Proarrow.Category.Enriched.Quantale (Quantale (..), bottomTensor)
 import Proarrow.Category.Enriched.Thin qualified as Thin
 import Proarrow.Category.Instance.Bool (BOOL (..), If)
 import Proarrow.Category.Instance.Cost (COST)
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..))
 import Proarrow.Category.Topos (HasEpiMonoFactorization (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
 import Proarrow.Colimit.Coequalizer (HasCoequalizers (..), thinCoequalize)

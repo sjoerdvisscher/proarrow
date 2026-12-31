@@ -28,7 +28,7 @@ import Prelude (Bool (..), ($))
 import Prelude qualified as P
 
 import Proarrow.Category.Enriched.Finitary (Finitary (..), finiteSize)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian, distLProd, distRProd)
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..), uncurry)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
@@ -148,7 +148,9 @@ instance MonoidalProfunctor FinHask where
   one = id
   (**) = (***)
 
-instance Monoidal FINHASK where
+instance Monoidal FINHASK
+
+instance Premonoidal FINHASK where
   type a ** b = a && b
   type Unit = TerminalObject
   withOb2 @a @b = withObProd @_ @a @b

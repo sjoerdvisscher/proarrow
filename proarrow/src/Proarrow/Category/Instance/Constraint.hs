@@ -10,7 +10,7 @@ import GHC.Exts (withDict)
 import Prelude qualified as P
 
 import Proarrow.Category.Enriched.Thin (ThinProfunctor (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian)
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
@@ -60,7 +60,9 @@ instance MonoidalProfunctor (:-) where
   f ** g = f *** g
 
 -- | Products as monoidal structure.
-instance Monoidal CONSTRAINT where
+instance Monoidal CONSTRAINT
+
+instance Premonoidal CONSTRAINT where
   type Unit = TerminalObject
   type a ** b = a && b
   withOb2 r = r

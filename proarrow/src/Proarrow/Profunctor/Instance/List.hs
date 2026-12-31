@@ -8,7 +8,7 @@ module Proarrow.Profunctor.Instance.List where
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Strictly (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), Strictly (..))
 
 -- import Proarrow.Category.Monoidal.Action (MonoidalAction (..), Strong (..))
 import Proarrow.Category.Monoidal.Strictified qualified as Str
@@ -69,7 +69,9 @@ instance (Profunctor p) => MonoidalProfunctor (List p) where
   Cons f fs ** Cons g gs = mkCons f (fs ** Cons g gs)
 
 -- | The free monoidal category on a category.
-instance (CategoryOf k) => Monoidal (LIST k) where
+instance (CategoryOf k) => Monoidal (LIST k)
+
+instance (CategoryOf k) => Premonoidal (LIST k) where
   type Unit = L '[]
   type p ** q = L (UN L p Str.++ UN L q)
   withOb2 @(L as) @(L bs) r = Str.withIsList2 @as @bs r

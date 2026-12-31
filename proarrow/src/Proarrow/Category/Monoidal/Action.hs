@@ -12,7 +12,7 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Sub (SUBCAT (..), Sub (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), Tensor)
 import Proarrow.Colimit.BinaryCoproduct
   ( COPROD (..)
   , Coprod (..)

@@ -32,7 +32,7 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Product (Diag, Fst, Snd, (:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CAT, CategoryOf (..), Hom, Profunctor (..), Promonad (..), UN, WrappedOb, type (+->))
 import Proarrow.Functor (Functor (..), FunctorForRep (..))
@@ -296,7 +296,9 @@ instance (HasBinaryProducts k) => HasBinaryProducts (COPROD k) where
   Coprod f &&& Coprod g = Coprod (f &&& g)
 
 -- | Coproducts as monoidal tensor.
-instance (HasCoproducts k) => Monoidal (COPROD k) where
+instance (HasCoproducts k) => Monoidal (COPROD k)
+
+instance (HasCoproducts k) => Premonoidal (COPROD k) where
   type Unit = COPR InitialObject
   type a ** b = COPR (UN COPR a || UN COPR b)
   withOb2 @(COPR a) @(COPR b) r = withObCoprod @k @a @b r

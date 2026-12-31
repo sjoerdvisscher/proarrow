@@ -12,7 +12,7 @@ import Data.Kind (Constraint, Type)
 import Data.List.NonEmpty qualified as P
 import Prelude qualified as P
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), first, leftUnitorInvWith)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), first, leftUnitorInvWith)
 import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive, DistributiveProfunctor)
 import Proarrow.Colimit.BinaryCoproduct (COPROD (..), HasBinaryCoproducts (..), nil, unCoprod, (++))

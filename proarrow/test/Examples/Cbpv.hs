@@ -20,7 +20,7 @@ import Prelude hiding ((**))
 import Proarrow.Adjunction (AdjComonad (..), AdjMonad (..), PositiveBind)
 import Proarrow.Category.Instance.Cps (CPS (..), Cps (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), Pole (..))
 import Proarrow.Core (CategoryOf (..), type (+->))
 import Proarrow.Core qualified as P

@@ -311,6 +311,20 @@ test =
             Writer repeated = unSequent (Sqt.for_ ["first", "second"] record :: Scalar W () 0)
         expect "effect order" (["first", "second"], ()) (run ())
         expect "iteration order" (run ()) (repeated ())
+    , testProperty "both Kleisli models pair commands with no open ports" $ do
+        let record name = Writer (\() -> ([name], ()))
+            send :: String -> Scalar (KleisliForget W) () 0
+            send name = Sequent (KleisliForget (record name))
+            collect :: String -> Scalar (KleisliFree W) () 0
+            collect name = Sequent (KleisliFree (record name))
+            KleisliForget (Writer forward) = unSequent (send "first" Sqt.** send "second")
+            KleisliFree (Writer backward) = unSequent (collect "first" Sqt.** collect "second")
+            KleisliForget (Writer sends) = unSequent (Sqt.for_ ["first", "second"] send)
+            KleisliFree (Writer collects) = unSequent (Sqt.for_ ["first", "second"] collect)
+        expect "KleisliForget" (["first", "second"], ()) (forward ())
+        expect "KleisliForget iteration" (forward ()) (sends ())
+        expect "KleisliFree iteration" (backward ()) (collects ())
+        expect "KleisliFree" (["first", "second"], ()) (backward ())
     , testProperty "discarding the value still runs the producer" $ do
         let Writer run = KP.proc @I @Bit \() -> Sqt.do
               _ <- tickN ["start"]

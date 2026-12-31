@@ -25,7 +25,7 @@ import Proarrow.Category.Enriched.Thin
 import Proarrow.Category.Instance.Bool (BOOL (..), Booleans (..), If)
 import Proarrow.Category.Instance.Cost (COST)
 import Proarrow.Category.Instance.Discrete (DISCRETE (..), Discrete (..), deltaAct)
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CategoryOf (..), Kind, Profunctor (..), obj, type (+->))
 import Proarrow.Limit.BinaryProduct (type (&&))

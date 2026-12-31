@@ -11,7 +11,7 @@ module Proarrow.Optic.AffineTraversal where
 
 import Prelude (($))
 
-import Proarrow.Category.Monoidal (Monoidal (..), first, second)
+import Proarrow.Category.Monoidal (Premonoidal (..), first, second)
 import Proarrow.Category.Monoidal.Cartesian (Bicartesian, productToTensor, tensorToProduct)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..), fst, snd, (&&&))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))

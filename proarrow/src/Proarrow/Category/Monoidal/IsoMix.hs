@@ -15,7 +15,7 @@ import Prelude qualified as P
 import Proarrow.Category.Instance.Free (Elems, FREE (..), Free (..), HasStructure (..))
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal, UnitF, type (**))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), SymMonoidal, UnitF, type (**))
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..), DualF, dualityCounitSA)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Promonad (..))
 import Proarrow.Tools.Laws (Inverses (..), Law (..), Laws (..), inverses, (===))

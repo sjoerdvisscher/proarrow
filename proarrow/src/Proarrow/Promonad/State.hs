@@ -9,8 +9,9 @@ import Proarrow.Adjunction qualified as Adj
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (..)
   , Tensor
   , leftUnitorWith

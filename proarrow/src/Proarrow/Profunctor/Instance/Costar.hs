@@ -13,7 +13,7 @@ import Proarrow.Category.Enriched.Thin (DecidableProfunctor (..), Thin, ThinProf
 import Proarrow.Category.Instance.Nat (Nat' (..), type (.->) (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), withOb2)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), withOb2)
 import Proarrow.Category.Monoidal.Cartesian (Cartesian, unpar0RepCartesian, unparRepCartesian)
 import Proarrow.Category.Monoidal.Distributive (Cotraversable (..), Traversable, Traversing (..))
 import Proarrow.Colimit.BinaryCoproduct (Cocartesian, par0CorepCocartesian, parCorepCocartesian)

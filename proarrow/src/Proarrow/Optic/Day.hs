@@ -8,7 +8,7 @@ module Proarrow.Optic.Day where
 
 import Prelude (($))
 
-import Proarrow.Category.Monoidal (Monoidal (..), type (**))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), type (**))
 import Proarrow.Core (CAT, CategoryOf (..), (\\), type (+->))
 import Proarrow.Object (pattern Objs)
 import Proarrow.Optic (FLAVOR, Flavor, Optic, Prostrong (..), legs2prof, withLegs)

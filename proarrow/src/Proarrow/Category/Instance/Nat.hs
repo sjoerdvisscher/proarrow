@@ -18,7 +18,7 @@ import Prelude qualified as P
 
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed, RightClosed (..))
 import Proarrow.Category.Monoidal.Coclosed (RightCoclosed (..))
@@ -111,7 +111,9 @@ instance MonoidalProfunctor (Nat :: CAT (Type -> Type)) where
   Nat n ** Nat m = Nat (\(Compose fg) -> Compose (n (map m fg)))
 
 -- | Composition as monoidal tensor.
-instance Monoidal (Type -> Type) where
+instance Monoidal (Type -> Type)
+
+instance Premonoidal (Type -> Type) where
   type Unit = Identity
   type f ** g = Compose f g
   withOb2 r = r

@@ -4,7 +4,7 @@
 -- Frobenius algebras. It exports everything, also what the public module keeps hidden.
 module Proarrow.Tools.Sequent.Internal.Frobenius where
 
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..))
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius, cap)
 import Proarrow.Core (Profunctor ((\\)))
 import Proarrow.Monoid (Monoid (..))

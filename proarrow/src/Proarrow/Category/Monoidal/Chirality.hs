@@ -14,8 +14,9 @@ import Proarrow.Adjunction.Core (counitRep)
 import Proarrow.Adjunction.Equivalence (AdjointEquivalence, AmbidextrousEqCorep, AmbidextrousEqRep)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , StrongMonoidalCorep
   , StrongMonoidalRep
   , SymMonoidal (swap)

@@ -54,7 +54,7 @@ module Proarrow.Optic.Kaleidoscope
 import Data.Kind (Constraint, Type)
 import Prelude qualified as P
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, Tensor)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), SymMonoidal, Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt, CoprodAction)
 import Proarrow.Category.Monoidal.Closed (Exp, RightClosed (..))
 import Proarrow.Category.Monoidal.Distributive

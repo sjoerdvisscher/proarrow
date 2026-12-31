@@ -7,7 +7,7 @@ module Proarrow.Tools.Sequent.Internal.Do where
 import Data.Kind (Constraint, Type)
 
 import GHC.TypeNats (Nat)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor, Tensor, first, second)
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), Tensor, first, second)
 import Proarrow.Category.Monoidal.IsoMix (IsoMix)
 import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..))
@@ -281,7 +281,6 @@ m >> rest = m >>= \(_ :: Ignore) -> rest
 -- uses the same ports. They must support both sharing and omission.
 for_
   :: ( P.Foldable t
-     , MonoidalProfunctor p
      , PairTerms p P N
      , Thin g '[]
      , Thin delta '[]

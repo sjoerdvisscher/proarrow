@@ -9,8 +9,9 @@ module Proarrow.Profunctor.Instance.Day where
 import Proarrow.Category.Instance.Nat (Nat (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (..)
   , Tensor
   , swap
@@ -85,7 +86,9 @@ instance (Monoidal j, Monoidal k) => MonoidalProfunctor (Prof :: CAT (j +-> k)) 
   one = id
   Prof m ** Prof n = Prof \(Day f p q g) -> Day f (m p) (n q) g
 
-instance (Monoidal j, Monoidal k) => Monoidal (j +-> k) where
+instance (Monoidal j, Monoidal k) => Monoidal (j +-> k)
+
+instance (Monoidal j, Monoidal k) => Premonoidal (j +-> k) where
   type Unit = DayUnit
   type p ** q = Day p q
   withOb2 r = r

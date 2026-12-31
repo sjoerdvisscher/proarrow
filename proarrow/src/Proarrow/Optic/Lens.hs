@@ -15,7 +15,7 @@ import Data.Functor.Const (Const (..))
 import Prelude (const, ($))
 import Prelude qualified as P
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Tensor)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt)
 import Proarrow.Category.Monoidal.Cartesian (Cartesian, productToTensor, tensorToProduct)
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..), obj, (\\), type (+->))

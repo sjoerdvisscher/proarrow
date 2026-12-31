@@ -1,6 +1,6 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
--- | Monoidal categories, as kinds with a tensor: 'Monoidal' provides 'Unit', the tensor @('**')@,
+-- | Monoidal categories, as kinds with a tensor: 'Premonoidal' provides 'Unit', the tensor @('**')@,
 -- and the unitor and associator isomorphisms; 'SymMonoidal' adds the symmetry 'swap'. A
 -- 'MonoidalProfunctor' is a lax monoidal profunctor with 'one' and a value-level @('**')@, and a
 -- category is 'Monoidal' if and only if its hom-profunctor is.
@@ -207,38 +207,33 @@ instance (LaxMonoidalCorep (p :: j +-> k)) => MonoidalProfunctor (RepCostar (Op 
 instance (StrongMonoidalRep p) => StrongMonoidalCorep (Op p)
 instance (StrongMonoidalCorep p) => StrongMonoidalRep (Op p)
 
--- | A monoidal category: a tensor @'**'@ with a 'Unit', associative and unital up to the coherent
--- isomorphisms below. The tensor's action on arrows is the 'MonoidalProfunctor' method @**@ at
--- @('~>')@, which the superclass supplies.
---
--- __Laws:__
---
--- The three isomorphisms must be mutually inverse:
---
--- * @'leftUnitor' . 'leftUnitorInv' = 'id'@ and @'leftUnitorInv' . 'leftUnitor' = 'id'@
--- * @'rightUnitor' . 'rightUnitorInv' = 'id'@ and @'rightUnitorInv' . 'rightUnitor' = 'id'@
--- * @'associator' . 'associatorInv' = 'id'@ and @'associatorInv' . 'associator' = 'id'@
---
--- and natural in every argument:
---
--- * @'leftUnitor' . ('id' '**' f) = f . 'leftUnitor'@
--- * @'rightUnitor' . (f '**' 'id') = f . 'rightUnitor'@
--- * @'associator' . ((f '**' g) '**' h) = (f '**' (g '**' h)) . 'associator'@
---
--- subject to the two coherence conditions:
---
--- * Triangle: @('id' '**' 'leftUnitor') . 'associator' = 'rightUnitor' '**' 'id'@
--- * Pentagon: @('id' '**' 'associator') . 'associator' . ('associator' '**' 'id')
---   = 'associator' . 'associator'@
---
--- Checked by 'Proarrow.Testing.Laws.testMonoidal'.
-type Monoidal :: Kind -> Constraint
-class (CategoryOf k, MonoidalProfunctor ((~>) :: CAT k), Ob (Unit :: k)) => Monoidal k where
+-- | Tensoring with a fixed object on either side is functorial.
+-- The unitors and associator are central natural isomorphisms satisfying
+-- the triangle and pentagon laws. An arrow is central when tensoring
+-- it with any other arrow gives the same result in either order.
+-- The defaults use the tensor on arrows of a 'Monoidal' category.
+type Premonoidal :: Kind -> Constraint
+class (CategoryOf k, Ob (Unit :: k)) => Premonoidal k where
   -- | The tensor unit.
   type Unit :: k
 
   -- | The tensor product of two objects.
   type (a :: k) ** (b :: k) :: k
+
+  -- Quantifying the fixed object after the arrow lets GHC instantiate
+  -- the defaults even when the tensor is not injective.
+
+  -- | Run the arrow on the left and pass the right wire through unchanged.
+  -- See 'first' for the same operation with the type argument first.
+  wireRight :: (a ~> b) -> forall (c :: k). (Ob c) => (a ** c) ~> (b ** c)
+  default wireRight :: (Monoidal k) => (a ~> b) -> forall (c :: k). (Ob c) => (a ** c) ~> (b ** c)
+  wireRight f @c = f ** obj @c
+
+  -- | Run the arrow on the right and pass the left wire through unchanged.
+  -- See 'second' for the same operation with the type argument first.
+  wireLeft :: (a ~> b) -> forall (c :: k). (Ob c) => (c ** a) ~> (c ** b)
+  default wireLeft :: (Monoidal k) => (a ~> b) -> forall (c :: k). (Ob c) => (c ** a) ~> (c ** b)
+  wireLeft f @c = obj @c ** f
 
   -- | Recovers @'Ob' (a '**' b)@ from the objecthood of the factors.
   withOb2 :: (Ob (a :: k), Ob b) => ((Ob (a ** b)) => r) -> r
@@ -269,14 +264,42 @@ class (CategoryOf k, MonoidalProfunctor ((~>) :: CAT k), Ob (Unit :: k)) => Mono
   -- | Reassociates the tensor to the left; inverse to 'associator'.
   associatorInv :: (Ob (a :: k), Ob b, Ob c) => a ** (b ** c) ~> (a ** b) ** c
 
-leftUnitorIso :: (Monoidal k, Ob (a :: k), Ob (a' :: k)) => PIso (Unit ** a) (Unit ** a') a a'
+-- | A monoidal category: a tensor @'**'@ with a 'Unit', associative and unital up to the coherent
+-- isomorphisms of 'Premonoidal'. All arrows are central. The tensor on arrows is @**@ at
+-- @('~>')@, which the superclass supplies.
+--
+-- __Laws:__
+--
+-- The three isomorphisms must be mutually inverse:
+--
+-- * @'leftUnitor' . 'leftUnitorInv' = 'id'@ and @'leftUnitorInv' . 'leftUnitor' = 'id'@
+-- * @'rightUnitor' . 'rightUnitorInv' = 'id'@ and @'rightUnitorInv' . 'rightUnitor' = 'id'@
+-- * @'associator' . 'associatorInv' = 'id'@ and @'associatorInv' . 'associator' = 'id'@
+--
+-- and natural in every argument:
+--
+-- * @'leftUnitor' . ('id' '**' f) = f . 'leftUnitor'@
+-- * @'rightUnitor' . (f '**' 'id') = f . 'rightUnitor'@
+-- * @'associator' . ((f '**' g) '**' h) = (f '**' (g '**' h)) . 'associator'@
+--
+-- subject to the two coherence conditions:
+--
+-- * Triangle: @('id' '**' 'leftUnitor') . 'associator' = 'rightUnitor' '**' 'id'@
+-- * Pentagon: @('id' '**' 'associator') . 'associator' . ('associator' '**' 'id')
+--   = 'associator' . 'associator'@
+--
+-- Checked by 'Proarrow.Testing.Laws.testMonoidal'.
+type Monoidal :: Kind -> Constraint
+class (Premonoidal k, MonoidalProfunctor ((~>) :: CAT k)) => Monoidal k
+
+leftUnitorIso :: (Premonoidal k, Ob (a :: k), Ob (a' :: k)) => PIso (Unit ** a) (Unit ** a') a a'
 leftUnitorIso = iso leftUnitor leftUnitorInv
 
-rightUnitorIso :: (Monoidal k, Ob (a :: k), Ob (a' :: k)) => PIso (a ** Unit) (a' ** Unit) a a'
+rightUnitorIso :: (Premonoidal k, Ob (a :: k), Ob (a' :: k)) => PIso (a ** Unit) (a' ** Unit) a a'
 rightUnitorIso = iso rightUnitor rightUnitorInv
 
 associatorIso
-  :: (Monoidal k, Ob (a :: k), Ob b, Ob c, Ob (a' :: k), Ob b', Ob c')
+  :: (Premonoidal k, Ob (a :: k), Ob b, Ob c, Ob (a' :: k), Ob b', Ob c')
   => PIso ((a ** b) ** c) ((a' ** b') ** c') (a ** (b ** c)) (a' ** (b' ** c'))
 associatorIso @k @a @b @c @a' @b' @c' = iso (associator @k @a @b @c) (associatorInv @k @a' @b' @c')
 
@@ -295,7 +318,7 @@ type family NFoldS (n :: Nat) (x :: k) :: [k] where
   NFoldS (S n) x = x ': NFoldS n x
 
 -- | @'NFold' n a@ is an object whenever @a@ is.
-withObNFold :: forall {k} n (a :: k) r. (SNatI n, Ob a, Monoidal k) => ((Ob (NFold n a)) => r) -> r
+withObNFold :: forall {k} n (a :: k) r. (SNatI n, Ob a, Premonoidal k) => ((Ob (NFold n a)) => r) -> r
 withObNFold r = case snat @n of
   SZ -> r
   SS @n' -> withObNFold @n' @a (withOb2 @k @a @(NFold n' a) r)
@@ -319,7 +342,9 @@ class (a ** Unit ~ a, Unit ** a ~ a, forall b c. StrictlyAssoc a b c) => Strictl
 instance (a ** Unit ~ a, Unit ** a ~ a, forall b c. StrictlyAssoc a b c) => Strictly (a :: k) where
   associatorDefault @b @c = withOb2 @_ @b @c (withOb2 @_ @a @(b ** c) id)
 
-instance Monoidal () where
+instance Monoidal ()
+
+instance Premonoidal () where
   type Unit = '()
 
   -- a wildcard, not @'()@, so that @a ** b@ reduces for an abstract @a@, as on pairs
@@ -332,7 +357,11 @@ instance Monoidal () where
   associator = U.Unit
   associatorInv = U.Unit
 
-instance (Monoidal j, Monoidal k) => Monoidal (j, k) where
+instance (Monoidal j, Monoidal k) => Monoidal (j, k)
+
+instance (Premonoidal j, Premonoidal k) => Premonoidal (j, k) where
+  wireRight (f :**: g) @'(x, y) = first @x f :**: first @y g
+  wireLeft (f :**: g) @'(x, y) = second @x f :**: second @y g
   type Unit = '(Unit, Unit)
 
   -- Projections let the tensor reduce for abstract pair objects.
@@ -350,7 +379,11 @@ instance (MonoidalProfunctor p) => MonoidalProfunctor (Op p) where
   Op l ** Op r = Op (l ** r)
 
 -- | The opposite of a monoidal category is also monoidal, with the same tensor product.
-instance (Monoidal k) => Monoidal (OPPOSITE k) where
+instance (Monoidal k) => Monoidal (OPPOSITE k)
+
+instance (Premonoidal k) => Premonoidal (OPPOSITE k) where
+  wireRight (Op f) @(OP x) = Op (first @x f)
+  wireLeft (Op f) @(OP x) = Op (second @x f)
   type Unit = OP Unit
   type a ** b = OP (UN OP a ** UN OP b)
   withOb2 @(OP a) @(OP b) r = withOb2 @k @a @b r
@@ -369,47 +402,49 @@ f == g = g . f
 
 -- | The identity on a tensor. It is built from 'withOb2' rather than as @obj \@a '**' obj \@b@,
 -- so that an instance's own '**' can use it without calling itself.
-obj2 :: forall {k} a b. (Monoidal k, Ob (a :: k), Ob b) => Obj (a ** b)
+obj2 :: forall {k} a b. (Premonoidal k, Ob (a :: k), Ob b) => Obj (a ** b)
 obj2 = withOb2 @k @a @b (obj @(a ** b))
 
-leftUnitor' :: (Monoidal k) => (a :: k) ~> b -> Unit ** a ~> b
+leftUnitor' :: (Premonoidal k) => (a :: k) ~> b -> Unit ** a ~> b
 leftUnitor' f = f . leftUnitor \\ f
 
-leftUnitorInv' :: (Monoidal k) => (a :: k) ~> b -> a ~> Unit ** b
+leftUnitorInv' :: (Premonoidal k) => (a :: k) ~> b -> a ~> Unit ** b
 leftUnitorInv' f = leftUnitorInv . f \\ f
 
-rightUnitor' :: (Monoidal k) => (a :: k) ~> b -> a ** Unit ~> b
+rightUnitor' :: (Premonoidal k) => (a :: k) ~> b -> a ** Unit ~> b
 rightUnitor' f = f . rightUnitor \\ f
 
-rightUnitorInv' :: (Monoidal k) => (a :: k) ~> b -> a ~> b ** Unit
+rightUnitorInv' :: (Premonoidal k) => (a :: k) ~> b -> a ~> b ** Unit
 rightUnitorInv' f = rightUnitorInv . f \\ f
 
-associator' :: forall {k} a b c. (Monoidal k) => Obj (a :: k) -> Obj b -> Obj c -> (a ** b) ** c ~> a ** (b ** c)
+associator' :: forall {k} a b c. (Premonoidal k) => Obj (a :: k) -> Obj b -> Obj c -> (a ** b) ** c ~> a ** (b ** c)
 associator' a b c = associator @k @a @b @c \\ a \\ b \\ c
 
-associatorInv' :: forall {k} a b c. (Monoidal k) => Obj (a :: k) -> Obj b -> Obj c -> a ** (b ** c) ~> (a ** b) ** c
+associatorInv' :: forall {k} a b c. (Premonoidal k) => Obj (a :: k) -> Obj b -> Obj c -> a ** (b ** c) ~> (a ** b) ** c
 associatorInv' a b c = associatorInv @k @a @b @c \\ a \\ b \\ c
 
-leftUnitorWith :: forall {k} a b. (Monoidal k, Ob (a :: k)) => b ~> Unit -> b ** a ~> a
-leftUnitorWith f = leftUnitor . (f ** obj @a)
+leftUnitorWith :: forall {k} a b. (Premonoidal k, Ob (a :: k)) => b ~> Unit -> b ** a ~> a
+leftUnitorWith f = leftUnitor . first @a f
 
-leftUnitorInvWith :: forall {k} a b. (Monoidal k, Ob (a :: k)) => Unit ~> b -> a ~> b ** a
-leftUnitorInvWith f = (f ** obj @a) . leftUnitorInv
+leftUnitorInvWith :: forall {k} a b. (Premonoidal k, Ob (a :: k)) => Unit ~> b -> a ~> b ** a
+leftUnitorInvWith f = first @a f . leftUnitorInv
 
-rightUnitorWith :: forall {k} a b. (Monoidal k, Ob (a :: k)) => b ~> Unit -> a ** b ~> a
-rightUnitorWith f = rightUnitor . (obj @a ** f)
+rightUnitorWith :: forall {k} a b. (Premonoidal k, Ob (a :: k)) => b ~> Unit -> a ** b ~> a
+rightUnitorWith f = rightUnitor . second @a f
 
-rightUnitorInvWith :: forall {k} a b. (Monoidal k, Ob (a :: k)) => Unit ~> b -> a ~> a ** b
-rightUnitorInvWith f = (obj @a ** f) . rightUnitorInv
+rightUnitorInvWith :: forall {k} a b. (Premonoidal k, Ob (a :: k)) => Unit ~> b -> a ~> a ** b
+rightUnitorInvWith f = second @a f . rightUnitorInv
 
-unitObj :: (Monoidal k) => Obj (Unit :: k)
-unitObj = one
+unitObj :: (Premonoidal k) => Obj (Unit :: k)
+unitObj = obj
 
-first :: forall {k} c a b. (Monoidal k, Ob (c :: k)) => (a ~> b) -> (a ** c) ~> (b ** c)
-first f = f ** obj @c
+-- | @first \@c f@ is @wireRight f \@c@.
+first :: forall {k} c a b. (Premonoidal k, Ob (c :: k)) => (a ~> b) -> (a ** c) ~> (b ** c)
+first f = wireRight f @c
 
-second :: forall {k} c a b. (Monoidal k, Ob (c :: k)) => (a ~> b) -> (c ** a) ~> (c ** b)
-second f = obj @c ** f
+-- | @second \@c f@ is @wireLeft f \@c@.
+second :: forall {k} c a b. (Premonoidal k, Ob (c :: k)) => (a ~> b) -> (c ** a) ~> (c ** b)
+second f = wireLeft f @c
 
 type State a = Unit ~> a
 type Costate a = a ~> Unit
@@ -548,7 +583,9 @@ instance (WithShow a) => Show (Struct Monoidal a b) where
 instance (Monoidal `Elem` cs) => MonoidalProfunctor (Free :: CAT (FREE cs (p :: CAT k))) where
   one = St Par0 Nil
   f ** g = St (Par f g) Nil \\ f \\ g
-instance (Monoidal `Elem` cs) => Monoidal (FREE cs (p :: CAT k)) where
+instance (Monoidal `Elem` cs) => Monoidal (FREE cs (p :: CAT k))
+
+instance (Monoidal `Elem` cs) => Premonoidal (FREE cs (p :: CAT k)) where
   type Unit = UnitF
   type a ** b = a **! b
   withOb2 r = r

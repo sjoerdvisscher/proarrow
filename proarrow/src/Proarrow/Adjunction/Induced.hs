@@ -32,10 +32,11 @@ import Proarrow.Category.Monoidal
   ( CommutativePromonad
   , LaxMonoidal
   , LaxMonoidalCorep
-  , Monoidal (..)
+  , Monoidal
   , MonoidalProfunctor (..)
   , OplaxMonoidal
   , OplaxMonoidalRep
+  , Premonoidal (..)
   , StrongMonoidalCorep
   , StrongMonoidalRep
   , SymMonoidal

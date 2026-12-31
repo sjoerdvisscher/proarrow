@@ -19,8 +19,9 @@ import Proarrow.Category.Instance.Free (Elems, FREE)
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Sub (SUBCAT, Sub (..), SubMonoidal)
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (..)
   , Tensor
   , leftUnitorWith

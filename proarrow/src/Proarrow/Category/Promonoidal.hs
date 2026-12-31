@@ -8,7 +8,7 @@ module Proarrow.Category.Promonoidal where
 
 import Data.Kind (Constraint)
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..))
 import Proarrow.Category.Monoidal.Strictified qualified as Str
 import Proarrow.Core
   ( CategoryOf (..)

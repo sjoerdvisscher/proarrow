@@ -41,7 +41,7 @@ import Proarrow.Category.Instance.OpenHypergraph
   )
 import Proarrow.Category.Instance.TensorNetwork (TNET (..))
 import Proarrow.Category.Instance.TensorNetwork qualified as TNet
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), UnitF, type (**!))
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), UnitF, type (**!))
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosedStructures)
 import Proarrow.Category.Monoidal.Hypergraph (traceHG)
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), type (++))

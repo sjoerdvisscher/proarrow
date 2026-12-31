@@ -8,7 +8,7 @@ import Test.Tasty (TestTree, testGroup)
 import Prelude hiding (fmap, id, (**), (.))
 
 import Proarrow.Category.Instance.Circuit
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Tensor)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..))
 import Proarrow.Core (Is, Promonad (..), UN, obj)
 import Proarrow.Functor (FunctorForRep (..))

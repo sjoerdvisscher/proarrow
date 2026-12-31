@@ -30,7 +30,13 @@ import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..))
 import Proarrow.Category.Instance.Linear (LINEAR (..), unLinear)
 import Proarrow.Category.Instance.Linear qualified as Lin
 import Proarrow.Category.Instance.Opposite (OPPOSITE (OP))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), rightUnitorWith, type (**))
+import Proarrow.Category.Monoidal
+  ( MonoidalProfunctor (..)
+  , Premonoidal (..)
+  , SymMonoidal (..)
+  , rightUnitorWith
+  , type (**)
+  )
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), combineDual)
 import Proarrow.Category.Monoidal.Dialogue
   ( Dialogue (..)

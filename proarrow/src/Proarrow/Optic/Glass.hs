@@ -18,7 +18,7 @@ module Proarrow.Optic.Glass where
 
 import Prelude (($))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), type (**))
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), type (**))
 import Proarrow.Category.Monoidal.Cartesian (CCC, productToTensor, tensorToProduct)
 import Proarrow.Category.Monoidal.Closed (Exp, RightClosed (..), comp, mkExponential, swapClosed)
 import Proarrow.Category.Monoidal.CopyDiscard (fst, snd, (&&&))

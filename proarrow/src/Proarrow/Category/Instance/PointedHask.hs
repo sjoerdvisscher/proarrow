@@ -13,7 +13,7 @@ import Data.Void (Void, absurd)
 import GHC.Generics (Generic)
 import Prelude (Eq, Maybe (..), Ord, Show, const, ($), (>>=), type (~))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Applicative (Applicative (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
@@ -82,7 +82,9 @@ instance MonoidalProfunctor Pointed where
 
 -- | The smash product of pointed sets.
 -- Monoids relative to the smash product are absorption monoids.
-instance Monoidal POINTED where
+instance Monoidal POINTED
+
+instance Premonoidal POINTED where
   type Unit = P ()
   type P a ** P b = P (a, b)
   withOb2 r = r

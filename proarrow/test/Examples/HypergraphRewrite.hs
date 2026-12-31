@@ -31,8 +31,9 @@ import Proarrow.Category.Instance.OpenHypergraph
   )
 import Proarrow.Category.Instance.Sub (SUBCAT (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor ((**))
+  , Premonoidal (..)
   , SymMonoidal (..)
   , SymMonoidalStructures
   )

@@ -12,8 +12,9 @@ import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Monoidal
   ( CommutativePromonad
-  , Monoidal (..)
+  , Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , StrongMonoidalRep
   , SymMonoidal (..)
   , Tensor

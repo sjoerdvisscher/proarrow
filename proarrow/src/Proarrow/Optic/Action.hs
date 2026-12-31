@@ -13,9 +13,10 @@ import Prelude (($))
 import Prelude qualified as P
 
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
   , OplaxMonoidalRep
+  , Premonoidal (..)
   , SymMonoidal (..)
   , Tensor
   , unpar0Rep

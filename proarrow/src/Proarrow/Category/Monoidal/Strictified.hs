@@ -37,8 +37,9 @@ import Data.Kind (Constraint)
 import Prelude (($), type (~))
 
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , Strictly
   , SymMonoidal (..)
   , associatorDefault
@@ -164,6 +165,7 @@ withIsListOf Nil r = r
 withIsListOf (Cons @x @rest rest) r = withIsListOf rest (withIsList2 @'[x] @rest r)
 
 type Strictified :: CAT [k]
+
 -- | Recorded identities avoid redundant composition and tensoring with the
 -- empty identity. 'Str' remains a total view of the underlying morphism.
 data Strictified as bs where
@@ -173,9 +175,10 @@ data Strictified as bs where
 -- | Compatibility view: matching 'Str' also exposes a recorded identity as the
 -- underlying identity. Constructing 'Str' keeps an arbitrary arrow opaque.
 pattern Str :: forall {k} (as :: [k]) bs. () => (Ob as, Ob bs) => (Fold as ~> Fold bs) -> Strictified as bs
-pattern Str {unStr} <- (materialize -> Morphism unStr)
+pattern Str{unStr} <- (materialize -> Morphism unStr)
   where
     Str f = Morphism f
+
 {-# COMPLETE Str #-}
 
 materialize :: forall {k} (as :: [k]) bs. Strictified as bs -> Strictified as bs
@@ -217,14 +220,18 @@ instance (Monoidal k) => MonoidalProfunctor (Strictified :: CAT [k]) where
   f@Morphism{} ** i@(Identity @cs) = listCase @cs f (tensor f i) (tensor f i)
   f@Morphism{} ** g@Morphism{} = tensor f g
 
-tensor :: forall {k} (as :: [k]) bs cs ds. (Monoidal k) => Strictified as bs -> Strictified cs ds -> Strictified (as ++ cs) (bs ++ ds)
+tensor
+  :: forall {k} (as :: [k]) bs cs ds
+   . (Monoidal k) => Strictified as bs -> Strictified cs ds -> Strictified (as ++ cs) (bs ++ ds)
 tensor (Str f) (Str g) =
   withOb2 @[k] @as @cs $
     withOb2 @[k] @bs @ds $
       Str (thenConcat @bs @ds (splitThen @as @cs (f ** g)))
 
 -- | List concatenation as monoidal tensor.
-instance (Monoidal k) => Monoidal [k] where
+instance (Monoidal k) => Monoidal [k]
+
+instance (Monoidal k) => Premonoidal [k] where
   type Unit = '[]
   type as ** bs = as ++ bs
   withOb2 @as @bs r = withIsList2 @as @bs r

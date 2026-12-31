@@ -5,7 +5,7 @@ module Proarrow.Category.Monoidal.Endo where
 import Proarrow.Bicategory (Bicategory (..), Comonad (..), Monad (..))
 import Proarrow.Bicategory qualified as B
 import Proarrow.Bicategory.Kan (LeftKanExtension (..), RightKanExtension (..), LeftKanLift (..), RightKanLift (..), dimapLift, dimapRift, dimapLan, dimapRan)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..), MonoidalProfunctor (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), WrappedOb, dimapDefault, obj)
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
 import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..), RightCoclosed (..))
@@ -35,7 +35,9 @@ instance (Bicategory kk, Ob0 kk k, (Ob (I :: kk k k))) => MonoidalProfunctor (En
   Endo f ** Endo g = mkEndo (f `o` g)
 
 -- | The monoidal subcategory of a bicategory for a single object.
-instance (Bicategory kk, Ob0 kk k, (Ob (I :: kk k k))) => Monoidal (ENDO kk k) where
+instance (Bicategory kk, Ob0 kk k, (Ob (I :: kk k k))) => Monoidal (ENDO kk k)
+
+instance (Bicategory kk, Ob0 kk k, (Ob (I :: kk k k))) => Premonoidal (ENDO kk k) where
   type Unit = E I
   type E p ** E q = E (p `O` q)
   withOb2 @(E a) @(E b) r = r \\\ (obj @a `o` obj @b)

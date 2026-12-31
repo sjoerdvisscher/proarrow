@@ -14,7 +14,14 @@ import Data.Type.Equality ((:~:) (..))
 import GHC.TypeLits (KnownSymbol, Symbol, sameSymbol, symbolVal)
 import Prelude hiding (Monoid (..), curry, id, (.))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Strictly (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal
+  ( Monoidal
+  , MonoidalProfunctor (..)
+  , Premonoidal (..)
+  , Strictly (..)
+  , SymMonoidal (..)
+  , Tensor
+  )
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
@@ -176,7 +183,9 @@ instance MonoidalProfunctor Dot where
            , nodes = ln ++ rn
            }
        )
-instance Monoidal DOT where
+instance Monoidal DOT
+
+instance Premonoidal DOT where
   type Unit = D '[]
   type ls ** rs = D (UN D ls ++ UN D rs)
   withOb2 @(D ls) @(D rs) r = withIsList2 @ls @rs r

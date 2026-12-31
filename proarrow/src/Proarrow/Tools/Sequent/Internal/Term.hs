@@ -7,7 +7,7 @@ module Proarrow.Tools.Sequent.Internal.Term where
 import Data.Kind (Constraint, Type)
 import Data.Type.Equality (type (~~))
 import GHC.TypeNats (Nat)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (one))
+import Proarrow.Category.Monoidal (Premonoidal (..))
 import Proarrow.Core (CategoryOf (..), Ob', Profunctor (..), Promonad (..), lmap, obj, rmap)
 import Proarrow.Monoid (Comonoid (..), Monoid (..))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
@@ -70,10 +70,10 @@ instance
   where
   assemble x = Sequent x
 
-instance (Monoidal v, r ~ Expr @p sc d '[] (I :: Form p P)) => Assemble (p :: Model c v) P sc d () r where
+instance (Premonoidal v, r ~ Expr @p sc d '[] (I :: Form p P)) => Assemble (p :: Model c v) P sc d () r where
   assemble () = Sequent id
 
-instance (Monoidal c, r ~ Coexpr @p sc d '[] (I :: Form p N)) => Assemble (p :: Model c v) N sc d () r where
+instance (Premonoidal c, r ~ Coexpr @p sc d '[] (I :: Form p N)) => Assemble (p :: Model c v) N sc d () r where
   assemble () = Sequent id
 
 -- The open context determines the assembly side. Unlike 'TermPort', this
@@ -225,12 +225,12 @@ instance Outputs (Single a) (Single b) (Single (a :** b)) where
   in dimap (pairInputs @p @i @x @y @z) (pairOutputs @p @s @a @b @c) w \\ w
 
 -- | The tensor unit in the value category.
-unitV :: forall {sc} {v} {c} (p :: Model c v) d. (Monoidal v) => Expr sc d '[] (I :: Form p P)
+unitV :: forall {sc} {v} {c} (p :: Model c v) d. (Premonoidal v) => Expr sc d '[] (I :: Form p P)
 unitV = Sequent id
 
 -- | The unit, which uses no variables.
 {-# INLINE unit #-}
-unit :: forall {sc} {k} d. (Monoidal k) => Expr sc d '[] (I :: POS k)
+unit :: forall {sc} {k} d. (Premonoidal k) => Expr sc d '[] (I :: POS k)
 unit = unitV
 
 -- | The same morphism at another type expression for the same object, and at any depth: between
@@ -248,8 +248,8 @@ type family DepthOf t where
 -- Discard each input with its comonoid and fill each output with its monoid unit.
 skip
   :: forall {sc} {p} {d} (g :: Context p) (delta :: CoContext p)
-   . (MonoidalProfunctor p, Thin g '[], Thin delta '[]) => Sequent p sc d g delta
-skip = Sequent (dimap (thin @p @g @'[]) (thin @p @delta @'[]) (one @p))
+   . (PairTerms p P N, Thin g '[], Thin delta '[]) => Sequent p sc d g delta
+skip = Judged (dimap (thin @p @g @'[]) (thin @p @delta @'[]) unitTerm)
 
 -- | Introduce a primitive computation with no free variables.
 operation :: p Unit (C b) -> Expr @p sc d '[] b

@@ -23,7 +23,7 @@ import Proarrow.Core
   )
 import Proarrow.Limit.Terminal (HasTerminalObject (..))
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Limit.BinaryProduct
   ( HasBinaryProducts (..)
@@ -150,7 +150,9 @@ instance MonoidalProfunctor Sub where
   one = id
   (**) = (***)
 
-instance Monoidal CON where
+instance Monoidal CON
+
+instance Premonoidal CON where
   type a ** b = a && b
   type Unit = TerminalObject
   withOb2 @a @b = withObProd @_ @a @b

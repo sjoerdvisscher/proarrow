@@ -16,8 +16,9 @@ import Data.Kind (Constraint, Type)
 import Proarrow.Adjunction (AdjComonad (..), AdjMonad (..), NegativeBind, PositiveBind, bindN, bindP)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (swap)
   , first
   , second

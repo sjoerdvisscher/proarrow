@@ -34,7 +34,7 @@ import Numeric (showFFloat)
 import Prelude hiding (Monoid (..), curry, id, (**), (.))
 
 import Proarrow.Category.Instance.Free (All)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
@@ -331,7 +331,9 @@ instance MonoidalProfunctor Svg where
             Svg (f ** g) (Beside l m)
 
 -- | The unit is the unit wire, and the unitors absorb or create it.
-instance Monoidal SVG where
+instance Monoidal SVG
+
+instance Premonoidal SVG where
   type Unit = S '[I]
   type ls ** rs = S (UN S ls ++ UN S rs)
   withOb2 @(S ls) @(S rs) r = withIsList2 @ls @rs r

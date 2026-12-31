@@ -33,7 +33,7 @@ import Prelude (($))
 import Prelude qualified as P
 
 import Proarrow.Category.Instance.FinHask (unionFind)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
@@ -161,7 +161,9 @@ instance MonoidalProfunctor FinSet where
   one = id
   (**) = (***)
 
-instance Monoidal FINSET where
+instance Monoidal FINSET
+
+instance Premonoidal FINSET where
   type a ** b = a && b
   type Unit = FS Nat1
   withOb2 @a @b = withObProd @_ @a @b

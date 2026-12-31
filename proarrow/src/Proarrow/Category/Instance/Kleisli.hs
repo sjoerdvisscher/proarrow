@@ -5,7 +5,8 @@
 -- in 'KL') and a morphism @'KL' a '~>' 'KL' b@ is an element @p a b@, composed with @p@'s own
 -- composition. Terminal\/initial objects, (co)products, monoidal and
 -- 'Proarrow.Category.Monoidal.CopyDiscard.CopyDiscard' structure lift from the base category when
--- @p@ supports the corresponding structure. Lifting the tensor requires a 'CommutativePromonad'.
+-- @p@ supports the corresponding structure. A 'Freyd' promonad gives a 'Premonoidal' category.
+-- Lifting the full tensor also requires 'CommutativePromonad'.
 module Proarrow.Category.Instance.Kleisli
   ( KLEISLI (..)
   , Kleisli (..)
@@ -21,10 +22,17 @@ import Proarrow.Adjunction.Proadjunction qualified as Adj
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Enriched.Thin (DecidableProfunctor (..), mapDecision)
 import Proarrow.Category.Enriched.Thin qualified as T
-import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal
+  ( CommutativePromonad
+  , Monoidal
+  , MonoidalProfunctor (..)
+  , Premonoidal (..)
+  , SymMonoidal (..)
+  )
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), DistributiveProfunctor)
+import Proarrow.Category.Monoidal.Strength (Freyd, first', second')
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..), copairP)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core
@@ -103,13 +111,17 @@ instance (HasBinaryCoproducts k, Monad p) => HasBinaryCoproducts (KLEISLI (p :: 
   rgt @(KL a) @(KL b) = arr (rgt @_ @a @b)
   Kleisli f ||| Kleisli g = Kleisli (copairP f g)
 
-instance (CommutativePromonad p) => MonoidalProfunctor (Kleisli :: CAT (KLEISLI (p :: k +-> k))) where
+instance (Freyd p, CommutativePromonad p) => MonoidalProfunctor (Kleisli :: CAT (KLEISLI (p :: k +-> k))) where
   one = Kleisli one
   Kleisli f ** Kleisli g = Kleisli (f ** g)
 
 -- | Interchange makes pairing functorial in Kleisli arrows. The object
 -- equations for 'Unit' and tensor reduce even without that evidence.
-instance (CommutativePromonad p) => Monoidal (KLEISLI (p :: k +-> k)) where
+instance (Freyd p, CommutativePromonad p) => Monoidal (KLEISLI (p :: k +-> k))
+
+instance (Freyd p) => Premonoidal (KLEISLI (p :: k +-> k)) where
+  wireRight (Kleisli f) @x = Kleisli (first' @(UN KL x) f)
+  wireLeft (Kleisli f) @x = Kleisli (second' @(UN KL x) f)
   type Unit @(KLEISLI (p :: k +-> k)) = KL (Unit :: k)
   type a ** b = KL (UN KL a ** UN KL b)
   withOb2 @(KL a) @(KL b) r = withOb2 @k @a @b r
@@ -120,27 +132,30 @@ instance (CommutativePromonad p) => Monoidal (KLEISLI (p :: k +-> k)) where
   associator @(KL a) @(KL b) @(KL c) = arr (associator @k @a @b @c)
   associatorInv @(KL a) @(KL b) @(KL c) = arr (associatorInv @k @a @b @c)
 
-instance (CommutativePromonad p, SymMonoidal k) => SymMonoidal (KLEISLI (p :: k +-> k)) where
+instance (Freyd p, CommutativePromonad p, SymMonoidal k) => SymMonoidal (KLEISLI (p :: k +-> k)) where
   swap @(KL a) @(KL b) = arr (swap @k @a @b)
 
 -- The structural maps of a base monoid introduce no Kleisli effects.
-instance (CommutativePromonad p, Monoid a) => Monoid (KL a :: KLEISLI p) where
+instance (Freyd p, CommutativePromonad p, Monoid a) => Monoid (KL a :: KLEISLI p) where
   mempty = arr (mempty @a)
   mappend = arr (mappend @a)
 
-instance (CommutativePromonad p, CommutativeMonoid a) => CommutativeMonoid (KL a :: KLEISLI p)
+instance (Freyd p, CommutativePromonad p, CommutativeMonoid a) => CommutativeMonoid (KL a :: KLEISLI p)
 
-instance (CommutativePromonad p, CopyDiscard k, Ob (a :: KLEISLI p)) => Comonoid (a :: KLEISLI (p :: k +-> k)) where
+instance (Freyd p, CommutativePromonad p, CopyDiscard k, Ob (a :: KLEISLI p)) => Comonoid (a :: KLEISLI (p :: k +-> k)) where
   counit = discard
   comult = copy
 instance
-  (CommutativePromonad p, CopyDiscard k, Ob (a :: KLEISLI p))
+  (Freyd p, CommutativePromonad p, CopyDiscard k, Ob (a :: KLEISLI p))
   => CocommutativeComonoid (a :: KLEISLI (p :: k +-> k))
-instance (CommutativePromonad p, CopyDiscard k) => CopyDiscard (KLEISLI (p :: k +-> k)) where
+instance (Freyd p, CommutativePromonad p, CopyDiscard k) => CopyDiscard (KLEISLI (p :: k +-> k)) where
   copy = arr copy
   discard = arr discard
 
-instance (Distributive k, Monad p, CommutativePromonad p, DistributiveProfunctor p) => Distributive (KLEISLI (p :: k +-> k)) where
+instance
+  (Distributive k, Monad p, Freyd p, CommutativePromonad p, DistributiveProfunctor p)
+  => Distributive (KLEISLI (p :: k +-> k))
+  where
   distL @(KL a) @(KL b) @(KL c) = arr (distL @k @a @b @c)
   distR @(KL a) @(KL b) @(KL c) = arr (distR @k @a @b @c)
   absorbL @(KL a) = arr (absorbL @k @a)
@@ -239,10 +254,10 @@ pattern LiftF f <- (unlift -> (f, Obj, Obj))
 
 {-# COMPLETE LiftF #-}
 
-instance (Semicartesian k, Comonad p, CommutativePromonad p) => Semicartesian (KLEISLI (p :: k +-> k)) where
+instance (Semicartesian k, Comonad p, Freyd p, CommutativePromonad p) => Semicartesian (KLEISLI (p :: k +-> k)) where
   unitToTerm = arr unitToTerm
   termToUnit = arr termToUnit
 
-instance (Cartesian k, Comonad p, CommutativePromonad p) => Cartesian (KLEISLI (p :: k +-> k)) where
+instance (Cartesian k, Comonad p, Freyd p, CommutativePromonad p) => Cartesian (KLEISLI (p :: k +-> k)) where
   productToTensor @(KL a) @(KL b) = arr (productToTensor @k @a @b)
   tensorToProduct @(KL a) @(KL b) = arr (tensorToProduct @k @a @b)

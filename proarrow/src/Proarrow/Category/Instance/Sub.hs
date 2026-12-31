@@ -8,7 +8,7 @@ import Data.Kind (Constraint)
 
 import Proarrow.Category.Enriched.Thin (ThinProfunctor (..))
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Core (CAT, CategoryOf (..), Kind, OB, Profunctor (..), Promonad (..), UN, WrappedOb, type (+->))
 import Proarrow.Functor (FunctorForRep (..))
 import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
@@ -89,7 +89,9 @@ instance (MonoidalProfunctor p, SubMonoidal ob) => MonoidalProfunctor (Sub p :: 
 class (Monoidal k, ob Unit, forall a b. (ob a, ob b) => IsObMult ob a b) => SubMonoidal (ob :: OB k)
 instance (Monoidal k, ob Unit, forall a b. (ob a, ob b) => IsObMult ob a b) => SubMonoidal (ob :: OB k)
 
-instance (SubMonoidal ob) => Monoidal (SUBCAT (ob :: OB k)) where
+instance (SubMonoidal ob) => Monoidal (SUBCAT (ob :: OB k))
+
+instance (SubMonoidal ob) => Premonoidal (SUBCAT (ob :: OB k)) where
   type Unit = SUB Unit
   type a ** b = SUB (UN SUB a ** UN SUB b)
   withOb2 @(SUB a) @(SUB b) r = withOb2 @k @a @b r

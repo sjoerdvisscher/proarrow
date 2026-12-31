@@ -5,7 +5,7 @@
 module Proarrow.Category.Instance.Span where
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
@@ -57,7 +57,9 @@ instance (HasPullbacks k) => CategoryOf (SPAN k) where
 instance (HasPullbacks k, HasProducts k) => MonoidalProfunctor (Span :: CAT (SPAN k)) where
   one = id
   Span l1 l2 ** Span r1 r2 = Span (l1 *** r1) (l2 *** r2)
-instance (HasPullbacks k, HasProducts k) => Monoidal (SPAN k) where
+instance (HasPullbacks k, HasProducts k) => Monoidal (SPAN k)
+
+instance (HasPullbacks k, HasProducts k) => Premonoidal (SPAN k) where
   type SP a ** SP b = SP (a && b)
   type Unit = SP TerminalObject
   withOb2 @(SP a) @(SP b) r = withObProd @k @a @b r

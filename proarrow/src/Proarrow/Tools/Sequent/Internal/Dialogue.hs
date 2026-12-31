@@ -7,7 +7,7 @@ module Proarrow.Tools.Sequent.Internal.Dialogue where
 import Data.Kind (Type)
 import Proarrow.Adjunction (counitRep, unitRep)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Chirality (Chirality (..), cancelPositive, negateInput, turn)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))

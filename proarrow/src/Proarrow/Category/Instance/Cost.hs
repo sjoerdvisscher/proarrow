@@ -15,7 +15,7 @@ import Prelude (Num ((+)), error, ($))
 
 import Proarrow.Category.Enriched.Thin (DecidableProfunctor (..), Decision (..), ThinProfunctor (..))
 import Proarrow.Category.Instance.Bool (BOOL (..), FromBool)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..))
 import Proarrow.Category.Topos (HasEpiMonoFactorization (..))
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts (..))
@@ -188,7 +188,9 @@ instance MonoidalProfunctor GTE where
     (_, Inf) -> l // withOb2 @_ @x2 @y2 Inf
     (GTE @a @b, GTE @c @d) -> withPlusIsNat @a @c $ withPlusIsNat @b @d $ plusMonotone @b @a @d @c GTE
 
-instance Monoidal COST where
+instance Monoidal COST
+
+instance Premonoidal COST where
   type Unit = C 0
   type INF ** b = INF
   type a ** INF = INF

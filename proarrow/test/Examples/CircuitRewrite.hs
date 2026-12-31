@@ -30,7 +30,7 @@ import Proarrow.Category.Instance.Circuit
 import Proarrow.Category.Instance.OpenHypergraph (W1)
 import Proarrow.Category.Instance.OpenHypergraph qualified as HG
 import Proarrow.Category.Instance.Simulator (runSimulator)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.CopyDiscard (discard, (&&&))
 import Proarrow.Category.Monoidal.CopyDiscard qualified as Copy
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)

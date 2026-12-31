@@ -17,8 +17,9 @@ import Prelude (type (~))
 import Proarrow.Adjunction (AdjMonad (..), Adjunction)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (..)
   , par0Corep
   , rightUnitorInvWith
@@ -167,7 +168,9 @@ instance (StrongMonAdj adj) => MonoidalProfunctor (Duploid :: CAT (DUPLOID adj))
             let fg = premon (AdjMonad @(Pos x2) fp) (AdjMonad @(Pos y2) gp)
             in fg // Duploid (unAdjMonad fg)
 
-instance (StrongMonAdj adj) => Monoidal (DUPLOID adj) where
+instance (StrongMonAdj adj) => Monoidal (DUPLOID adj)
+
+instance (StrongMonAdj adj) => Premonoidal (DUPLOID adj) where
   type x ** y = P (Pos x ** Pos y)
   type Unit = P Unit
   withOb2 @a @b r = withPosOb @a $ withPosOb @b $ withOb2 @_ @(Pos a) @(Pos b) r

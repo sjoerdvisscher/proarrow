@@ -55,7 +55,7 @@ import Prelude qualified as P
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.FinHask (unionFind)
 import Proarrow.Category.Instance.TensorNetwork.Blas (Gemm, gemmComplexDouble, gemmDouble, gemmFloat)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
@@ -551,7 +551,9 @@ instance (Scalar e) => MonoidalProfunctor (TensorNetwork :: CAT (TNET e)) where
   TensorNetwork @as @bs f ** TensorNetwork @cs @ds g = withAppend @as @cs (withAppend @bs @ds (TensorNetwork (besideNet f g)))
 
 -- | The wires side by side as the tensor: on matrices, the Kronecker product.
-instance (Scalar e) => Monoidal (TNET e) where
+instance (Scalar e) => Monoidal (TNET e)
+
+instance (Scalar e) => Premonoidal (TNET e) where
   type Unit = TN '[]
   type a ** b = TN (UN TN a ++ UN TN b)
   withOb2 @(TN as) @(TN bs) r = withAppend @as @bs r

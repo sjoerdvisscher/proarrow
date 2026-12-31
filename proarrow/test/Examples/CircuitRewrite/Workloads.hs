@@ -5,7 +5,7 @@ module Examples.CircuitRewrite.Workloads (chain, parallelBranches, sharedSignals
 import Prelude hiding (id, (**), (.))
 
 import Proarrow.Category.Instance.Circuit
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)
 import Proarrow.Monoid (Comonoid (..))
 

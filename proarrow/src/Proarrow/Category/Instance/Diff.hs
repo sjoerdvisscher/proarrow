@@ -57,7 +57,7 @@ import Prelude qualified as P
 
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.TensorNetwork (Size, TNET (..), dimsOf, fromVector, matMul, toVector)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Cartesian (Cartesian (..))
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Dialogue (Dialogue (..))
@@ -182,7 +182,9 @@ instance MonoidalProfunctor Diff where
           in (append b d, \dy -> let (db, dd) = split @bs @ds dy in append (fb db) (gb dd))
 
 -- | The product of spaces as the tensor.
-instance Monoidal DIFF where
+instance Monoidal DIFF
+
+instance Premonoidal DIFF where
   type Unit = DF '[]
   type a ** b = DF (UN DF a ++ UN DF b)
   withOb2 @a @b r = withObProd @DIFF @a @b r

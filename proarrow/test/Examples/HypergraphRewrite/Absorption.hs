@@ -7,7 +7,7 @@ import Prelude hiding ((.))
 
 import Proarrow.Category.Instance.Free (Elem, Elems)
 import Proarrow.Category.Instance.OpenHypergraph (SomeSort, sameSort)
-import Proarrow.Category.Monoidal (Monoidal (type (**)))
+import Proarrow.Category.Monoidal (Premonoidal (type (**)))
 import Proarrow.Category.Monoidal.Distributive (Distributive (absorbL, absorbR), DistributiveStructures)
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..))

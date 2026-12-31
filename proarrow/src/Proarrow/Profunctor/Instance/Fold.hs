@@ -7,7 +7,7 @@ module Proarrow.Profunctor.Instance.Fold where
 import Data.Kind (Type)
 import Prelude qualified as P
 
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, leftUnitorInvWith, swapInner)
+import Proarrow.Category.Monoidal (MonoidalProfunctor (..), Premonoidal (..), SymMonoidal, leftUnitorInvWith, swapInner)
 import Proarrow.Category.Monoidal.Action (CoprodAction, ProdAction)
 import Proarrow.Category.Monoidal.Applicative (Applicative (..))
 import Proarrow.Category.Monoidal.Cartesian (BiCCC, Cartesian (..), distLProd, distRProd)

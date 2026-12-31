@@ -20,7 +20,7 @@ import Prelude qualified as P
 import Proarrow.Adjunction (Involution)
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.FinSet (FINSET (..), FinSet (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal.Action (MonoidalAction)
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), applyLViaSwap, curryLViaSwap)
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..), coactCC)
@@ -282,7 +282,9 @@ instance (P.Num a) => MonoidalProfunctor (Mat :: CAT (MatK a)) where
           concatMap (\grow -> P.fmap (\frow -> concatMap (\a -> P.fmap (a P.*) frow) grow) f) g
 
 -- | Products of the dimensions of the matrices as the tensor. This is the Kronecker product of matrices.
-instance (P.Num a) => Monoidal (MatK a) where
+instance (P.Num a) => Monoidal (MatK a)
+
+instance (P.Num a) => Premonoidal (MatK a) where
   type Unit = M (S Z)
   type M x ** M y = M (y * x)
   withOb2 @(M x) @(M y) r = withMultNat @y @x r

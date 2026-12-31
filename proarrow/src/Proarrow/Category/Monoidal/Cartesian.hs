@@ -42,7 +42,7 @@ import Proarrow.Category.Instance.Free
   )
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Sub (IsObProd, SUBCAT (..), Sub (..), SubMonoidal)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal, type (**!))
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal, type (**!))
 import Proarrow.Category.Monoidal.Closed (Closed, LeftClosed, RightClosed (..), uncurry)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
 import Proarrow.Category.Monoidal.Distributive (Distributive (..), Traversable (..))

@@ -17,7 +17,7 @@ import Prelude qualified as P
 
 import Data.Typeable (Typeable)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), Strictly, associatorDefault)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), Strictly, associatorDefault)
 import Proarrow.Category.Monoidal.Hypergraph (Sized (..))
 import Proarrow.Category.Topos (HasEpiMonoFactorization (..))
 import Proarrow.Colimit.Coequalizer (HasCoequalizers (..))
@@ -158,7 +158,9 @@ instance MonoidalProfunctor Simplex where
   X f ** g = X (f ** g)
 
 -- | Addition as monoidal tensor.
-instance Monoidal Nat where
+instance Monoidal Nat
+
+instance Premonoidal Nat where
   type Unit = Z
   type a ** b = a + b
   withOb2 @a @b r = case singNat @a of

@@ -24,7 +24,13 @@ import Prelude qualified as P
 
 import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.Simplex (IsNat, Nat)
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (swap), associatorDefault)
+import Proarrow.Category.Monoidal
+  ( Monoidal
+  , MonoidalProfunctor (..)
+  , Premonoidal (..)
+  , SymMonoidal (swap)
+  , associatorDefault
+  )
 import Proarrow.Category.Monoidal.Hypergraph (Sized (..))
 import Proarrow.Colimit.Initial (HasInitialObject (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), UN, WrappedOb, dimapDefault)
@@ -98,7 +104,9 @@ instance MonoidalProfunctor Bimonoid where
       left' = fmap (map (first (weakenLeft (Proxy @c)))) left
       right' = fmap (map (first (weakenRight (Proxy @a)))) right
 
-instance Monoidal BIPATHS where
+instance Monoidal BIPATHS
+
+instance Premonoidal BIPATHS where
   type Unit = BP Nat0
   type a ** b = BP (Plus (UN BP a) (UN BP b))
   withOb2 @(BP a) @(BP b) result = withOb2 @Nat @a @b result

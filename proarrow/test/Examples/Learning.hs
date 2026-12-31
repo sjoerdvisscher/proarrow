@@ -57,7 +57,7 @@ import Proarrow.Category.Instance.Diff
 import Proarrow.Category.Instance.Diff qualified as Diff
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
 import Proarrow.Category.Instance.TensorNetwork (TNET (..), dimsOf)
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal)
+import Proarrow.Category.Monoidal (Premonoidal (..), SymMonoidal)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard)
 import Proarrow.Category.Monoidal.Hypergraph (Frobenius)
 import Proarrow.Category.Monoidal.Strength (first')

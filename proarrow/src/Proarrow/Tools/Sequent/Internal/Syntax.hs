@@ -8,7 +8,7 @@ module Proarrow.Tools.Sequent.Internal.Syntax (module Proarrow.Tools.Sequent.Int
 import Data.Kind (Constraint, Type)
 import Proarrow.Adjunction (AdjointEquivalence)
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..))
-import Proarrow.Category.Monoidal (Monoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..))
 import Proarrow.Category.Monoidal.Chirality (Chirality (Negation))
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
 import Proarrow.Category.Monoidal.Coclosed ()
@@ -253,7 +253,7 @@ instance
   withSynOb r = varianceCase @dir r r
 
 instance
-  (KnownVariance dir, Monoidal k, Monoidal (Viewed dir k), KnownObj a, KnownObj b)
+  (KnownVariance dir, Premonoidal k, Premonoidal (Viewed dir k), KnownObj a, KnownObj b)
   => KnownObj @p (a :** b :: SYN dir p (s :: SIDE p k))
   where
   withOpSyn r = withOpSyn @p @a (withOpSyn @p @b (varianceCase @dir r r))

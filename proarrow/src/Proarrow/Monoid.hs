@@ -15,10 +15,11 @@ import Proarrow.Category.Instance.Free (Elems, FREE, HasStructure (..), Lower, w
 import Proarrow.Category.Instance.Free qualified as F
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
   , NFold
   , NFoldS
+  , Premonoidal (..)
   , SymMonoidal (..)
   , Tensor
   , UnitF

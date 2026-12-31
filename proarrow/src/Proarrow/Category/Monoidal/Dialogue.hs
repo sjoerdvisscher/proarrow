@@ -35,7 +35,15 @@ import Proarrow.Category.Instance.Free
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), UnitF, swap, type (**!))
+import Proarrow.Category.Monoidal
+  ( Monoidal
+  , MonoidalProfunctor (..)
+  , Premonoidal (..)
+  , SymMonoidal (..)
+  , UnitF
+  , swap
+  , type (**!)
+  )
 import Proarrow.Category.Monoidal.Strictified (Strictified (..), obj1, singleton)
 import Proarrow.Core (CAT, CategoryOf (..), Kind, Obj, Profunctor (..), Promonad (..), UN, obj, type (+->))
 import Proarrow.Limit.BinaryProduct ()

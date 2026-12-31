@@ -32,7 +32,7 @@ import Proarrow.Category.Enriched.Dagger (DaggerProfunctor (..))
 import Proarrow.Category.Instance.Mat (Mat (..), MatK (..))
 import Proarrow.Category.Instance.ZX (Bitstring (..), ZX (..))
 import Proarrow.Category.Instance.ZX qualified as ZX
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..), SymMonoidal (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Colimit.BinaryCoproduct (HasBiproducts (..))
 import Proarrow.Core (CategoryOf (..), Promonad (..), obj)

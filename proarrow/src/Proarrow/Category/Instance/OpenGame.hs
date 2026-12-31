@@ -15,8 +15,9 @@ import Prelude (Bool, Eq, Ord, Rational, Show, String, ($), type (~))
 import Prelude qualified as P
 
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (..)
   )
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard, fst, snd)
@@ -202,7 +203,9 @@ instance (CopyDiscard k) => MonoidalProfunctor (Game :: CAT (GAME k)) where
   one = id
   Game g ** Game h = Game (parallel g h)
 
-instance (CopyDiscard k) => Monoidal (GAME k) where
+instance (CopyDiscard k) => Monoidal (GAME k)
+
+instance (CopyDiscard k) => Premonoidal (GAME k) where
   type Unit = G Unit Unit
   type a ** b = G (Observation a ** Observation b) (Coutility a ** Coutility b)
   withOb2 @a @b r = withOb2 @k @(Observation a) @(Observation b) (withOb2 @k @(Coutility a) @(Coutility b) r)

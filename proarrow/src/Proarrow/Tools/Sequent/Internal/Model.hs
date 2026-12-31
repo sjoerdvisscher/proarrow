@@ -28,8 +28,9 @@ import Proarrow.Category.Instance.Collage qualified as Collage
 import Proarrow.Category.Instance.Kleisli (KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , StrongMonoidalCorep
   , StrongMonoidalRep
   , Tensor
@@ -37,7 +38,7 @@ import Proarrow.Category.Monoidal
 import Proarrow.Category.Monoidal.Chirality (Chirality (..), cancelPositive, moveOutput, negateInput, restoreOutput)
 import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..))
 import Proarrow.Category.Monoidal.Rev (REV (R), Rev (..), RightTensor)
-import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd (premon), Strong (..))
+import Proarrow.Category.Monoidal.Strength (Costrong (..), Freyd (premon, preone), Strong (..))
 import Proarrow.Core (CategoryOf, Hom, Profunctor (..), Promonad (..), UN, type (+->))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..), withObCorep)
 import Proarrow.Profunctor.Representable (CorepStar (..), RepCostar (..), Representable (..))
@@ -258,21 +259,27 @@ type SameSide p (s :: SIDE p k) = (IsArrow (Arrow p s s), Native (Arrow p s s) ~
 -- | Pair two leaves of a tuple. Values and stacks use their category's
 -- tensor. A Kleisli command sequences effects without requiring interchange.
 class (Profunctor (Arrow p i s)) => PairTerms p i s where
+  unitTerm :: Arrow p i s Unit Unit
   pairTerms :: Arrow p i s a b -> Arrow p i s c d -> Arrow p i s (a ** c) (b ** d)
 
 instance (Monoidal k, SameSide p (s :: SIDE p k)) => PairTerms p s s where
+  unitTerm = one
   pairTerms = (**)
 
 instance {-# OVERLAPPABLE #-} (MonoidalProfunctor p) => PairTerms p P N where
+  unitTerm = one
   pairTerms = (**)
 
 instance (Freyd p) => PairTerms (KleisliForget p) P N where
+  unitTerm = Command (KleisliForget preone)
   pairTerms (Command (KleisliForget f)) (Command (KleisliForget g)) = Command (KleisliForget (premon f g))
 
 instance (Freyd p) => PairTerms (KleisliFree p) P N where
+  unitTerm = Command (KleisliFree preone)
   pairTerms (Command (KleisliFree f)) (Command (KleisliFree g)) = Command (KleisliFree (premon f g))
 
 instance (Profunctor p, PairTerms p P N) => PairTerms (OpModel p) P N where
+  unitTerm = Command (Opp (lower (unitTerm @p @P @N)))
   pairTerms (Command (Opp f)) (Command (Opp g)) = Command (Opp (lower (pairTerms (Command g) (Command f))))
 
 instance (CategoryOf k, SameSide p (s :: SIDE p k)) => Representable (Arrow p s s) where

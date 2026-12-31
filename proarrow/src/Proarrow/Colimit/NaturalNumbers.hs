@@ -8,7 +8,7 @@ import Data.Nat qualified as N
 import Proarrow.Category.Instance.Bool (BOOL (..), Booleans (..))
 import Proarrow.Category.Instance.Product ((:**:) (..))
 import Proarrow.Category.Instance.Unit qualified as U
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..))
+import Proarrow.Category.Monoidal (Premonoidal (..), SymMonoidal (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), Promonad (..))
 import Proarrow.Limit.BinaryProduct ()
 

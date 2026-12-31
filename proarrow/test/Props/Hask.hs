@@ -24,7 +24,7 @@ import Test.Tasty (TestTree, testGroup)
 import Type.Reflection (Typeable, typeRep)
 import Prelude hiding (elem, (.))
 
-import Proarrow.Category.Monoidal (Monoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Premonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Cut (actFromCutP, cutWithN, cutWithP, rightFromCutN)
 import Proarrow.Category.Monoidal.Strength (Strong (..))
 import Proarrow.Core (Profunctor (..), Promonad (..), lmap, rmap, type (+->))

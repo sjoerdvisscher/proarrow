@@ -24,8 +24,10 @@ import Prelude qualified as P
 
 import Proarrow.Category.Instance.Kleisli (KLEISLI (..), Kleisli (..))
 import Proarrow.Category.Instance.OpenHypergraph qualified as HG
-import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal, MonoidalProfunctor, type (**))
+import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal, MonoidalProfunctor, Tensor, type (**))
 import Proarrow.Category.Monoidal.Hypergraph (Sized (..))
+import Proarrow.Category.Monoidal.Rev (RightTensor)
+import Proarrow.Category.Monoidal.Strength (Freyd, Strong)
 import Proarrow.Category.Monoidal.Strictified (Strictified (..))
 import Proarrow.Core (CategoryOf (..), Profunctor, Promonad (..))
 import Proarrow.Functor (Prelude (..))
@@ -192,7 +194,7 @@ packageApp (Executable executable, Documentation docs) = do
 -- and scheduling differences are ignored when comparing results.
 type Job :: Type -> Type -> Type
 newtype Job a b = Job (Star (Prelude Async.Concurrently) a b)
-  deriving newtype (Profunctor, MonoidalProfunctor)
+  deriving newtype (Profunctor, MonoidalProfunctor, Strong Tensor, Strong RightTensor)
 
 fromIO :: (a -> IO b) -> Job a b
 fromIO f = Job (Star (Prelude P.. Async.Concurrently P.. f))
@@ -206,6 +208,7 @@ instance Promonad Job where
 
 -- Only the isolated jobs above inhabit this private model. Equality
 -- observes the build result, ignoring scheduling and diagnostic events.
+instance Freyd Job
 instance CommutativePromonad Job
 
 instance Sized (KLEISLI Job) where

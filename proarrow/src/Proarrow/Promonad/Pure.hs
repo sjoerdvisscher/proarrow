@@ -7,7 +7,7 @@
 module Proarrow.Promonad.Pure where
 
 import Proarrow.Category.Instance.Prof (Prof (..))
-import Proarrow.Category.Monoidal (CommutativePromonad, Monoidal (..), MonoidalProfunctor (..))
+import Proarrow.Category.Monoidal (CommutativePromonad, MonoidalProfunctor (..), Premonoidal (..))
 import Proarrow.Category.Monoidal.Action (actHom)
 import Proarrow.Category.Monoidal.Strength (Freyd, Strong (..))
 import Proarrow.Core (CAT, CategoryOf (..), Profunctor (..), Promonad (..), arr, lmap, obj, (:~>))

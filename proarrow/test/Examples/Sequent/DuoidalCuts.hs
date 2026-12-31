@@ -10,7 +10,7 @@ import Data.Kind (Type)
 import Proarrow.Adjunction (AdjComonad, AdjMonad)
 import Proarrow.Category.Instance.Prof (Prof (..))
 import Proarrow.Category.Instance.Sub (SUBCAT (..), Sub (..))
-import Proarrow.Category.Monoidal (Monoidal (..), MonoidalProfunctor (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Monoidal, MonoidalProfunctor (..), Premonoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..), actFromCutP, rightFromCutN)
 import Proarrow.Category.Monoidal.EndoProf (ENDO (..), Endo (..), OnE)
 import Proarrow.Category.Monoidal.Rev (REV (..), RightTensor)
@@ -157,7 +157,9 @@ instance MonoidalProfunctor B where
   one = Zero
   Zero ** x = x
   One ** _ = One
-instance Monoidal Bit where
+instance Monoidal Bit
+
+instance Premonoidal Bit where
   type Unit = O
   type a ** b = Join a b
   withOb2 @a @b r = r \\ (bit @a ** bit @b)

@@ -47,9 +47,8 @@ module Proarrow.Tools.Sequent.Examples
   ) where
 
 import Data.Kind (Type)
-import Prelude qualified as P
 import Proarrow.Adjunction (PositiveBind)
-import Proarrow.Category.Monoidal (Monoidal (..), State, SymMonoidal)
+import Proarrow.Category.Monoidal (Premonoidal (..), State, SymMonoidal)
 import Proarrow.Category.Monoidal.Closed (RightClosed (..))
 import Proarrow.Category.Monoidal.Closed qualified as Closed
 import Proarrow.Category.Monoidal.CompactClosed (CompactClosed (..))
@@ -65,6 +64,7 @@ import Proarrow.Limit.BinaryProduct (HasBinaryProducts (..))
 import Proarrow.Monoid (CommutativeMonoid)
 import Proarrow.Profunctor.Instance.Costar (Costar, pattern Costar)
 import Proarrow.Profunctor.Representable (Rep (..))
+import Prelude qualified as P
 
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Tools.Sequent

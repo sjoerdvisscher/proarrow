@@ -43,7 +43,7 @@ import Proarrow.Category.Instance.OpenHypergraph
   , substituteWith
   , unsafeOpenHypergraph
   )
-import Proarrow.Category.Monoidal (Monoidal (..), SymMonoidal (..), Tensor)
+import Proarrow.Category.Monoidal (Premonoidal (..), SymMonoidal (..), Tensor)
 import Proarrow.Category.Monoidal.Action (ActionAt)
 import Proarrow.Category.Monoidal.Strength (Freyd)
 import Proarrow.Category.Monoidal.Strictified (Strictified (..))

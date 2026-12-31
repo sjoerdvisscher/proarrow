@@ -13,8 +13,9 @@ module Proarrow.Profunctor.Instance.Pairing where
 
 import Proarrow.Category.Instance.Opposite (OPPOSITE (..), Op (..))
 import Proarrow.Category.Monoidal
-  ( Monoidal (..)
+  ( Monoidal
   , MonoidalProfunctor (..)
+  , Premonoidal (..)
   , SymMonoidal (..)
   )
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..))
