@@ -88,9 +88,12 @@ import Proarrow.Category.Monoidal.Distributive (Distributive)
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts, type (||))
 import Proarrow.Core (CategoryOf (..), Is, UN)
 import Proarrow.Limit.BinaryProduct (HasProducts, PROD (..), Prod (..), type (&&))
-import Proarrow.Tools.Sequent hiding (F, Interp, lift, (-<))
+import Proarrow.Tools.Sequent hiding (F, Interp, injectRight, lift, (-<))
 import Proarrow.Tools.Sequent qualified as Sqt
 import Prelude (uncurry)
+
+-- | A positive expression in the identity model.
+type Term sc d g (a :: POS k) = Expr sc d g a
 
 -- | Assemble a value from a term, a constant or a tuple.
 toTerm :: forall {sc} {k} t d g (a :: POS k). (ToExpr t sc d g a) => t -> Term sc d g a

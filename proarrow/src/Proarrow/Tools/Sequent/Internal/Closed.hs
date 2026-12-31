@@ -9,6 +9,7 @@ import Prelude (($), type (~))
 import Proarrow.Adjunction (AdjComonad (..), AdjMonad (..))
 import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed (RightClosed (..))
+import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..))
 import Proarrow.Category.Monoidal.Rev (REV (R), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..))
 import Proarrow.Core (Profunctor, Promonad (..))
@@ -35,6 +36,31 @@ lam k =
     withSynOb @p @a $
       Sequent (curry @v @(Env r) @(V a) (lower (boundExpr @sc @p @d @r @a @b @t @h k)))
 
+-- | Abstract a stack pattern. The bound outputs precede the captured
+-- outputs, so rotating 'lam' exchanges right closure for left coclosure.
+{-# INLINE colam #-}
+colam
+  :: forall {sc} {v} {c} {p :: Model c v} (a :: Form p N) b d r t body h
+   . (LeftCoclosed c, KnownCtx r, KnownObj a, Match sc d a t h r, ToCoexpr @p body sc (Next d t) h b)
+  => (t -> body) -> Coexpr sc d r (b :<<- a)
+colam k =
+  withCtxOb @p @r $
+    withSynOb @p @a $
+      Sequent (coevalUnivL @c @(C a) @(Env r) (lower (boundCoexpr @sc @p @d @r @a @b @t @h k)))
+
+-- | Supply the bound stack to a coexponential. The argument comes
+-- first because rotating '(!)' reverses tensor order.
+{-# INLINE coapply #-}
+coapply
+  :: forall {sc} {v} {c} {p :: Model c v} (a :: Form p N) b d g h x e
+   . (LeftCoclosed c, KnownObj a, KnownObj b, Unmerge g h, ToCoexpr @p x sc e g a)
+  => x -> Coexpr sc d h (b :<<- a) -> Coexpr sc d (Union g h) b
+coapply x f =
+  withSynOb @p @a $
+    withSynOb @p @b $
+      let arg = reindexTerm (assemble @p @N @sc x :: Coexpr sc e g a) :: Coexpr sc d g a
+      in Sequent (unSequent (arg ** f) . coevalL @c @(C b) @(C a))
+
 -- | Trace a computation in the induced promonad. The body receives the feedback value
 -- through a pattern and returns it alongside the result.
 {-# INLINE loop #-}
@@ -51,7 +77,7 @@ loop
      , C neg ~ p %% (V b M.** V u)
      )
   => (t -> cont)
-  -> Monadic @p sc d r b
+  -> Expr @p sc d r (Up b)
 loop k =
   withCtxOb @p @r $
     withSynOb @p @u $

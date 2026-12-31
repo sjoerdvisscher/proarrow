@@ -52,7 +52,7 @@ type Layer = Top :|| (I :&& N)
 -- Both alternatives use both predecessors. The first takes their heads
 -- and eliminates the tensor units. The second recurses on their tails.
 min :: Prof (Day Fin Fin) Fin
-min = fixP \self -> runExpr @(Command Type) @(N :** N) @N \(m, n) -> caseOf
+min = fixP \self -> runExpr @(N :** N) @N \(m, n) -> caseOf
   (unroll m)
   (\zm -> zero (zm, n))
   \pm -> caseOf

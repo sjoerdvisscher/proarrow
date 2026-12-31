@@ -78,6 +78,7 @@ test =
         , testTerminalObject @(REV Type)
         , testBinaryProducts @(REV Type) (\ @(R _) @(R _) r -> r)
         , testBinaryCoproducts @(REV Type) (\ @(R _) @(R _) r -> r)
+        , testDistributive @(REV Type) (\ @(R _) @(R _) r -> r) (\ @(R _) @(R _) r -> r)
         , testRepresentable @(Rev (Star (Prelude Maybe))) (\ @(R _) r -> r)
         , testCorepresentable @(Rev (Costar (Prelude Maybe))) (\ @(R _) r -> r)
         ]

@@ -44,55 +44,61 @@ class Bind m t cont r where
   -- | Bind the right hand side to the pattern of the continuation.
   (>>=) :: m -> (t -> cont) -> r
 
--- Mark a focus for a cut in do notation. An ordinary expression can
--- also be bound without opening a command.
-newtype Selected t = Selected t
-{-# INLINE output #-}
-output :: Out p sc depth g d (Up a) -> Selected (Out p sc depth g d (Up a))
-output = Selected
-{-# INLINE input #-}
-input :: In p sc depth h e (Dn b) -> Selected (In p sc depth h e (Dn b))
-input = Selected
+-- Infer the pattern before inspecting the continuation. Its variables can
+-- determine whether the body is a command (cut) or has a focus (bind).
+-- A recursive body still carries Ret at this point and uses ordinary bind.
+type family IsCommand (body :: Type) :: P.Bool where
+  IsCommand (Sequent p sc d (g :: Context p) (e :: CoContext p)) = P.True
+  IsCommand body = P.False
 
-produce
-  :: forall {sc} {v} {c} {p :: Model c v} (a :: Form p P) {depth} {t} {g :: Context p} {ds} {d}
-   . (Profunctor p, Monoidal c, KnownObj (Up a), KnownCtx d, Match sc depth (Up a) t ds d)
-  => (t -> Sequent p sc (Next depth t) g ds)
-  -> Selected (Out p sc depth g d (Up a))
-{-# INLINE produce #-}
-produce body = output (mu @(Up a) body)
+-- Keep the pattern depth separate from the source depth until dispatch.
+-- Only an ordinary bind inside rec can reserve ports between the two.
+type BindShift
+  :: forall {p} {side}. P.Bool -> Nat -> Ports p side -> Ports p side -> Type -> Type -> Type -> Type -> Constraint
+class BindShift command (d :: Nat) (ports :: Ports p side) (rest :: Ports p side) m t cont r where
+  bindShift :: m -> (t -> cont) -> r
 
-consume
-  :: forall {sc} {v} {c} {p :: Model c v} (b :: Form p N) {depth} {t} {hs} {h} {e :: CoContext p}
-   . (Monoidal v, KnownObj (Dn b), KnownCtx h, Match sc depth (Dn b) t hs h, Profunctor p)
-  => (t -> Sequent p sc (Next depth t) hs e)
-  -> Selected (In p sc depth h e (Dn b))
-{-# INLINE consume #-}
-consume body = input (muTilde @(Dn b) body)
+instance
+  ( Match sc d a t h rest
+  , BindShift (IsCommand cont) d h rest (Out p sc e g extra (Up a)) t cont r
+  )
+  => Bind (Out p sc e g extra (Up a)) t cont r
+  where
+  (>>=) = bindShift @(IsCommand cont) @d @h @rest
+
+instance
+  ( Match sc d b t h rest
+  , BindShift (IsCommand cont) d h rest (In p sc e extra delta (Dn b)) t cont r
+  )
+  => Bind (In p sc e extra delta (Dn b)) t cont r
+  where
+  (>>=) = bindShift @(IsCommand cont) @d @h @rest
 
 instance
   ( PositiveCut p
+  , depth ~ sourceDepth
   , Wiring p g d h e
   , KnownObj a
   , Match sc depth a pat hs h
   , cont ~ Sequent p sc (Next depth pat) hs e
   , r ~ Sequent p sc depth (Union h g) (Union e d)
   )
-  => Bind (Selected (Out p sc depth g d (Up a))) pat cont r
+  => BindShift P.True depth hs h (Out p sc sourceDepth g d (Up a)) pat cont r
   where
-  Selected f >>= body = cutPositive @p @depth @g @d @h @e f (muTilde @a body)
+  bindShift f body = cutPositive @p @depth @g @d @h @e f (muTilde @a body)
 
 instance
   ( NegativeCut p
+  , depth ~ sourceDepth
   , Wiring p g d h e
   , KnownObj b
   , Match sc depth b pat ds d
   , cont ~ Sequent p sc (Next depth pat) g ds
   , r ~ Sequent p sc depth (Union h g) (Union e d)
   )
-  => Bind (Selected (In p sc depth h e (Dn b))) pat cont r
+  => BindShift P.True depth ds d (In p sc sourceDepth h e (Dn b)) pat cont r
   where
-  Selected k >>= body = cutNegative @p @depth @g @d @h @e (mu @b body) k
+  bindShift k body = cutNegative @p @depth @g @d @h @e (mu @b body) k
 
 -- Match the pattern before inspecting the continuation. Its variables
 -- may be needed to infer whether the continuation returns a Ret.
@@ -162,9 +168,9 @@ instance
   , Monoidal v
   , KnownObj a
   )
-  => Bind (Monadic @p sc e g a) t cont r
+  => BindShift P.False d h rest (Expr @p sc e g (Up a)) t cont r
   where
-  Sequent m >>= cont = bindBody @e @body @raw cont \body ->
+  bindShift (Sequent m) cont = bindBody @e @body @raw cont \body ->
     let Command k = boundExpr @sc @p @d @rest @a @b @t @h (toComputation @sc @p @P @(Next d t) . body)
     in Sequent (mergeInputs @p @rest @g (withSynOb @p @a (bindP @p @(V a) @(Env rest) m k)))
 
@@ -189,7 +195,7 @@ type CoexprBind p sc d delta (b :: Form p N) t r h a rest =
 instance
   ( BindBody e body raw cont r
   , CoexprBind p sc d delta b t raw h (a :: Form (p :: Model c v) s) rest
-  , Assemble p N sc (Next d t) body (Coexpr @p sc (Next d t) h a)
+  , ToCoexpr @p body sc (Next d t) h a
   , Monoidal c
   , Profunctor p
   , Profunctor (Arrow p s N)
@@ -209,9 +215,9 @@ instance
   , Monoidal c
   , KnownObj b
   )
-  => Bind (Coexpr @p sc e delta (Dn b)) t cont r
+  => BindShift P.False d h rest (Coexpr @p sc e delta (Dn b)) t cont r
   where
-  Sequent k >>= cont = bindBody @e @body @raw cont \body ->
+  bindShift (Sequent k) cont = bindBody @e @body @raw cont \body ->
     withCtxOb @p @rest P.$
       let Command f = boundCoexpr @sc @p @d @rest @b @a @t @h (toComputation @sc @p @N @(Next d t) . body)
       in Sequent (rmap (unmerge @p @delta @rest) (withSynOb @p @b (bindN @p @(C b) @(Env rest) f k)))
@@ -228,16 +234,16 @@ instance {-# OVERLAPPABLE #-} (a ~ Atom x, Interp m ~ Interp (shift a)) => Retur
 
 instance
   {-# OVERLAPPABLE #-}
-  (Returns Up m a, Bind (Monadic @p sc d g a) t cont r)
-  => Bind (Expr @p sc d g (m :: Form p N)) t cont r
+  (extra ~ '[], Returns Up m a, Bind (Expr @p sc d g (Up a)) t cont r)
+  => Bind (Out p sc d g extra m) t cont r
   where
   {-# INLINE (>>=) #-}
-  x >>= k = (reindexTerm x :: Monadic @p sc d g a) >>= k
+  x >>= k = (reindexTerm x :: Expr @p sc d g (Up a)) >>= k
 
 instance
   {-# OVERLAPPABLE #-}
-  (Returns Dn m b, Bind (Coexpr @p sc d delta (Dn b)) t cont r)
-  => Bind (Coexpr @p sc d delta (m :: Form p P)) t cont r
+  (extra ~ '[], Returns Dn m b, Bind (Coexpr @p sc d delta (Dn b)) t cont r)
+  => Bind (In p sc d extra delta m) t cont r
   where
   {-# INLINE (>>=) #-}
   x >>= k = (reindexTerm x :: Coexpr @p sc d delta (Dn b)) >>= k
@@ -297,12 +303,12 @@ instance
   , b ~ C (Up (F y :: Form p P))
   , Monoidal v
   , Corepresentable p
-  , Bind (Monadic @p sc d '[] (F y)) t cont r
+  , Bind (Expr @p sc d '[] (Up (F y))) t cont r
   )
   => Bind (hom a b) t cont r
   where
   {-# INLINE (>>=) #-}
-  f >>= k = (f -$ () :: Monadic @p sc d '[] (F y)) >>= k
+  f >>= k = (f -$ () :: Expr @p sc d '[] (Up (F y))) >>= k
 
 -- The result also fixes the direction when all components are constants.
 instance
@@ -421,11 +427,13 @@ instance
 -- The body returns all recursive ports, including those used only by the continuation.
 type RecBody :: forall {u}. forall p -> forall (s :: SIDE p u) -> Type -> Nat -> Ports p s -> Ports p s -> Type
 type family RecBody p s sc d g vars where
-  RecBody p P sc d g vars = Monadic @p sc d g (F (Env vars))
+  RecBody p P sc d g vars = Expr @p sc d g (Up (F (Env vars)))
   RecBody p N sc d g vars = Coexpr @p sc d g (Dn (G (Env vars)))
 
 type RecEnd :: forall {u}. forall p -> SIDE p u -> Constraint
 class RecEnd p s where
+  -- | End a @rec@ block with the tuple of all its bound variables.
+  -- GHC inserts this call. To return a value as a computation, use 'give'.
   return :: forall {sc} t d. (KnownCtx (Vars p s t)) => t -> Ret p s t (RecBody p s sc d (Vars p s t) (Vars p s t))
 
 instance (Monoidal v, Corepresentable p) => RecEnd (p :: Model c v) P where
@@ -436,6 +444,8 @@ instance (Monoidal c, Representable p) => RecEnd (p :: Model c v) N where
 type Rec :: forall {u}. forall p -> forall (s :: SIDE p u) -> Type -> Nat -> Type -> Ports p s -> Type
 newtype Rec p s sc d t g = Rec (RecBody p s sc d g (Vars p s t))
 
+-- | Bring the variables of a @rec@ block into scope inside their own
+-- definition. The following bind connects the feedback wires.
 {-# INLINE mfix #-}
 mfix
   :: forall {sc} p s t d g

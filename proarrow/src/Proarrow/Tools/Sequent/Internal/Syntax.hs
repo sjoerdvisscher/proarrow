@@ -101,6 +101,10 @@ type G b = Atom b
 type Thunk :: Form p P -> Form p P
 type Thunk a = Dn (Up a)
 
+-- | A computation returning a suspension of @b@. Dual to 'Thunk'.
+type CoThunk :: Form p N -> Form p N
+type CoThunk b = Up (Dn b)
+
 -- | Logical negation viewed at a computation port.
 type Consumer :: Form p P -> Form p N
 type Consumer a = FromOp (Neg a)
@@ -114,6 +118,7 @@ type Covalue b = CoNeg (ToOp b)
 type Receiver :: Form p P -> Form p P
 type Receiver a = Dn (Consumer a)
 
+-- | Exchange direct and opposite variance without changing polarity.
 type Flip :: Variance -> Variance
 type family Flip dir where
   Flip Direct = Opposite
@@ -171,7 +176,8 @@ type family Eval q a where
   Eval (OPPOSITE k) (ToOp a) = OP (Interp a)
   Eval q (FromOp a) = UN OP (Interp a)
   Eval @p q (CoNeg b) = Negation p % Interp b
-  Eval @p (OPPOSITE k) (Neg a) = Negation p %% V a
+  -- Expose the opposite wrapper even when the corepresenting object is abstract.
+  Eval @p (OPPOSITE k) (Neg a) = OP (UN OP (Negation p %% V a))
 
 -- | Specialise the two sides to a category and its opposite.
 type DialogueForm k s = Form (Pole @k) s
@@ -190,16 +196,24 @@ type family Rotation a where
   Rotation (a :: Form p s) = (Interp (OpSyn a) ~ OP (Rot (Interp a)))
   Rotation (a :: SYN Opposite p s) = (Interp (OpSyn a) ~ R (Interp a), Is OP (Interp a))
 
--- | Object evidence at either variance, including the rotated port.
+-- Quantified constraints need a class at their head. This wrapper
+-- lets KnownVariance carry the rotation rules for composite formulas.
+class (Rotation a) => Rotates (a :: SYN dir p s)
+instance (Rotation a) => Rotates a
+
+-- | A formula denotes an object and its interpretation commutes with
+-- rotation. For a direct formula @a@ this gives
+-- @Interp (OpSyn (ToOp a)) ~ Rot (Interp a)@. Use 'withOpSyn' when
+-- the rotated formula itself needs a 'KnownObj' instance.
 type KnownObj
   :: forall {v} {c} {k} (p :: Model c v) {s :: SIDE p k} {dir}
    . SYN dir p s -> Constraint
 class
-  (CategoryOf k) =>
+  (CategoryOf k, Rotates a) =>
   KnownObj @(p :: Model c v) (a :: SYN dir p (s :: SIDE p k))
   where
   -- | Recover object evidence for the rotated formula, including abstract subformulas.
-  withOpSyn :: ((KnownObj (OpSyn a), Rotation a) => r) -> r
+  withOpSyn :: ((KnownObj (OpSyn a)) => r) -> r
 
   withSynOb :: ((CategoryOf (Viewed dir k), Ob (Interp a)) => r) -> r
 
@@ -225,7 +239,7 @@ instance
   withSynOb r = withSynOb @p @b (varianceCase @dir (withObRep @p @(Interp b) r) (withObRep @p @(UN OP (Interp b)) r))
 
 instance (CategoryOf c, AdjointEquivalence (Negation p), KnownObj a) => KnownObj @(p :: Model c v) (Neg a) where
-  withOpSyn r = withOpSyn @p @a (withSynOb @p @(Neg a) r)
+  withOpSyn r = withOpSyn @p @a r
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @p @a (withObCorep @(Negation p) @(V a) r)
 
@@ -260,9 +274,22 @@ instance
   {-# INLINE withSynOb #-}
   withSynOb r = withSynOb @p @a (withSynOb @p @b (withOb2 @_ @(Interp a) @(Interp b) r))
 
--- Refine the variance only when recovering evidence for a rotated port.
+-- Each rule follows by reduction at Direct and Opposite. Quantifying
+-- here lets KnownObj instances use the rules at abstract variance
+-- when checking their superclasses, before they can call varianceCase.
 type KnownVariance :: Variance -> Constraint
-class KnownVariance dir where
+class
+  ( forall c v (p :: Model c v) (a :: SYN dir p P). (Rotates a) => Rotates (Up a)
+  , forall c v (p :: Model c v) (b :: SYN dir p N). (Rotates b) => Rotates (Dn b)
+  , forall c v u (p :: Model c v) (s :: SIDE p u). Rotates (I :: SYN dir p s)
+  , forall c v u (p :: Model c v) (s :: SIDE p u). Rotates (Zero :: SYN dir p s)
+  , forall c v u (p :: Model c v) (s :: SIDE p u) (a :: SYN dir p s) b. (Rotates a, Rotates b) => Rotates (a :** b)
+  , forall c v u (p :: Model c v) (s :: SIDE p u) (a :: SYN dir p s) b. (Rotates a, Rotates b) => Rotates (a :-> b)
+  , forall c v u (p :: Model c v) (s :: SIDE p u) (a :: SYN dir p s) b. (Rotates a, Rotates b) => Rotates (a :->> b)
+  , forall c v u (p :: Model c v) (s :: SIDE p u) (a :: SYN dir p s) b. (Rotates a, Rotates b) => Rotates (a :|| b)
+  ) =>
+  KnownVariance dir
+  where
   varianceCase :: ((dir ~ Direct) => r) -> ((dir ~ Opposite) => r) -> r
 instance KnownVariance Direct where varianceCase r _ = r
 instance KnownVariance Opposite where varianceCase _ r = r

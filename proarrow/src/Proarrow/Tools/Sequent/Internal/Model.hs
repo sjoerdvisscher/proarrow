@@ -7,7 +7,7 @@ module Proarrow.Tools.Sequent.Internal.Model
   , Base
   , P
   , N
-  , Arrow
+  , Arrow (..)
   , pattern Value
   , pattern Command
   , pattern Stack

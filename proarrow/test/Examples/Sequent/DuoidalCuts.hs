@@ -36,7 +36,7 @@ import Proarrow.Profunctor.Instance.Day (Day (..), DayUnit (..), day)
 import Proarrow.Profunctor.Instance.Identity (Id (..))
 import Proarrow.Profunctor.Representable (Rep (..), Representable (..))
 import Proarrow.Testing (expect)
-import Proarrow.Tools.Sequent (consume, liftExpr, mu, produce, runExpr, (<|), type F, type G, type (:**))
+import Proarrow.Tools.Sequent (SYN (Dn, Up), liftExpr, mu, muTilde, runExpr, (<|), type F, type G, type (:**))
 import Proarrow.Tools.Sequent qualified as Sqt
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
@@ -115,9 +115,9 @@ program
 program f g = unProf (index command)
   where
     command :: Command k (Day z x) (SUB (E (w :.: y)))
-    command = runExpr @(Command k) @(F z :** F x) @(G (SUB (E w)) :** G (SUB (E y))) \(z, x) ->
+    command = runExpr @(F z :** F x) @(G (SUB (E w)) :** G (SUB (E y))) \(z, x) ->
       mu @(G (SUB (E w)) :** G (SUB (E y))) \(done, kept) -> Sqt.do
-        a <- produce @(F a) \next -> (next, kept) <| liftExpr (Rep (Prof f)) x
+        a <- mu @(Up (F a)) \next -> (next, kept) <| liftExpr (Rep (Prof f)) x
         done <| liftExpr (Rep (Prof g)) (z, a)
 
 type H = Id :: CAT Type
@@ -213,15 +213,15 @@ observe (Rep (Prof n)) = (at Zero, at One)
 
 -- The first bind is the outer cut. Only the order of the binds changes.
 tagAfter, tagBefore :: Q J DOut
-tagAfter = runExpr @(Command Bit) @(F _) @(G _) \x ->
+tagAfter = runExpr @(F _) @(G _) \x ->
   mu \done -> Sqt.do
-    k <- consume @(G BOut) \q -> done <| liftExpr tag q
-    a <- produce @(F I0) \next -> next <| liftExpr feed x
+    k <- muTilde @(Dn (G BOut)) \q -> done <| liftExpr tag q
+    a <- mu @(Up (F I0)) \next -> next <| liftExpr feed x
     k <| liftExpr middle a
-tagBefore = runExpr @(Command Bit) @(F _) @(G _) \x ->
+tagBefore = runExpr @(F _) @(G _) \x ->
   mu \done -> Sqt.do
-    a <- produce @(F I0) \next -> next <| liftExpr feed x
-    k <- consume @(G BOut) \q -> done <| liftExpr tag q
+    a <- mu @(Up (F I0)) \next -> next <| liftExpr feed x
+    k <- muTilde @(Dn (G BOut)) \q -> done <| liftExpr tag q
     k <| liftExpr middle a
 
 test :: TestTree
@@ -250,6 +250,6 @@ test =
     , testProperty "positive then negative can distinguish bracketings" $ do
         expect "tag after extending" (False, True) (observe (neg (pos @I0 feed middle) tag))
         expect "extend after tagging" (False, False) (observe (pos @I0 feed (neg middle tag)))
-        expect "consume first" (observe (neg (pos @I0 feed middle) tag)) (observe tagAfter)
-        expect "produce first" (observe (pos @I0 feed (neg middle tag))) (observe tagBefore)
+        expect "negative cut first" (observe (neg (pos @I0 feed middle) tag)) (observe tagAfter)
+        expect "positive cut first" (observe (pos @I0 feed (neg middle tag))) (observe tagBefore)
     ]

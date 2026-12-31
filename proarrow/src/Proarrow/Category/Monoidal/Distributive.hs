@@ -40,6 +40,7 @@ import Proarrow.Category.Monoidal
 import Proarrow.Category.Monoidal.Action (ActionAt, CoprodAction)
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), uncurry, uncurryL)
 import Proarrow.Category.Monoidal.CopyDiscard (CopyDiscard (..))
+import Proarrow.Category.Monoidal.Rev (REV (R), Rev (..))
 import Proarrow.Category.Monoidal.Strength (MonStrong, Strong (..))
 import Proarrow.Colimit.BinaryCoproduct
   ( COPROD (..)
@@ -159,6 +160,14 @@ branch
    . (DistributiveProfunctor p, Promonad p, Distributive k, Ob a, Ob b, Ob c)
   => p i (a || b) -> p a c -> p b c -> p i c
 branch pab pac pbc = rmap codiag ((pac ++ pbc) . pab)
+
+-- Reversing tensor order exchanges left and right distribution.
+-- The two coproduct branches stay in the same order.
+instance (Distributive k) => Distributive (REV k) where
+  distL @(R a) @(R b) @(R c) = Rev (distR @k @b @c @a)
+  distR @(R a) @(R b) @(R c) = Rev (distL @k @c @a @b)
+  absorbL @(R a) = Rev (absorbR @k @a)
+  absorbR @(R a) = Rev (absorbL @k @a)
 
 -- Taking the opposite twice restores the coproducts and preserves tensor
 -- order. Neither a symmetry nor a closure is needed.

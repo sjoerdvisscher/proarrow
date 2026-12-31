@@ -94,13 +94,17 @@ runComputation
 runComputation k =
   unSequent (muTilde @a (toComputation @() @p @P @(Next 0 t) @body @result . k) :: Judgement p () 0 (Single a) (Single b))
 
+-- The formulas depend on p, so quantify it implicitly and expose it
+-- after the formulas through model ~ p.
+
 -- | Compile a positive input pattern and a polarised body. A positive
 -- result gives a morphism in the value category. A negative result
 -- gives an arrow of @p@. The body determines which structure it needs.
 {-# INLINE runExpr #-}
 runExpr
-  :: forall {v} {c} (p :: Model c v) {s} (a :: Form p P) (b :: Form p s) t h body
-   . ( Root a t h body
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p P) (b :: Form p s) model t h body
+   . ( model ~ p
+     , Root a t h body
      , Monoidal v
      , KnownObj a
      , IsArrow (Arrow p P s)
@@ -117,10 +121,10 @@ runExpr k =
 -- for a structured input pattern or a computation result.
 {-# INLINE runExpr1 #-}
 runExpr1
-  :: forall {v} {c} (p :: Model c v) (a :: v) b t h body
+  :: forall {v} {c} (a :: v) b (p :: Model c v) t h body
    . (Root (F a :: Form p P) t h body, Monoidal v, Ob a, ToExpr @p body () (Next 0 t) h (F b))
   => (forall r. Scoped r t -> Scoped r body) -> (a ~> b)
-runExpr1 = runExpr @p @(F a) @(F b) @t @h @body
+runExpr1 = runExpr @(F a) @(F b) @p @t @h @body
 
 -- | Compile a program in the identity model to a base arrow. For output
 -- formula @b@ the body can return a value of type @b@ or a computation
@@ -150,13 +154,13 @@ runSqt1 = runSqt @(F a) @(F b) @t @h @body
 
 -- | Compile a positive input and result to a base arrow. Only operations
 -- that use dialogue structure require it.
--- Equivalent to @runExpr \@Pole \@a \@b@.
+-- Equivalent to @runExpr \@a \@b \@Pole@.
 {-# INLINE toPole #-}
 toPole
   :: forall {k} (a :: DialogueForm k P) (b :: DialogueForm k P) t h body
    . (Root a t h body, Monoidal k, KnownObj a, ToExpr body () (Next 0 t) h b)
   => (forall r. Scoped r t -> Scoped r body) -> V a ~> V b
-toPole = runExpr @Pole @a @b @t @h @body
+toPole = runExpr @a @b @Pole @t @h @body
 
 -- | 'toPole' with both endpoints embedded by 'F'.
 {-# INLINE toPole1 #-}
@@ -175,18 +179,28 @@ toPole1 = toPole @(F a) @(F b) @t @h @body
 -- As in 'runExpr', the formula arguments are in source-to-target order.
 {-# INLINE runCoexpr #-}
 runCoexpr
-  :: forall {v} {c} (p :: Model c v) {s} (a :: Form p s) (b :: Form p N) t h body
-   . ( Root b t h body
+  :: forall {v} {c} {p :: Model c v} {s} (a :: Form p s) (b :: Form p N) model t h body
+   . ( model ~ p
+     , Root b t h body
      , Monoidal c
      , KnownObj b
      , IsArrow (Arrow p s N)
      , Profunctor (Arrow p s N)
-     , Assemble p N () (Next 0 t) body (Coexpr @p () (Next 0 t) h a)
+     , ToCoexpr @p body () (Next 0 t) h a
      )
   => (forall r. Scoped r t -> Scoped r body)
   -> Native (Arrow p s N) (Interp a) (C b)
 runCoexpr k =
   unSequent (mu @b (assemble @p @N @() @(Next 0 t) . k @()) :: Judgement p () 0 (Single a) (Single b))
+
+-- | Compile a stack morphism with both endpoints embedded by 'G'.
+-- Use 'runCoexpr' for a structured output pattern or a positive input.
+{-# INLINE runCoexpr1 #-}
+runCoexpr1
+  :: forall {v} {c} (a :: c) b (p :: Model c v) t h body
+   . (Root (G b :: Form p N) t h body, Monoidal c, Ob b, ToCoexpr @p body () (Next 0 t) h (G a))
+  => (forall r. Scoped r t -> Scoped r body) -> (a ~> b)
+runCoexpr1 = runCoexpr @(G a) @(G b) @p @t @h @body
 
 -- | The identity morphism, named as in Haskell's arrow notation.
 -- An alias for 'Proarrow.Core.id'; @returnA -$ x@ returns a computation of type @Up (F _)@.
@@ -384,7 +398,7 @@ boundExpr body =
 {-# INLINE boundCoexpr #-}
 boundCoexpr
   :: forall sc {v} {c} (p :: Model c v) {s} d r b (a :: Form p s) t h body
-   . (Match sc d b t h r, Profunctor (Arrow p s N), Assemble p N sc (Next d t) body (Coexpr @p sc (Next d t) h a))
+   . (Match sc d b t h r, Profunctor (Arrow p s N), ToCoexpr @p body sc (Next d t) h a)
   => (t -> body)
   -> Arrow p s N (Interp a) (C b ** Env r)
 boundCoexpr body =

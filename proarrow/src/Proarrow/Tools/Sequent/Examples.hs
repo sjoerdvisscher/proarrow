@@ -128,7 +128,7 @@ loopT h = runSqt @(F a) @(F b) \a -> loop @(F u) @(F b) \u -> h -< (a, u)
 -- [1,1,1]
 coLoopT
   :: forall {k} (a :: k) b u. (LeftTraced k, Ob a, Ob b, Ob u) => (u ** a ~> u ** b) -> a ~> b
-coLoopT h = unId P.$ runCoexpr @Id @(Dn (G a)) @(G b) (\b -> coLoop @(G u) @(G a) \u -> (u, b) >- h)
+coLoopT h = unId P.$ runCoexpr @(Dn (G a)) @(G b) (\b -> coLoop @(G u) @(G a) \u -> (u, b) >- h)
 
 -- | A trace from the duality alone, so for any compact closed category: feed @u@ in along one
 -- end of a new pair and join its new value with the other end.
@@ -265,7 +265,7 @@ snakeDualT = toPole @(Receiver (F a)) \x -> Sqt.do
 type Bit = F P.Bool
 
 -- | A closed computation returning a bit at binding depth @d@.
-type Choose p sc d = Monadic @p sc d '[] Bit
+type Choose p sc d = Expr @p sc d '[] (Up Bit)
 
 -- | Run the same operation twice, carrying the first result across the
 -- second bind. The interpretation determines how often the body runs.
@@ -280,7 +280,7 @@ type Choose p sc d = Monadic @p sc d '[] Bit
 twice
   :: forall {c} (p :: c +-> Type)
    . (PositiveBind p) => (forall sc d. Choose p sc d) -> p () (C @p (Up (Bit :** Bit)))
-twice choose = runExpr @p @I \() -> Sqt.do
+twice choose = runExpr @I \() -> Sqt.do
   x <- choose
   y <- choose
   (x, y)
@@ -303,7 +303,7 @@ both = operation (Rep \() k -> k P.False P.++ k P.True)
 -- >>> index delayed () P.False
 -- (True,((False,True),False))
 delayed :: BitState () (C @BitState (Up ((Bit :** Bit) :** Bit)))
-delayed = runExpr @BitState @I \() -> Sqt.do
+delayed = runExpr @I \() -> Sqt.do
   x <- flipBit
   (first, later, ()) <- (x, thunk flipBit, ())
   y <- flipBit
@@ -320,32 +320,34 @@ alternatives
   :: forall {c} (p :: c +-> Type)
    . (PositiveBind p, HasBinaryProducts c)
   => (forall sc. Choose p sc 0) -> p () (C @p (Up (Bit :|| Bit) :&& Up (Bit :|| Bit)))
-alternatives choose = runExpr @p @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> Sqt.do
+alternatives choose = runExpr @I @(Up (Bit :|| Bit) :&& Up (Bit :|| Bit)) \() -> Sqt.do
   x <- choose
   with (give (inl x)) (give (inr x))
 
 -- | Keep one output and capture one input across the two cuts.
 through :: (P.Bool, P.Bool) -> (P.Bool, P.Bool)
-through = Sqt.runExpr @(->) @(Bit :** Bit) @(Up Bit :** G P.Bool) \(x, z) ->
-  mu @(Up Bit :** G P.Bool) \(kept, done) -> Sqt.do
-    a <- Sqt.produce \next ->
-      (kept, next) <| Sqt.liftExpr @(Up Bit :** Up Bit) (\b -> (b, P.not b)) x
-    k <- Sqt.consume \q ->
-      done <| Sqt.liftExpr @(G P.Bool) (\(b, c) -> b P.&& P.not c) (q, z)
+through = Sqt.runExpr @(Bit :** Bit) @(Up Bit :** Up Bit) \(x, z) ->
+  mu @(Up Bit :** Up Bit) \(kept, done) -> Sqt.do
+    a <- mu \next -> Sqt.do
+      kept <| give x
+      next <| P.not -$ x
+    k <- muTilde \q ->
+      done <| Sqt.do
+        x' <- force q
+        (\(b, c) -> b P.&& P.not c) -$ (x', z)
     Sqt.give a |> k
 
 -- | Send each receipt to its own destination and both payments to the same till.
 -- The two uses of @till@ require a commutative monoid on amounts.
-checkout :: forall r m. (CommutativeMonoid m) => (r, m) -> (r, m) -> ((r, r), m)
-checkout a b =
-  runCoexpr @(->) @((G r :** G m) :** (G r :** G m)) @((G r :** G r) :** G m)
-    (\((first, second), till) -> ((first, till), (second, till)))
-    (a, b)
+checkout :: forall r m. (CommutativeMonoid m) => ((r, m), (r, m)) -> ((r, r), m)
+checkout =
+  runCoexpr @((G r :** G m) :** (G r :** G m)) @((G r :** G r) :** G m)
+    \((first, second), till) -> ((first, till), (second, till))
 
 -- | Send every state to the same covariable. An empty list sends nothing.
 fold :: forall {k} (m :: k). (CommutativeMonoid m) => [State m] -> State m
 fold xs =
-  runClosed @Id
+  runClosedExpr @_ @Id
     ( mu \k ->
         for_ xs \x ->
           k <| give x

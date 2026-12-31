@@ -9,10 +9,9 @@ import Proarrow.Core (CAT, Promonad (..))
 import Proarrow.Tools.Sequent.Internal.Pattern
 import Proarrow.Tools.Sequent.Internal.Sequent
 import Proarrow.Tools.Sequent.Internal.Syntax
-import Proarrow.Tools.Sequent.Internal.Term
 import Prelude (type (~))
 
-type TermP p sc d g a = Monadic @(KleisliForget p) sc d g a
+type TermP p sc d g a = Expr @(KleisliForget p) sc d g (Up a)
 
 type Proc
   (p :: CAT k)

@@ -386,7 +386,7 @@ type Ways = Up (F F2 :** F F3) :&& Up (F F3 :** F F2)
 ways
   :: forall {c} (p :: Sqt.Model c FINREL)
    . (Adjunction p, HasBinaryProducts c) => F2 ** F3 ~> Sqt.V @p (Dn Ways)
-ways = Sqt.runExpr @p @(F F2 :** F F3) @(Dn Ways) \(a, b) ->
+ways = Sqt.runExpr @(F F2 :** F F3) @(Dn Ways) @p \(a, b) ->
   Sqt.thunk (Sqt.with (give (a, b)) (give (b, a)))
 
 additives :: TestTree
@@ -405,8 +405,18 @@ additives =
         check "copairing the injections" (index choose == index @(Reader (OP F2)) id)
     , testProperty "additive units use the unique maps in FinRel" $ do
         let discardToTop = Sqt.runSqt @(F F2) @Sqt.Top Sqt.absorb
-            fromZero = Sqt.runSqt @(F F2 :** Sqt.Zero) @(F F3) \(x, z) -> Sqt.absurd @_ @(F F3) x z
+            discardPair = Sqt.runSqt @(F F2 :** F F3) @Sqt.Top \(x, y) -> Sqt.absorb (x, y)
+            plugged = Sqt.runSqt @(F F2 :** Sqt.Zero) @(F F3) \(x, z) -> Sqt.plug (x Sqt.** z) Sqt.fromZero
+            fromZero = Sqt.runSqt @(F F2 :** Sqt.Zero) @(F F3) \(x, z) -> Sqt.absurd (x, z)
+            single = Sqt.runSqt @Sqt.Zero @(F F3) Sqt.absurd
+            firstZero = Sqt.runSqt @(Sqt.Zero :** F F2) @(F F3) \(z, x) -> Sqt.absurd (z, x)
+            middleZero = Sqt.runSqt @((F F2 :** Sqt.Zero) :** F F2) @(F F3) \(x, z, y) -> Sqt.absurd (x, z, y)
         check "terminal" (discardToTop == terminate @FINREL @F2)
+        check "terminal pair" (discardPair == terminate @FINREL)
+        check "plug fromZero" (plugged == fromZero)
+        check "single zero" (single == initiate @FINREL @F3)
+        check "zero on the left" (firstZero == initiate @FINREL @F3 . absorbR @FINREL @F2)
+        check "zero in the middle" (middleZero == initiate @FINREL @F3)
         check "initial" (fromZero == initiate @FINREL @F3 . absorbL @FINREL @F2)
     , testProperty "swapping a coproduct twice is the identity (FinRel 2, 3)" $
         check "differs from id" (swapEitherT @F3 @F2 . swapEitherT @F2 @F3 == id)

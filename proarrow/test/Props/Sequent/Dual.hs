@@ -9,9 +9,12 @@ import Data.Functor.Compose (Compose (..))
 import Data.Functor.Identity (Identity (..))
 import Data.Kind (Type)
 import Data.Type.Equality ((:~:) (Refl))
+import Data.Type.Nat (Nat1)
 import Data.Void (absurd)
+import GHC.TypeNats (type (+))
 import Proarrow.Adjunction (AdjComonad (..), Proadjunction, bindP)
 import Proarrow.Adjunction qualified as Adj
+import Proarrow.Category.Instance.FinRel (FINREL (FR), FinRel)
 import Proarrow.Category.Instance.Kleisli (Kleisli (..), KleisliForget (..), KleisliFree (..))
 import Proarrow.Category.Instance.Kleisli qualified as K
 import Proarrow.Category.Instance.Nat (Nat (..))
@@ -21,12 +24,12 @@ import Proarrow.Category.Monoidal qualified as M
 import Proarrow.Category.Monoidal.Closed (LeftClosed (..), RightClosed (..), uncurryL)
 import Proarrow.Category.Monoidal.Coclosed (LeftCoclosed (..))
 import Proarrow.Category.Monoidal.Cut qualified as Cut
-import Proarrow.Category.Monoidal.Distributive (Distributive (distR))
 import Proarrow.Category.Monoidal.Rev (REV (..), Rev (..), RightTensor)
 import Proarrow.Category.Monoidal.Strength (Costrong (..), Strong, first', second')
 import Proarrow.Colimit.BinaryCoproduct (HasBinaryCoproducts)
+import Proarrow.Colimit.Initial (HasInitialObject (initiate))
 import Proarrow.Core (CAT, CategoryOf (Ob), Hom, Profunctor (..), Promonad (..), obj, rmap, (//))
-import Proarrow.Limit.BinaryProduct (HasBinaryProducts, pairP)
+import Proarrow.Limit.Terminal (HasTerminalObject (terminate))
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Instance.Composition ((:.:) (..))
 import Proarrow.Profunctor.Instance.Costar (pattern Costar)
@@ -36,37 +39,31 @@ import Proarrow.Promonad.State (State, pattern State)
 import Proarrow.Promonad.Writer (Writer (..))
 import Proarrow.Testing (expect)
 import Proarrow.Tools.Kleisli qualified as KP
-import Proarrow.Tools.Sequent (Flip, Mirrored, OpModel, OpSyn, copair, opSequent, withOpSyn)
+import Proarrow.Tools.Sequent (Flip, Mirrored, OpModel, OpSyn, copair, withOpSyn)
 import Proarrow.Tools.Sequent qualified as Sqt
 import Proarrow.Tools.Sequent.Examples (BitState)
 import Proarrow.Tools.Sequent.Internal.Additive (exl, with)
 import Proarrow.Tools.Sequent.Internal.Context hiding (Mirrored)
-import Proarrow.Tools.Sequent.Internal.Pattern (Match (..), Next, boundCosequent, mu, muTilde)
-import Proarrow.Tools.Sequent.Internal.Sequent hiding (opSequent)
+import Proarrow.Tools.Sequent.Internal.Pattern (mu, muTilde)
+import Proarrow.Tools.Sequent.Internal.Sequent
 import Proarrow.Tools.Sequent.Internal.Syntax hiding (Flip, OpModel, OpSyn, withOpSyn)
 import Proarrow.Tools.Sequent.Internal.Term
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Falsify (testProperty)
 import Prelude (Bool (..), Either (..), Int, either, map, uncurry, ($), (*), (+), (-), (==))
 
--- A stack in the original model becomes a value in the opposite model.
-opStack
-  :: forall {sc} {c} {v} {p :: Model c v} {d :: CoContext p} {a :: Form p N} {depth}
-   . (KnownCtx d, KnownObj a) => Coexpr sc depth d a -> Expr sc depth (Mirrored d) (OpSyn (ToOp a))
-opStack (Sequent f) = withOpSyn @p @(ToOp a) $ withMirror @p @d (Sequent (Rev (Op f)))
-
 -- Derive precomposition with the left injection from expression projection.
-onLeft
+viaExl
   :: forall {sc} {c} {v} {p :: Model c v} {d :: CoContext p} {a :: Form p N} {b} {depth}
-   . (KnownCtx d, KnownObj a, KnownObj b, HasBinaryCoproducts c)
+   . (Profunctor p, KnownCtx d, KnownObj a, KnownObj b, HasBinaryCoproducts c)
   => Coexpr sc depth d (a :|| b) -> Coexpr sc depth d a
-onLeft k =
+viaExl k =
   withOpSyn @p @(ToOp a) $
     withOpSyn @p @(ToOp b) $
       withMirror @p @d $
         let productPort :: Expr @(OpModel p) sc depth (Mirrored d) (OpSyn (ToOp a) :&& OpSyn (ToOp b))
-            productPort = reindexTerm (opStack k)
-        in Sequent (unRotArrow (unSequent (exl productPort)))
+            productPort = reindexTerm (Sqt.opJudgement k)
+        in Sqt.unopJudgement (exl productPort)
 
 type Counter = KleisliForget (State Int)
 type Counters = '[ '(1, Up (F Int)), '(0, Up (F Int))] :: CoContext Counter
@@ -95,8 +92,10 @@ route = copair numbers flags
 
 -- The opposite of Hask makes sharing observable as copying. The two
 -- branches interleave their private ports and both use output 3.
+type RelPort = G (OP (FR Nat1)) :: Form (Op FinRel) N
 type Replies = (Op (->))
 type NumPort = G (OP Int) :: Form Replies N
+type RotNum = OpSyn (ToOp NumPort)
 type Flag = G (OP Bool) :: Form Replies N
 type First = '[ '(3, G (OP Bool)), '(1, G (OP Int))] :: CoContext Replies
 type Second = '[ '(3, G (OP Bool)), '(2, G (OP Int)), '(0, G (OP Int))] :: CoContext Replies
@@ -120,24 +119,16 @@ viaLiftUp
   :: forall {sc} {v} {c} {p :: Model c v} {b :: Form p N} {a :: Form p P} d delta
    . (Representable p, KnownObj a, KnownObj b, KnownCtx delta)
   => Coexpr sc d delta b -> (Hom v) (V a) (V (Dn b)) -> Coexpr sc d delta a
-viaLiftUp k f =
-  withOpSyn @p @(ToOp a) $
-    withOpSyn @p @(ToOp b) $
-      withMirror @p @delta $
-        let result :: Expr @(OpModel p) sc d (Mirrored delta) (OpSyn (ToOp a))
-            result = liftUp (Rev (Op f)) (opStack k)
-        in Sequent (unrotate (unSequent result))
+viaLiftUp k f = Sqt.unopJudgement (liftUp @(OpSyn (ToOp a)) (Rev (Op f)) (Sqt.opJudgement k))
 
 viaRotatedApply
   :: forall {sc} {v} {c} {p :: Model c v} {b :: Form p N} a d delta
    . (Representable p, KnownObj b, KnownCtx delta)
   => Coexpr sc d delta b -> (Hom v) (V (Dn (G a :: Form p N))) (V (Dn b)) -> Coexpr sc d delta (Dn (G a :: Form p N))
 viaRotatedApply k f =
-  withOpSyn @p @(ToOp b) $
-    withMirror @p @delta $
-      let result :: Expr @(OpModel p) sc d (Mirrored delta) (Up (F (Rot a)))
-          result = Rev (Op f) Sqt.-$ opStack k
-      in Sequent (unrotate (unSequent result))
+  let result :: Expr @(OpModel p) sc d (Mirrored delta) (Up (F (Rot a)))
+      result = Rev (Op f) Sqt.-$ Sqt.opJudgement k
+  in Sqt.unopJudgement (reindexTerm result)
 
 test :: TestTree
 test =
@@ -294,14 +285,26 @@ test =
             arg :: Coexpr @LogStacks () 1 (Local 1 Reply) Reply
             arg = Sequent (Rev (Op (* 2)))
             f :: Coexpr @LogStacks () 1 (Local 0 Reply) (OpSyn (ToOp (F Int :-> F Int :: Form (->) P)))
-            f = colam @Reply \(k :: Coexpr @LogStacks () 2 (Local 1 Reply) Reply) ->
+            f = Sqt.colam @Reply body
+            body :: Coexpr @LogStacks () 2 (Local 1 Reply) Reply -> Coexpr @LogStacks () 2 '[ '(1, Reply), '(0, Reply)] Reply
+            body k =
               liftCoexpr @Reply @(Reply :** Reply) (Rev (Op (uncurry (-)))) (k ** outer)
             applied :: Coexpr @LogStacks () 1 '[ '(1, Reply), '(0, Reply)] Reply
-            applied = coapply arg f
+            applied = Sqt.coapply arg f
             abstracted = unRotArrow (unSequent f)
             run = unRotArrow (unSequent applied)
+        expect "rotated lam" (abstracted 9 3) (unRotArrow (unSequent (viaLam body)) 9 3)
         expect "captured output" 7 (abstracted 9 3)
         expect "argument first" 7 (run (8, 1))
+    , testProperty "colam binds a pair and coapply supplies both stacks" $ do
+        let swap :: Coexpr @LogStacks () 2 '[] ((Reply :** Reply) :<<- (Reply :** Reply))
+            swap = Sqt.colam @(Reply :** Reply) \(x, y) -> (y, x)
+            first :: Coexpr @LogStacks () 1 (Local 1 Reply) Reply
+            first = Sequent (Rev (Op (+ 1)))
+            secondStack :: Coexpr @LogStacks () 1 (Local 0 Reply) Reply
+            secondStack = Sequent (Rev (Op (* 2)))
+            applied = Sqt.coapply (first, secondStack) swap
+        expect "swapped" (9, 6) (unRotArrow (unSequent applied) (3, 8))
     , testProperty "rotating Kan extensions needs no symmetry" $ do
         let remove :: Nat (Compose [] Identity) []
             remove = Nat \(Compose ys) -> map runIdentity ys
@@ -324,7 +327,17 @@ test =
         case rotated of
           Rev (Op f) -> expect "rotated endpoint" (3, (True, ())) (f (3, (True, ())))
     , testProperty "rotation reverses tensor but keeps additive branches in order" $ do
-        let _shifts
+        let _tensorObject
+              :: forall {u} {p} {s :: SIDE p u} {dir} (a :: SYN dir p s) b r
+               . (KnownVariance dir, M.Premonoidal u, M.Premonoidal (Viewed dir u), KnownObj a, KnownObj b)
+              => ((KnownObj (a :** b)) => r) -> r
+            _tensorObject r = r
+            _thunkObject
+              :: forall {p} {dir} (a :: SYN dir p P) r
+               . (KnownVariance dir, Corepresentable p, Representable p, KnownObj a)
+              => ((KnownObj (Dn (Up a))) => r) -> r
+            _thunkObject r = r
+            _shifts
               :: forall {p} {dir} {a :: SYN dir p P} {b :: SYN dir p N}
                . '(OpSyn (Up a), OpSyn (Dn b)) :~: '(Dn (OpSyn a), Up (OpSyn b))
             _shifts = Refl
@@ -349,7 +362,7 @@ test =
                    2
                    (Local 1 (FromOp (Dn (ToOp (G (Rot Int))))))
                    (Local 0 (FromOp ((Zero :|| ToOp (G (Rot Int))) :** ToOp Zero)))
-            rotated = opSequent source
+            rotated = Sqt.opJudgement source
         case unrotate (unSequent rotated) of
           KleisliForget (State run) -> expect "port and state" (7, 2) (run (5, ((), Right 2)))
     , testProperty "joining outputs interleaves private ports and combines shared ports" $ do
@@ -383,10 +396,19 @@ test =
         expect "negative" (1, True) (unrotate neg (2, True))
         expect "positive" (1, True) (unrotate pos (2, True))
     , testProperty "exl in the opposite model selects the left branch of a stack" $
-        case (unSequent (onLeft route), unSequent (liftCoexpr @(G Int) Left route)) of
+        case (unSequent (viaExl route), unSequent (Sqt.onLeft route)) of
           (f, direct) -> do
             expect "left branch" ([2], ([], 2)) (f 2)
             expect "precompose with injection" (f 2) (direct 2)
+            expect "right branch" ([], ([True], 1)) (unSequent (Sqt.onRight route) True)
+    , testProperty "coCase matches an embedded product with distinct component types" $ do
+        let choice :: Coexpr () 1 (Local 0 Flag) (G (OP (Either Int Bool)))
+            choice = Sequent (Op (\b -> if b then Left 3 else Right False))
+            result :: Coexpr () 1 (Local 0 Flag) NumPort
+            result = Sqt.coCase choice id (liftCoexpr (Op (\b -> if b then 1 else 0)))
+            run = unOp (unSequent result)
+        expect "integer destination" 3 (run True)
+        expect "Boolean destination" 0 (run False)
     , testProperty "a product stack chooses a branch with a captured output" $ do
         let choice :: Coexpr () 2 (Local 0 Flag) (NumPort :&& NumPort)
             choice = Sequent (Op (\b -> if b then Left 3 else Right 5))
@@ -396,15 +418,66 @@ test =
               :: (Int -> Int -> Int) -> Coexpr () 3 (Local 2 NumPort) NumPort -> Coexpr () 3 '[ '(2, NumPort), '(1, NumPort)] NumPort
             branch op k = liftCoexpr @NumPort @(NumPort :** NumPort) (Op (\(n, m) -> op m n)) (k ** extra)
             result :: Coexpr () 2 '[ '(1, NumPort), '(0, Flag)] NumPort
-            result = coCase choice (branch (+)) (branch (-))
+            result = Sqt.coCase choice (branch (+)) (branch (-))
             run = unOp (unSequent result)
+            paired :: Coexpr () 2 '[ '(1, NumPort), '(0, Flag)] (NumPort :** NumPort)
+            paired = Sqt.coCase choice (,extra) (extra,)
+            rotatedChoice :: Expr @(OpModel Replies) () 2 (Mirrored (Local 0 Flag)) (RotNum :|| RotNum)
+            rotatedChoice = reindexTerm (Sqt.opJudgement choice)
+            rotated :: Expr @(OpModel Replies) () 2 (Mirrored '[ '(1, NumPort), '(0, Flag)]) RotNum
+            rotated =
+              Sqt.caseOf
+                rotatedChoice
+                (\x -> Sqt.opJudgement (branch (+) (Sqt.unopJudgement x)))
+                (\x -> Sqt.opJudgement (branch (-) (Sqt.unopJudgement x)))
+            viaCase :: Coexpr () 2 '[ '(1, NumPort), '(0, Flag)] NumPort
+            viaCase = Sqt.unopJudgement rotated
             toCommand = liftCoexpr @(F (OP Int)) @NumPort (Op id)
             crossed :: Coexpr @Replies () 2 '[ '(1, NumPort), '(0, Flag)] (F (OP Int))
-            crossed = coCase choice (\k -> toCommand (branch (+) k)) (\k -> toCommand (branch (-) k))
+            crossed = Sqt.coCase choice (\k -> toCommand (branch (+) k)) (\k -> toCommand (branch (-) k))
             runCommand = unOp (unSequent crossed)
+        expect "tuple branches" [(3, 10), (10, 5)] [unOp (unSequent paired) (10, b) | b <- [True, False]]
+        expect "rotated caseOf" [run (10, b) | b <- [True, False]] [unOp (unSequent viaCase) (10, b) | b <- [True, False]]
         expect "both command branches" [13, 5] [runCommand (10, b) | b <- [True, False]]
         expect "left uses the captured output" 13 (run (10, True))
         expect "right uses the captured output" 5 (run (10, False))
+    , testProperty "a closed additive morphism works at either end" $ do
+        let first = unSequent (Sqt.onFst @_ @(G Bool) numbers)
+            secondPort = unSequent (Sqt.onSnd @(G Int) flags)
+            roundTrip
+              :: forall {p} {s} (a :: Form p s) (b :: Form p s)
+               . (KnownSide s, KnownObj a, KnownObj b)
+              => Morphism () 0 a b -> Morphism () 0 a b
+            roundTrip f = Sqt.unopJudgement (Sqt.opJudgement f)
+            select :: Morphism @(->) () 0 (F Int :&& F Bool) (F Int :|| F Bool)
+            select = plug (roundTrip Sqt.projectRight) (roundTrip Sqt.injectRight)
+        expect "first destination" ([3], 3) (first (3, True))
+        expect "second destination" ([True], 1) (secondPort (3, True))
+        expect "compose closed morphisms" (Right True) (unSequent select (3, True))
+    , testProperty "initial and terminal maps rotate into each other" $ do
+        let k :: Coexpr @Replies () 1 (Local 0 Flag) Flag
+            k = Sequent (Op id)
+            x :: Expr @(->) () 1 (Local 0 (F Bool)) (F Bool)
+            x = Sequent id
+        expect "initial stack" () (unOp (unSequent (Sqt.onZero k)) True)
+        expect "terminal value" () (unSequent (Sqt.absorb x) False)
+    , testProperty "onTop absorbs the other destination and retains its port" $ do
+        let top :: Coexpr () 1 '[] (Top :: Form (Op FinRel) N)
+            top = Sequent (Op terminate)
+            port :: Coexpr () 1 (Local 0 RelPort) RelPort
+            port = Sequent (Op id)
+            result = Sqt.onTop @RelPort (top, port)
+            plugged = plug (Sqt.toTop @RelPort) (top Sqt.** port)
+            pair = Sqt.runCoexpr @Zero @(RelPort :** RelPort) \(k, l) -> Sqt.onZero (k, l)
+            z :: Expr () 1 '[] (Zero :: Form (OpModel (Op FinRel)) P)
+            z = reindexTerm (Sqt.opJudgement top)
+            rotated = Sqt.absurd @(OpSyn (ToOp RelPort)) (Sqt.opJudgement port, z)
+            middle = Sqt.onTop @RelPort (port, top, Sqt.onTop @RelPort top)
+        expect "initial pair" terminate (unOp pair)
+        expect "plug toTop" (unOp (unSequent result)) (unOp (unSequent plugged))
+        expect "middle destination" (unOp (unSequent result)) (unOp (unSequent middle))
+        expect "empty relation" (initiate . terminate) (unOp (unSequent result))
+        expect "rotated absurd" (unOp (unSequent result)) (unOp (unRotArrow (unSequent rotated)))
     , testProperty "project a computation product and inject either result" $ do
         let n :: Expr @(->) () 1 (Local 0 (F Int)) (G Int)
             n = Sequent (+ 1)
@@ -416,7 +489,7 @@ test =
         expect "left" (Left 4) (l 3)
         expect "right" (Right True) (r 0)
     , testProperty "copair agrees with rotated with and fills only the missing output" $
-        case (unSequent route, unRotArrow (unSequent (with (opStack numbers) (opStack flags)))) of
+        case (unSequent route, unRotArrow (unSequent (with (Sqt.opJudgement numbers) (Sqt.opJudgement flags)))) of
           (run, rotated) -> do
             expect "number" ([2], ([], 2)) (run (Left 2))
             expect "flag" ([], ([True], 1)) (run (Right True))
@@ -427,7 +500,12 @@ test =
             send = Sequent (KleisliFree (State \(s, n) -> (s + n, [n])))
             doubleState :: Coexpr @(KleisliFree (State Int)) () 1 '[] (Dn (G Bool))
             doubleState = Sequent (KleisliFree (State \(s, _) -> (s * 2, ())))
-        case unSequent (copair send doubleState) of
+            dispatch = copair send doubleState
+        case unSequent (Sqt.onLeft dispatch) of
+          KleisliFree (State run) -> expect "left command" (7, [2]) (run (5, 2))
+        case unSequent (Sqt.onRight dispatch) of
+          KleisliFree (State run) -> expect "right command" (10, []) (run (5, True))
+        case unSequent dispatch of
           KleisliFree (State run) -> do
             expect "send" (7, [2]) (run (5, Left 2))
             expect "doubleState" (10, []) (run (5, Right True))
@@ -435,11 +513,11 @@ test =
         let k :: Coexpr @Counter () 3 Counters (F Bool)
             k = Sequent (KleisliForget (State \(s, b) -> (s + 1, (s, if b then s else 0))))
             rotated :: Expr @(OpModel Counter) () 3 (Mirrored Counters) (G (Rot Bool))
-            rotated = Sequent (rotate (unSequent k))
+            rotated = reindexTerm (Sqt.opJudgement k)
             stack = asStack k
             Kleisli (State byThunk) = unRotArrow (unSequent (thunk rotated))
             suspended :: Expr @(OpModel Counter) () 3 (Mirrored Counters) (Dn (G (Rot Bool)))
-            suspended = reindexTerm (opStack stack)
+            suspended = reindexTerm (Sqt.opJudgement stack)
             KleisliForget (State byForce) = unrotate (unSequent (force suspended))
             Kleisli (State run) = unSequent stack
             KleisliForget (State restored) = unSequent (asConsumer @Counter stack)
@@ -457,15 +535,24 @@ test =
         expect "command round trip" (original (5, False)) (restored (5, False))
         expect "stack round trip" (run (5, True)) (again (5, True))
     , testProperty "indexing the dual command coindexes the original" $ do
-        let rotated = opSequent command
+        let rotated = Sqt.opJudgement command
         case unSequent rotated of
           f -> case index f of
             Rev (Op (Kleisli (State run))) -> expect "ports and state" (7, 3) (run (5, (True, 2)))
+    , testProperty "a value morphism rotates to a stack morphism" $ do
+        let value :: Morphism @(->) () 0 (F Int) (F Bool)
+            value = Sequent (== 4)
+            stack = Sqt.opJudgement value
+            restored :: Morphism @(->) () 0 (F Int) (F Bool)
+            restored = Sqt.unopJudgement stack
+        expect "rotated" True (unRotArrow (unSequent stack) 4)
+        expect "restored" False (unSequent restored 3)
     , testProperty "mu at the opposite model agrees with muTilde with a captured input" $ do
         let body :: Body Counter Int Bool
             body (Sequent f) = Sequent (lmap (second f) (unSequent command))
             run :: Bound Counter Int Bool -> (Int, Int)
             run (Sequent (KleisliForget (State f))) = f (5, (True, 2))
+        expect "round trip with a captured input" (7, 3) (run (Sqt.unopJudgement (Sqt.opJudgement (viaMu body))))
         expect "focused input last" (7, 3) (run (viaMu body))
         expect "direct abstraction" (run (muTilde @(F Int) body)) (run (viaMu body))
     ]
@@ -482,66 +569,31 @@ viaMu
   => Body p a x -> Bound p a x
 viaMu body =
   let dual = mu @(OpSyn (ToOp (F a :: Form p P))) \k ->
-        opSequent (body (Sequent (unRotArrow (unSequent k))))
-  in Sequent (unrotate (unSequent dual))
-
--- The dual of caseOf carries the other outputs on the right. Distributing
--- in the opposite category combines the branches into a product stack.
-coCase
-  :: forall {sc} {v} {c} {p :: Model c v} {s} (a :: Form p N) b (z :: Form p s) d g r l t u i j
-   . ( Monoidal c
-     , Distributive (OPPOSITE c)
-     , HasBinaryProducts c
-     , Profunctor p
-     , Corepresentable (Arrow p s N)
-     , KnownObj a
-     , KnownObj b
-     , Match sc d a t i r
-     , Match sc d b u j l
-     , Thin (Union r l) r
-     , Thin (Union r l) l
-     , Unmerge g (Union r l)
-     )
-  => Coexpr sc d g (a :&& b)
-  -> (t -> Coexpr sc (Next d t) i z)
-  -> (u -> Coexpr sc (Next d u) j z)
-  -> Coexpr sc d (Union g (Union r l)) z
-coCase (Sequent x) f h =
-  withCtxOb @p @(Union r l) $
-    withSynOb @p @a $
-      withSynOb @p @b $
-        let left = rmap (obj @(C a) M.** thin @p @(Union r l) @r) (boundCosequent @p @d @r @a f)
-            right = rmap (obj @(C b) M.** thin @p @(Union r l) @l) (boundCosequent @p @d @l @b h)
-            dist = unOp (distR @_ @(OP (C a)) @(OP (C b)) @(OP (Env (Union r l))))
-            select = rmap dist (pairP left right)
-        in Judged (compose select (Stack (rmap (unmerge @p @g @(Union r l)) (M.first @(Env (Union r l)) x))))
+        Sqt.opJudgement (body (Sqt.unopJudgement k))
+  in Sqt.unopJudgement dual
 
 type LogStacks = OpModel (->)
 type Reply = G (Rot Int) :: Form LogStacks N
 
--- The dual of lam abstracts the leftmost output.
-colam
-  :: forall {sc} {v} {c} {p :: Model c v} (a :: Form p N) b d r t h
-   . ( LeftCoclosed c
-     , KnownCtx r
-     , KnownObj a
-     , Match sc d a t h r
-     )
-  => (t -> Coexpr sc (Next d t) h b) -> Coexpr sc d r (b :<<- a)
-colam body =
-  withCtxOb @p @r $
-    withSynOb @p @a $
-      let (k, wiring) = patternWiring @p @sc @d @a @t @h @r
-      in Sequent (coevalUnivL @c @(C a) @(Env r) (rmap wiring (unSequent (body k))))
-
-coapply
-  :: forall {sc} {v} {c} {p :: Model c v} (a :: Form p N) b d g h
-   . (LeftCoclosed c, KnownObj a, KnownObj b, Unmerge g h)
-  => Coexpr sc d g a -> Coexpr sc d h (b :<<- a) -> Coexpr sc d (Union g h) b
-coapply x f =
-  withSynOb @p @a $
-    withSynOb @p @b $
-      Sequent (unSequent (x ** f) . coevalL @c @(C b) @(C a))
+-- Rotate the same body through lam. The captured output becomes an
+-- input, and the fresh stack is the inverse rotation of lam's variable.
+-- lam uses only the object of its result. Embedding it as G (C b)
+-- makes rotation reduce without a KnownObj dictionary for b.
+viaLam
+  :: forall {sc} {c} {v} {p :: Model c v} (a :: Form p N) (b :: Form p N) d r
+   . (LeftCoclosed c, KnownObj a, KnownCtx r)
+  => (Coexpr @p sc (d + 1) (Local d a) a -> Coexpr @p sc (d + 1) ('(d, a) ': r) b)
+  -> Coexpr @p sc d r (b :<<- a)
+viaLam body =
+  withOpSyn @p @(ToOp a) $
+    withMirror @p @r $
+      let focus :: Coexpr @p sc (d + 1) (Local d a) a -> Coexpr @p sc (d + 1) ('(d, a) ': r) (G (C b))
+          focus k = reindexTerm (body k)
+          result :: Expr @(OpModel p) sc d (Mirrored r) (OpSyn (ToOp a) :-> OpSyn (ToOp (G (C b))))
+          result = Sqt.lam @(OpSyn (ToOp a)) \x -> Sqt.opJudgement (focus (Sqt.unopJudgement x))
+          orig :: Coexpr @p sc d r (G (C b) :<<- a)
+          orig = Sqt.unopJudgement (reindexTerm result)
+      in reindexTerm orig
 
 -- Inverse pairs when the proadjunction unit and counit respect the action.
 curryP

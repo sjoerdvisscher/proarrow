@@ -20,13 +20,6 @@ import Proarrow.Tools.Sequent.Internal.Syntax
 
 infixl 7 **
 
--- | A computation returning a value.
-type Monadic :: forall {v} {c} (p :: Model c v). Type -> Nat -> Context p -> Form p P -> Type
-type Monadic sc d g a = Expr sc d g (Up a)
-
--- | A positive expression in the interpretation used by @runSqt@.
-type Term sc d g (a :: POS k) = Expr sc d g a
-
 -- | Assemble a tuple using the tensor of its leaves. The side selects
 -- the unit for @()@ and the direction of a constant arrow. On the value
 -- side use @Unit ~> b@, and on the stack side use @a ~> Unit@.
@@ -38,6 +31,10 @@ class Assemble p side sc d t r | p side sc d t -> r, r -> p sc d where
 -- | Build a term in the interpretation determined by its context and formula.
 type ToExpr :: forall {v} {c} (p :: Model c v) {s}. Type -> Type -> Nat -> Context p -> Form p s -> Constraint
 type ToExpr @p t sc d g a = Assemble p P sc d t (Expr @p sc d g a)
+
+-- | Assemble a coexpression with the given output context and focus.
+type ToCoexpr :: forall {v} {c} (p :: Model c v) {s}. Type -> Type -> Nat -> CoContext p -> Form p s -> Constraint
+type ToCoexpr @p t sc d delta b = Assemble p N sc d t (Coexpr @p sc d delta b)
 
 instance
   (sc ~ sc2, q ~~ p, e ~ d, r ~ Judgement q sc e h l)
@@ -126,8 +123,8 @@ type Connect
   :: forall p -> Type -> Nat -> Type -> Type -> Context p -> CoContext p -> forall {s}. Form p s -> Constraint
 type Connect p sc depth f k g d (a :: Form p s) =
   ( Profunctor p
-  , Assemble p P sc depth f (Expr @p sc depth g a)
-  , Assemble p N sc depth k (Coexpr @p sc depth d a)
+  , ToExpr @p f sc depth g a
+  , ToCoexpr @p k sc depth d a
   )
 
 -- | Compose at a single formula, from left to right.
@@ -187,11 +184,12 @@ liftExpr f t = case assemble @p @P @sc @e t of
 {-# INLINE liftCoexpr #-}
 liftCoexpr
   :: forall {sc} {v} {c} {p :: Model c v} {i} {j} (a :: Form p i) (b :: Form p j) t d delta e
-   . (Profunctor p, IsArrow (Arrow p i j), Assemble p N sc e t (Coexpr @p sc e delta b))
+   . (Profunctor p, IsArrow (Arrow p i j), ToCoexpr @p t sc e delta b)
   => Native (Arrow p i j) (Interp a) (Interp b) -> t -> Coexpr sc d delta a
 liftCoexpr f t = case assemble @p @N @sc @e t of
   Judged k -> Judged (compose (inject f) k)
 
+-- | Pair two expressions of the same polarity by merging their input contexts.
 type TensorTerms
   :: forall {v} {c} (p :: Model c v) {s}. Context p -> Context p -> Form p s -> Form p s -> Constraint
 type TensorTerms @p g h (a :: Form p s) b =
@@ -255,10 +253,14 @@ skip = Judged (dimap (thin @p @g @'[]) (thin @p @delta @'[]) unitTerm)
 operation :: p Unit (C b) -> Expr @p sc d '[] b
 operation = Sequent
 
+-- | Introduce a primitive consumer with no free destinations.
+cooperation :: p (V a) Unit -> Coexpr @p sc d '[] a
+cooperation = Sequent
+
 -- | Return a value or tuple as a computation. As with 'liftExpr', captured
 -- values may be used at a deeper binding site.
 {-# INLINE give #-}
-give :: forall {sc} p a d g t e. (Corepresentable p, ToExpr t sc e g a) => t -> Monadic @p sc d g a
+give :: forall {sc} p a d g t e. (Corepresentable p, ToExpr t sc e g a) => t -> Expr @p sc d g (Up a)
 give t = case assemble @p @P @sc @e t of
   Sequent x -> Sequent (lmap x corepUniv \\ x)
 
@@ -267,7 +269,7 @@ give t = case assemble @p @P @sc @e t of
 {-# INLINE receive #-}
 receive
   :: forall {sc} p b d delta t e
-   . (Representable p, Assemble p N sc e t (Coexpr @p sc e delta b))
+   . (Representable p, ToCoexpr @p t sc e delta b)
   => t -> Coexpr @p sc d delta (Dn b)
 receive t = case assemble @p @N @sc @e t of
   Sequent x -> Sequent (rmap x repUniv \\ x)
@@ -284,7 +286,7 @@ liftUp f t = case assemble @p @P @sc @e t of
 -- | Precompose a stack with a value arrow returning a suspended computation.
 liftDn
   :: forall {sc} {c} {v} {p :: Model c v} (a :: Form p P) (b :: Form p N) t d delta e
-   . (Representable p, Assemble p N sc e t (Coexpr @p sc e delta b))
+   . (Representable p, ToCoexpr @p t sc e delta b)
   => (V a ~> V (Dn b)) -> t -> Coexpr sc d delta a
 liftDn f t = case assemble @p @N @sc @e t of
   Sequent k -> Sequent (rmap k (tabulate f) \\ k)
@@ -295,7 +297,7 @@ liftDn f t = case assemble @p @N @sc @e t of
 lift
   :: forall {sc} {c} {v} {p :: Model c v} (b :: Form p P) t d g e (a :: Form p P)
    . (Corepresentable p, ToExpr t sc e g a)
-  => (C (Up a) ~> C (Up b)) -> t -> Monadic sc d g b
+  => (C (Up a) ~> C (Up b)) -> t -> Expr sc d g (Up b)
 lift = liftUp @(Up b) @a @t @d @g @e
 
 infixr 2 -<
@@ -314,7 +316,7 @@ infixr 2 -$
 (-$)
   :: forall {sc} {c} {v} {p :: Model c v} {b} t d g e (a :: Form p P)
    . (Corepresentable p, ToExpr t sc e g a)
-  => (C (Up a) ~> C (Up (F b :: Form p P))) -> t -> Monadic @p sc d g (F b)
+  => (C (Up a) ~> C (Up (F b :: Form p P))) -> t -> Expr @p sc d g (Up (F b))
 (-$) = lift @(F b :: Form p P) @t @d @g @e @a
 
 infixl 2 >-
@@ -322,7 +324,7 @@ infixl 2 >-
 -- | A pure stack arrow. For a structured input use 'liftCoexpr'.
 (>-)
   :: forall {sc} {c} {v} {p :: Model c v} (a :: c) (b :: Form p N) t d delta e
-   . (Profunctor p, Assemble p N sc e t (Coexpr @p sc e delta b))
+   . (Profunctor p, ToCoexpr @p t sc e delta b)
   => t -> (a ~> C b) -> Coexpr sc d delta (G a)
 k >- f = liftCoexpr @(G a :: Form p N) @b @t @d @delta @e f k
 
@@ -331,7 +333,7 @@ infixl 2 $-
 -- | Apply a value arrow backwards to a stack expecting a shifted input.
 ($-)
   :: forall {sc} {c} {v} {p :: Model c v} (a :: c) (b :: Form p N) t d delta e
-   . (Representable p, Assemble p N sc e t (Coexpr @p sc e delta b))
+   . (Representable p, ToCoexpr @p t sc e delta b)
   => t -> (V (Dn (G a :: Form p N)) ~> V (Dn b)) -> Coexpr sc d delta (Dn (G a :: Form p N))
 k $- f = liftDn @(Dn (G a :: Form p N)) @b @t @d @delta @e f k
 
@@ -362,8 +364,14 @@ asConsumer
 asConsumer (Sequent k) =
   withSynOb @p @a (Sequent (cotabulate @p @(V a) k))
 
--- | Interpret a closed command as a value morphism from the unit.
-runClosed
-  :: forall {c} {v} (p :: Model c v) b
-   . (Representable p) => (forall sc. Expr @p sc 0 '[] (b :: Form p N)) -> Unit ~> V (Dn b)
-runClosed m = index (unSequent (m @()))
+-- | Interpret a closed computation as a value morphism from the unit.
+runClosedExpr
+  :: forall {c} {v} {p :: Model c v} (b :: Form p N) model
+   . (model ~ p, Representable p) => (forall sc. Expr @p sc 0 '[] b) -> Unit ~> V (Dn b)
+runClosedExpr m = index (unSequent (m @()))
+
+-- | Interpret a closed consumer as a stack morphism to the unit.
+runClosedCoexpr
+  :: forall {c} {v} {p :: Model c v} (a :: Form p P) model
+   . (model ~ p, Corepresentable p) => (forall sc. Coexpr @p sc 0 '[] a) -> C (Up a) ~> Unit
+runClosedCoexpr k = coindex (unSequent (k @()))

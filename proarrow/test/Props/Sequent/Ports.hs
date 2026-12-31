@@ -73,9 +73,9 @@ type Logged = Bit :: Form (KleisliForget Event) P
 corepresentableOnly :: Event () Bool
 corepresentableOnly = KP.proc @I @Bit \() -> program
   where
-    event :: Sqt.Monadic sc d '[] Logged
+    event :: Expr sc d '[] (Up Logged)
     event = Sqt.operation $ KleisliForget (A.Kleisli (\() -> (["event"], True)))
-    program :: Sqt.Monadic sc 0 '[] Logged
+    program :: Expr sc 0 '[] (Up Logged)
     program = Sqt.do
       x <- event
       Sqt.give x
@@ -121,15 +121,15 @@ positivePair :: ([String], (Bool, Bool))
 positivePair = case tickP ["left"] M.** tickP ["right"] of
   D.Duploid f -> index f ((), ())
 
-tickN :: [String] -> Sqt.Monadic @(KleisliForget W) sc d '[] Bit
+tickN :: [String] -> Expr @(KleisliForget W) sc d '[] (Up Bit)
 tickN log = Sqt.operation $ KleisliForget (tick log)
 
 negativePair :: [String] -> [String] -> ([String], (Bool, Bool))
-negativePair l r = Sqt.runClosed (tickN l Sqt.** tickN r) ()
+negativePair l r = Sqt.runClosedExpr (tickN l Sqt.** tickN r) ()
 
 separate :: [String] -> [String] -> (([String], Bool), ([String], Bool))
 separate l r =
-  Sqt.runExpr @(KleisliForget W) @I @(Sqt.Thunk Bit :** Sqt.Thunk Bit)
+  Sqt.runExpr @I @(Sqt.Thunk Bit :** Sqt.Thunk Bit)
     (\() -> (Sqt.thunk (tickN l), Sqt.thunk (tickN r)))
     ()
 
@@ -141,30 +141,27 @@ newtype Cents = Cents Integer
 
 instance CommutativeMonoid Cents
 
-type Purchase = G String :** G Cents
-
-checkoutCut :: (String, Cents) -> (String, Cents) -> ((String, String), Cents)
-checkoutCut a b = Sqt.runClosed @(->) @((G String :** G String) :** G Cents) program ()
-  where
-    purchases :: Expr @(->) sc d '[] (Purchase :** Purchase)
-    purchases = Sqt.operation $ const (a, b)
-    program :: Expr @(->) sc 0 '[] ((G String :** G String) :** G Cents)
-    program = mu \((first, second), till) ->
-      ((first, till), (second, till)) <| purchases
+checkoutCut :: ((String, Cents), (String, Cents)) -> ((String, String), Cents)
+checkoutCut pair =
+  Sqt.runClosedExpr @((G String :** G String) :** G Cents)
+    ( mu \((first, second), till) ->
+        ((first, till), (second, till)) <| Sqt.operation (const pair)
+    )
+    ()
 
 test :: TestTree
 test =
   testGroup
     "Open ports"
     [ testProperty "one destination receives the whole list" do
-        let shared xs = fold (map const xs) ()
+        let shared xs = fold [const x | x <- xs] ()
         expect "empty" (Cents 0) (shared [])
         expect "singleton" (Cents 250) (shared [Cents 250])
         expect "shared till" (Cents 875) (shared [Cents 250, Cents 375, Cents 250])
     , testProperty "rec combines the feedback and the external payment at one covariable" do
         let addFee :: Cents -> (Cents, Cents)
             addFee total = (total, Cents 25)
-            charge = Sqt.runCoexpr @(KleisliFree (->)) @(Dn (G Cents)) @(G Cents) \receipt -> Sqt.do
+            charge = Sqt.runCoexpr @(Dn (G Cents)) @(G Cents) \receipt -> Sqt.do
               rec till <- (receipt, till) Sqt.$- Kleisli addFee
               till
         case charge of
@@ -173,18 +170,18 @@ test =
         let tea = ("tea", Cents 250)
             cake = ("cake", Cents 375)
             inputs = [(tea, cake), (cake, tea), (tea, tea)]
-        expect "stack and cut" (map (uncurry checkoutCut) inputs) (map (uncurry checkout) inputs)
-        expect "two purchases" (("tea", "cake"), Cents 625) (checkout tea cake)
-        expect "exchange" (("cake", "tea"), Cents 625) (checkout cake tea)
-        expect "same purchase twice" (("tea", "tea"), Cents 500) (checkout tea tea)
+        expect "stack and cut" (map checkoutCut inputs) (map checkout inputs)
+        expect "two purchases" (("tea", "cake"), Cents 625) (checkout (tea, cake))
+        expect "exchange" (("cake", "tea"), Cents 625) (checkout (cake, tea))
+        expect "same purchase twice" (("tea", "tea"), Cents 500) (checkout (tea, tea))
     , testProperty "stack tuples associate to the left and accept the unit" do
         let request :: Expr @(->) sc d '[] ((G Bool :** I) :** G Bool)
             request = Sqt.operation $ const ((True, ()), False)
             swap :: Expr @(->) sc 0 '[] (G Bool :** G Bool)
             swap = mu \(k, l) -> request |> (l, (), k)
-        expect "swap" (False, True) (Sqt.runClosed swap ())
+        expect "swap" (False, True) (Sqt.runClosedExpr swap ())
     , testProperty "negative patterns bind stacks in order and skip the unit" $ do
-        let swap = Sqt.runCoexpr @Log @(G Bool :** G Bool) @((G Bool :** I) :** G Bool) \((k, ()), l) -> (l, k)
+        let swap = Sqt.runCoexpr @(G Bool :** G Bool) @((G Bool :** I) :** G Bool) \((k, ()), l) -> (l, k)
         expect "pure body" ((False, ()), True) (swap (True, False))
         let partial :: Judgement Log () 1 (Single (G Bool)) (Single (G Bool :** G [Bool]))
             partial = mu fst
@@ -193,18 +190,18 @@ test =
             finish = Sequent (A.second not)
             result :: Sqt.Coexpr @(->) () 0 (Local 0 (Reply (Bool, Bool))) (Dn (Reply Bool :** Reply Bool))
             result = muTilde \q -> Sqt.do
-              (k, l) <- Sqt.input finish
+              (k, l) <- finish
               Sqt.force q |> (l, k)
         expect "embedded pair" (False, False) (unSequent result (True, False))
     , testProperty "a constant stack fills one port in the opposite category" $ do
         let (Op addTrue) =
-              Sqt.runCoexpr @(Id :: CAT (OPPOSITE Type)) @(G (OP Bool) :** G (OP Bool)) @(G (OP Bool))
+              Sqt.runCoexpr @(G (OP Bool) :** G (OP Bool)) @(G (OP Bool))
                 (,Op (const True))
         expect "constant port" [(False, True), (True, True)] (map addTrue bits)
     , testProperty "the same unit arrow supplies a value or a stack" $ do
         let scalar = P.id :: () -> ()
-            value = Sqt.runExpr @Log @I @(F ()) (\() -> scalar)
-            stack = Sqt.runCoexpr @Log @(G ()) @I (\() -> scalar)
+            value = Sqt.runExpr @I @(F ()) (\() -> scalar)
+            stack = Sqt.runCoexpr @(G ()) @I (\() -> scalar)
         expect "value" () (value ())
         expect "stack" () (stack ())
     , testProperty "sharing a stack in the opposite category copies its input" $ do
@@ -216,12 +213,12 @@ test =
         let x :: Expr @W sc 0 '[] Bit
             x = Sequent (const True)
             k :: Sqt.Coexpr @W sc 0 '[] Bit
-            k = Sequent (Writer \b -> (if b then ["yes"] else ["no"], ()))
+            k = Sqt.cooperation (Writer \b -> (if b then ["yes"] else ["no"], ()))
             cmd :: Scalar W sc 0
             cmd = plug (Sqt.closed x) (Sqt.closed k)
             before, after :: Scalar (Sqt.OpModel W) () 3
-            before = Sqt.opSequent (Sqt.closed cmd)
-            after = Sqt.closed (Sqt.opSequent cmd)
+            before = Sqt.opJudgement (Sqt.closed cmd)
+            after = Sqt.closed (Sqt.opJudgement cmd)
             observe :: Scalar (Sqt.OpModel W) () 3 -> ([String], ())
             observe s = case unrotate (unSequent s) of Writer f -> f ()
         expect "closed command" (["yes"], ()) (observe before)
@@ -258,13 +255,13 @@ test =
             finish = Sequent (\(z, a) -> a && not z)
             right :: Sequent (->) () 2 '[ '(1, VBit), '(0, VBit)] '[ '(1, Up VBit), '(0, Reply Bool)]
             right = Sqt.do
-              x <- Sqt.output (start @1 (\x -> (not x, x)))
-              k <- Sqt.input (finish @0)
+              x <- start @1 (\x -> (not x, x))
+              k <- finish @0
               plug (Sqt.give x) k
             left :: Sequent (->) () 2 '[ '(1, VBit), '(0, VBit)] '[ '(1, Reply Bool), '(0, Up VBit)]
             left = Sqt.do
-              x <- Sqt.output (start @0 (\x -> (x, not x)))
-              k <- Sqt.input (finish @1)
+              x <- start @0 (\x -> (x, not x))
+              k <- finish @1
               plug (Sqt.give x) k
             inputs = [(x, z) | x <- bits, z <- bits]
         expect "fresh ports" (map (runPlain right) inputs) (map through inputs)
@@ -277,15 +274,15 @@ test =
             finish b = Sequent (b :)
             inputs :: Expr @(->) sc 0 '[] (Up VBit)
             inputs = mu \done -> Sqt.do
-              x <- Sqt.output (start True)
-              _ <- Sqt.output (start False)
+              x <- start True
+              _ <- start False
               Sqt.give x |> done
             outputs :: Sqt.Coexpr @(->) () 2 '[ '(1, Reply [Bool]), '(0, Reply [Bool])] (Dn (Reply [Bool]))
             outputs = muTilde \q -> Sqt.do
-              k <- Sqt.input (finish @1 True)
-              _ <- Sqt.input (finish @0 False)
+              k <- finish @1 True
+              _ <- finish @0 False
               Sqt.force q |> k
-        expect "outer input" True (Sqt.runClosed inputs ())
+        expect "outer input" True (Sqt.runClosedExpr inputs ())
         expect "outer output" ([True, True], [False]) (unSequent outputs [True])
     , testProperty "unused ports preserve the remaining context on either side" $ do
         let start :: Expr @(->) () 3 '[] (Up VBit)
@@ -296,10 +293,10 @@ test =
             empty = Sequent preone
             keep :: Sequent (->) sc depth (Local 0 VBit) (Local 0 (Reply Bool))
             keep = Sequent not
-        expect "empty input" () (runPlain (Sqt.output start Sqt.>>= const empty) ())
-        expect "empty output" [True] (runPlain (Sqt.input finish Sqt.>>= const empty) ())
-        expect "discard input" False (runPlain (Sqt.output start Sqt.>>= const keep) True)
-        expect "introduce output" ([True], False) (runPlain (Sqt.input finish Sqt.>>= const keep) True)
+        expect "empty input" () (runPlain (start Sqt.>>= const empty) ())
+        expect "empty output" [True] (runPlain (finish Sqt.>>= const empty) ())
+        expect "discard input" False (runPlain (start Sqt.>>= const keep) True)
+        expect "introduce output" ([True], False) (runPlain (finish Sqt.>>= const keep) True)
     , testProperty "bare commands preserve Writer log order" $ do
         let record :: String -> Scalar W sc d
             record name = Sequent (Writer (\() -> ([name], ())))
@@ -332,18 +329,18 @@ test =
         expect "both effects" (["start", "finish"], True) (run ())
     , testProperty "the two shifted lifts express the same state-dependent command" $ do
         let choose s x = not s || x
-            Costar fromStack = Sqt.runExpr @BitState @Bit @Query
+            Costar fromStack = Sqt.runExpr @Bit @Query
               \x -> Sqt.liftUp @Query (uncurry choose) x
-            Costar fromValue = Sqt.runCoexpr @BitState @Bit @Query
+            Costar fromValue = Sqt.runCoexpr @Bit @Query
               \k -> Sqt.liftDn @Bit (\a s -> choose s a) k
             cases = [(s, a) | s <- bits, a <- bits]
         expect "stack arrow" [choose s a | (s, a) <- cases] (map fromStack cases)
         expect "value arrow" (map fromStack cases) (map fromValue cases)
     , testProperty "the sequent identities give a value and force a suspension" $ do
-        let Costar giveBit = Sqt.runExpr @BitState @Bit @(Up Bit) \x -> Sqt.give x
-            Costar forceBit = Sqt.runExpr @BitState @(Dn Query) @Query \k -> Sqt.force k
-            Costar receiveBit = Sqt.runCoexpr @BitState @(Dn Query) @Query receive
-            Costar receivePair = Sqt.runCoexpr @BitState @(Dn (Query :** Query)) @(Query :** Query)
+        let Costar giveBit = Sqt.runExpr @Bit @(Up Bit) \x -> Sqt.give x
+            Costar forceBit = Sqt.runExpr @(Dn Query) @Query \k -> Sqt.force k
+            Costar receiveBit = Sqt.runCoexpr @(Dn Query) @Query receive
+            Costar receivePair = Sqt.runCoexpr @(Dn (Query :** Query)) @(Query :** Query)
               \(left, right) -> receive (right, left)
             Costar variable = unSequent (var @0 @(Bit :: Form BitState P))
             Costar covariable = unSequent (covar @0 @Query)
@@ -358,9 +355,13 @@ test =
         expect "force and receive" (map forceBit suspensions) (map receiveBit suspensions)
         expect "receive" [(f s, not (f s)) | (s, f) <- suspensions] (map resumeBoth suspensions)
     , testProperty "the individual binds need only one side of the adjunction" $ do
+        let finish :: Sqt.Coexpr @(KleisliForget Event) sc 0 '[] Bit
+            finish = Sqt.cooperation (KleisliForget (A.Kleisli \b -> (if b then ["yes"] else ["no"], ())))
+            Kleisli (A.Kleisli consume) = Sqt.runClosedCoexpr finish
+        expect "closed consumer" [(["no"], ()), (["yes"], ())] (map consume [False, True])
         case corepresentableOnly of
           A.Kleisli event -> expect "positive" (["event"], True) (event ())
-        expect "negative" (["event"], True) (Sqt.runClosed representableOnly ())
+        expect "negative" (["event"], True) (Sqt.runClosedExpr representableOnly ())
     , testProperty "duploid and Kleisli Sequent pairing agree on effect order" $ do
         let arrow name = FromProfunctor (Writer (\() -> ([name], True)))
             pair = unFromProfunctor (arrow "left" A.*** arrow "right")

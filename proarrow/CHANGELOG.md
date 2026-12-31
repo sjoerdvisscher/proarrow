@@ -2,15 +2,33 @@
 
 ## Unreleased
 
-* SVG law diagrams support reversed tensor order with `revLawSvgsWith`.
-  The `Trace` diagram constructor now takes a `Side` before the wire kinds
-  so right feedback can be drawn without introducing swaps.
-
 * **Breaking**. [`Proarrow.Tools.Sequent`](src/Proarrow/Tools/Sequent.hs) replaces `Proarrow.Tools.SMC`.
   Use `runSqt` and `runSqt1` for ordinary morphisms, `(-<)` for value arrows
   and `Proarrow.Tools.Kleisli.proc` with `Kleisli f -$ x` for promonads.
   `runExpr` and `runCoexpr` support polarised programs with variables and
-  covariables. Connect a `Morphism` with `plug` and use `closed` to reuse a
+  covariables. Supply the model after the formulas when needed, as in
+  `runExpr @a @b @p` or `runCoexpr @a @b @p`. Use `runExpr1` and `runCoexpr1`
+  for embedded objects. The closed runners `runClosedExpr` and `runClosedCoexpr`
+  interpret computations and consumers introduced by `operation` and `cooperation`.
+  Use `connect f x k` to wire a profunctor arrow between a value and a stack.
+  `ToExpr` and `ToCoexpr` describe tuple assembly on each side.
+  `Thunk a` abbreviates `Dn (Up a)` and `CoThunk b` abbreviates `Up (Dn b)`.
+  In `Sqt.do`, bind an `Out` or `In` directly to cut against a command.
+  Use `mu` to name outputs and `muTilde` to name inputs.
+  `opJudgement` rotates open and focused judgements into `OpModel`, and
+  `unopJudgement` restores the original interfaces.
+  Use `colam` and `coapply` for the stack duals of `lam` and `(!)` in a
+  left coclosed category. Use `onLeft`, `onRight` and `coCase` for the stack
+  duals of `exl`, `exr` and `caseOf`. The `Product` constraint lets `coCase`
+  match both `a :&& b` and `G (x && y)`.
+  Use `plug` with `injectLeft`, `injectRight`, `projectLeft`, `projectRight`,
+  `fromZero` and `toTop` at either end of a judgement. The stack operations
+  `onFst`, `onSnd`, `onZero` and `onTop` complement `inl`, `inr`, `absorb` and `absurd`.
+  All four additive unit operations accept tuples. With distributivity on the
+  corresponding side, `fromZero` and `toTop` also work directly with tensors
+  containing `Zero` and `Top`, respectively.
+  A computation returning a value has type `Expr sc d g (Up a)`.
+  Connect a `Morphism` with `plug` and use `closed` to reuse a
   judgement without free ports at any depth. Runners enforce fresh scopes.
   When an unused port requires a missing instance, look for `UnusedPort`
   in GHC's error context to find its id, formula and a hint.
@@ -21,7 +39,8 @@
   command and `for_` to repeat a command over a Haskell collection using
   the same ports each time.
   [Sequent examples](src/Proarrow/Tools/Sequent/Examples.hs) show how to
-  keep ports open across a cut and send several values to one covariable.
+  keep ports open across a cut. `checkout (tea, cake)` sends two payments
+  to one covariable while keeping the receipts separate.
   The [duoidal model](test/Examples/Sequent/DuoidalCuts.hs) combines parallel
   inputs with ordered outputs.
 * `Proarrow.Profunctor.Recursive` provides `fixP` for recursive definitions of

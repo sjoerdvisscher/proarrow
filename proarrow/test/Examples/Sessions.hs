@@ -49,7 +49,7 @@ import Proarrow.Tools.Sequent
   , lamC
   , liftExpr
   , operation
-  , runClosed
+  , runClosedExpr
   , runExpr
   , thunk
   , (-<)
@@ -105,12 +105,12 @@ seller :: Expr @Pole sc d '[] Sell
 seller = lamC @Details \details -> give (computeByHand -< details)
 
 deal :: Unit ~> Dual (Dual Receipt)
-deal = runClosed @Pole @(Up Result) (applyC seller (tea, card))
+deal = runClosedExpr @(Up Result) (applyC seller (tea, card))
 
 -- Supplying the return address explicitly turns the same seller into
 -- a consumer of a complete order.
 acceptOrder :: Expr @Pole sc d '[] (Consumer Buy)
-acceptOrder = operation (runExpr @Pole @I @Sell \() -> seller)
+acceptOrder = operation (runExpr @I @Sell \() -> seller)
 
 -- * Asking the price
 
@@ -121,10 +121,10 @@ quoter :: Expr @Pole sc d '[] Quote
 quoter = lamC @(F Name) \name -> give (lookupPrice -< name)
 
 ask :: Unit ~> Dual (Dual Price)
-ask = runClosed @Pole @(Up (F Price)) (applyC quoter tea)
+ask = runClosedExpr @(Up (F Price)) (applyC quoter tea)
 
 acceptQuery :: Expr @Pole sc d '[] (Consumer Shop)
-acceptQuery = operation (runExpr @Pole @I @Quote \() -> quoter)
+acceptQuery = operation (runExpr @I @Quote \() -> quoter)
 
 -- * Choosing
 
@@ -137,11 +137,11 @@ choice = cont @Select \x ->
   caseOf x (cut acceptOrder) (cut acceptQuery)
 
 selectBuy :: Unit ~> Dual (Dual Receipt)
-selectBuy = runClosed @Pole @(Consumer (Receiver Result)) $ cont \r ->
+selectBuy = runClosedExpr @(Consumer (Receiver Result)) $ cont \r ->
   cut choice (inl (assemble (tea, card, r)))
 
 selectShop :: Unit ~> Dual (Dual Price)
-selectShop = runClosed @Pole @(Consumer (Receiver (F Price))) $ cont \r ->
+selectShop = runClosedExpr @(Consumer (Receiver (F Price))) $ cont \r ->
   cut choice (inr (assemble (tea, r)))
 
 -- * A broker
@@ -158,7 +158,7 @@ broker = cont \(fromBuyer, toSeller) -> Sqt.do
   cut (force toSeller) (name, credit, forward)
 
 brokeredDeal :: Unit ~> Dual (Dual Receipt)
-brokeredDeal = runClosed @Pole @(Consumer (Receiver Result)) $ cont \reply ->
+brokeredDeal = runClosedExpr @(Consumer (Receiver Result)) $ cont \reply ->
   cut broker (thunk (give (tea, card, reply)), thunk acceptOrder)
 
 -- * Buying through the broker in direct style
@@ -172,7 +172,7 @@ brokerDirect
   => p (Name ** Credit) (p %% Receipt)
   -> p Receipt b
   -> p (Name ** Credit) b
-brokerDirect sell reply = runExpr @p @(F Name :** F Credit) @(G b) \(name, credit) -> Sqt.do
+brokerDirect sell reply = runExpr @(F Name :** F Credit) @(G b) \(name, credit) -> Sqt.do
   receipt <- liftExpr @(Up Result) sell (name, credit)
   liftExpr @(G b) (lmap annotate reply) receipt
 

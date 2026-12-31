@@ -22,7 +22,12 @@ module Proarrow.Tools.Sequent.Internal.Sequent
   , ObjectOf
   , reindexTerm
   , Sequent
-  , opSequent
+  , Rotated
+  , KnownInterface
+  , KnownSide
+  , withMirrorSide
+  , opJudgement
+  , unopJudgement
   , Expr
   , Coexpr
   , Out
@@ -36,10 +41,14 @@ module Proarrow.Tools.Sequent.Internal.Sequent
   , covar
   ) where
 
-import Data.Kind (Type)
+import Data.Kind (Constraint, Type)
+import Data.Type.Equality (type (~~))
 import GHC.TypeNats (Nat)
+import Proarrow.Category.Instance.Collage (Collage (..))
+import Proarrow.Category.Instance.Opposite (OPPOSITE, Op (..))
 import Proarrow.Category.Monoidal (Monoidal, Premonoidal (..))
 import Proarrow.Category.Monoidal.Cut (NegativeCut (..), PositiveCut (..))
+import Proarrow.Category.Monoidal.Rev (REV, Rev (..))
 import Proarrow.Core (CategoryOf (..), Profunctor (..), lmap, rmap)
 import Proarrow.Profunctor.Corepresentable (Corepresentable (..))
 import Proarrow.Profunctor.Representable (Representable (..))
@@ -52,6 +61,7 @@ import Proarrow.Tools.Sequent.Internal.Syntax
 -- right of the inputs or the left of the outputs.
 type data Interface p s = Focused (Form p s) (Ports p s) | Open (Ports p s)
 
+-- | An interface with one focus and no named ports.
 type Single a = Focused a '[]
 
 -- | The named ports of an interface, excluding its focus.
@@ -145,14 +155,69 @@ closed body = reindexTerm body
 type Sequent :: forall p -> Type -> Nat -> forall {i} {o}. Ports p i -> Ports p o -> Type
 type Sequent p sc d g e = Judgement p sc d (Open g) (Open e)
 
--- | Exchange the inputs and outputs of a command. Mirrored ports keep
--- their ids and rotate their formulas with @OpSyn (ToOp a)@.
-{-# INLINE opSequent #-}
-opSequent
-  :: forall {sc} {c} {v} {p :: Model c v} {g :: Context p} {d :: CoContext p} {depth}
-   . (KnownCtx g, KnownCtx d)
-  => Sequent p sc depth g d -> Sequent (OpModel p) sc depth (Mirrored d) (Mirrored g)
-opSequent (Judged (Command h)) = withMirror @p @g (withMirror @p @d (Sequent (rotate h)))
+-- | Rotate the focus along with the named ports. An input focus on
+-- the right becomes an output focus on the left, and conversely.
+type Rotated :: forall {p} {s}. Interface p s -> Interface (OpModel p) (Mirror s)
+type family Rotated x where
+  Rotated (Open g) = Open (Mirrored g)
+  Rotated (Focused a g) = Focused (OpSyn (ToOp a)) (Mirrored g)
+
+-- | Evidence that rotating an interface reverses its tensor.
+class KnownInterface (x :: Interface p s) where
+  withRotation :: ((ObjectOf (Rotated x) ~ Rot (ObjectOf x)) => r) -> r
+
+instance (KnownCtx g) => KnownInterface (Open g :: Interface p s) where
+  withRotation r = withMirror @p @g r
+
+instance (KnownSide s, KnownCtx g, Interp (OpSyn (ToOp a)) ~ Rot (Interp a)) => KnownInterface (Focused a g :: Interface p s) where
+  withRotation r = sideCase @p @s (withMirror @p @g (ctxCase @p @g r r)) (withMirror @p @g (ctxCase @p @g r r))
+
+-- Matching a rotated arrow reveals its mirrored sides. An explicit
+-- inverse lets GHC recover the originals from those equalities.
+type Unmirror :: forall {p} {k}. SIDE (OpModel p) (REV (OPPOSITE k)) -> SIDE p k
+type family Unmirror s where
+  Unmirror P = N
+  Unmirror N = P
+
+-- | Distinguish the two injections of the collage at an abstract polarity.
+type KnownSide :: forall {c} {v} (p :: Model c v) {k}. SIDE p k -> Constraint
+class (SameSide p s, Unmirror (Mirror s) ~ s) => KnownSide @(p :: Model c v) s where
+  sideCase :: ((s ~~ (P :: SIDE p v)) => r) -> ((s ~~ (N :: SIDE p c)) => r) -> r
+
+instance KnownSide @p P where sideCase x _ = x
+instance KnownSide @p N where sideCase _ x = x
+
+withMirrorSide :: forall p s r. (KnownSide @p s) => ((KnownSide (Mirror s)) => r) -> r
+withMirrorSide r = sideCase @p @s r r
+
+rotateArrow :: Arrow p i s a b -> Arrow (OpModel p) (Mirror s) (Mirror i) (Rot b) (Rot a)
+rotateArrow (Arrow (InL f)) = Stack (Rev (Op f))
+rotateArrow (Arrow (L2R f)) = Command (rotate f)
+rotateArrow (Arrow (InR f)) = Value (Rev (Op f))
+
+unrotateArrow
+  :: forall p i s a b
+   . (KnownSide i, KnownSide s) => Arrow (OpModel p) (Mirror s) (Mirror i) (Rot b) (Rot a) -> Arrow p i s a b
+unrotateArrow (Arrow (InR f)) = Value (unRotArrow f)
+unrotateArrow (Arrow (L2R f)) = Command (unrotate f)
+unrotateArrow (Arrow (InL f)) = Stack (unRotArrow f)
+
+-- | Exchange both ends of a judgement, preserving its scope and depth.
+-- An expression becomes a coexpression with the same port identifiers.
+{-# INLINE opJudgement #-}
+opJudgement
+  :: forall {p} {i} {s} {sc} {depth} {g :: Interface p i} {d :: Interface p s}
+   . (KnownInterface g, KnownInterface d)
+  => Judgement p sc depth g d -> Judgement (OpModel p) sc depth (Rotated d) (Rotated g)
+opJudgement (Judged f) = withRotation @p @i @g (withRotation @p @s @d (Judged (rotateArrow f)))
+
+-- | Undo 'opJudgement'. The expected result fixes the original interfaces.
+{-# INLINE unopJudgement #-}
+unopJudgement
+  :: forall {p} {i} {s} {sc} {depth} {g :: Interface p i} {d :: Interface p s}
+   . (KnownSide i, KnownSide s, KnownInterface g, KnownInterface d)
+  => Judgement (OpModel p) sc depth (Rotated d) (Rotated g) -> Judgement p sc depth g d
+unopJudgement (Judged f) = withRotation @p @i @g (withRotation @p @s @d (Judged (unrotateArrow f)))
 
 -- | An expression has value inputs and one focused output.
 -- A positive output gives a value and a negative output gives a computation.
@@ -184,6 +249,15 @@ plug
    . (Profunctor p) => Judgement p sc depth g x -> Judgement p sc depth x d -> Judgement p sc depth g d
 plug (Judged f) (Judged k) = Judged (compose f k)
 
+-- | Wire a profunctor arrow between a value and a stack. The resulting
+-- command uses the inputs of the value and the outputs of the stack.
+-- For example, @connect f x k@ sends the result of @f@ on @x@ to @k@.
+{-# INLINE connect #-}
+connect
+  :: forall {sc} {v} {c} {p :: Model c v} (a :: Form p P) (b :: Form p N) d e f g h
+   . (Profunctor p) => p (V a) (C b) -> Expr sc d g a -> Coexpr sc e h b -> Sequent p sc f g h
+connect f (Sequent x) (Sequent k) = Sequent (dimap x k f)
+
 {-# INLINE cutPositive #-}
 cutPositive
   :: forall {sc} {v} {c} (p :: Model c v) depth g d h e a
@@ -191,7 +265,7 @@ cutPositive
   => Out p sc depth g d (Up a) -> In p sc depth h e a -> Sequent p sc depth (Union h g) (Union e d)
 cutPositive =
   withSynOb @p @a
-    ( connect @p @g @d @h @e @a @(Up a)
+    ( cutWith @p @g @d @h @e @a @(Up a)
         (cutWithP @p @(V a) @(Env g) @(Env d) @(Env h) @(Env e))
     )
 
@@ -202,12 +276,12 @@ cutNegative
   => Out p sc depth g d b -> In p sc depth h e (Dn b) -> Sequent p sc depth (Union h g) (Union e d)
 cutNegative =
   withSynOb @p @b
-    ( connect @p @g @d @h @e @(Dn b) @b
+    ( cutWith @p @g @d @h @e @(Dn b) @b
         (cutWithN @p @(C b) @(Env g) @(Env d) @(Env h) @(Env e))
     )
 
-{-# INLINE connect #-}
-connect
+{-# INLINE cutWith #-}
+cutWith
   :: forall {sc} {v} {c} (p :: Model c v) (g :: Context p) (d :: CoContext p) h e a b depth
    . (Wiring p g d h e, Profunctor p, Monoidal v, Monoidal c)
   => ( (Ob (Env g), Ob (Env h), Ob (Env d), Ob (Env e))
@@ -218,7 +292,7 @@ connect
   -> Out p sc depth g d b
   -> In p sc depth h e a
   -> Sequent p sc depth (Union h g) (Union e d)
-connect cutHere (Judged (Command f)) (Judged (Command k)) =
+cutWith cutHere (Judged (Command f)) (Judged (Command k)) =
   withCtxOb @p @g $
     withCtxOb @p @h $
       withCtxOb @p @d $
